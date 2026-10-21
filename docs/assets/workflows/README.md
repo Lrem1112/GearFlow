@@ -17,14 +17,14 @@
 - 提交课程建模文件时保留 `.drawio`，不要仅提交截图。
 - 图中返回其他图的引用表示子流程调用；整体结束表示本次操作结束，不等于项目已归档。
 - 十条规则已在 SRS 5.4.7 记录：待审批不占档期、整单批准后生效、驳回整单、异常责任人及照片必填、管理员确认归档、使用中设备不可预约未来空档等。逐件核查不等于部分批准；整单批准后仍允许分批出库与归还。
-- SRS 的旧审批与验收 UI 图片需由原型负责人同步，说明文字已注明失效元素。历史提案保留原样，规则变更以 SRS 的确认记录为准。
+- SRS 的旧审批与验收 UI 图片需由原型负责人同步，说明文字已注明失效元素。历史提案已按 2026-10-21 规则加注修订，规则变更以 SRS 的确认记录为准。
 
 ## 可复现生成
 
-源脚本为 `scripts/generate_workflows.py`，包含图节点、连线与布局。使用安装 Pillow 的 Python 运行：
+源脚本为 `scripts/generate_workflows.py`，包含图节点、连线与布局。脚本要求 Python 3.8+ 与 Pillow；Windows 建议使用 `py -3`，其他系统使用 `python3`：
 
 ```powershell
-python scripts/generate_workflows.py
+py -3 scripts/generate_workflows.py
 ```
 
 默认使用 Windows 微软雅黑字体；其他系统通过 `GEARFLOW_CJK_FONT` 指向支持中文的字体文件。脚本使用同一套坐标生成 draw.io、SVG 和 PNG，无需网络渲染服务。
