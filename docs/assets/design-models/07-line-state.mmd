@@ -1,0 +1,20 @@
+stateDiagram-v2
+[*] --> PendingReview: 提交申请
+PendingReview --> AwaitingConfirmation: 管理员调配或增补
+AwaitingConfirmation --> PendingReview: 负责人确认当前版本
+PendingReview --> PendingReview: 核查通过或重新核查
+PendingReview --> ReadyForCheckout: 整单批准且全部门禁通过
+PendingReview --> Rejected: 整单驳回
+AwaitingConfirmation --> Rejected: 整单驳回
+PendingReview --> Cancelled: 合法取消未出库项
+AwaitingConfirmation --> Cancelled: 合法取消未出库项
+ReadyForCheckout --> Cancelled: 取消并释放预约
+ReadyForCheckout --> CheckedOut: 实物核对并确认出库
+CheckedOut --> AwaitingInspection: 确认收到实物
+AwaitingInspection --> Inspected: 验收资料齐全并提交
+AwaitingInspection --> AwaitingInspection: 资料不足，阻止验收
+CheckedOut --> ClosedLost: 管理员与负责人确认遗失
+Rejected --> [*]
+Cancelled --> [*]
+Inspected --> [*]
+ClosedLost --> [*]

@@ -1,0 +1,30 @@
+sequenceDiagram
+autonumber
+actor Lead as 设备负责人
+participant UI as 项目草稿界面
+participant AI as SuggestionService
+participant Catalog as 设备类型目录
+participant Model as 外部AI服务
+participant Draft as DraftService
+Lead->>UI: 主动请求建议
+UI->>AI: suggest(project_id, description)
+AI->>AI: 校验负责人、草稿状态、输入及额度
+AI->>Catalog: 读取必要设备类型资料
+Catalog-->>AI: 类型与规格，不含用户责任和借用历史
+AI->>Model: 最小化拍摄描述与类型资料
+alt 超时、服务失败或格式异常
+  Model-->>AI: 失败
+  AI-->>UI: 建议不可用，提供手动选择
+else 返回建议
+  Model-->>AI: 建议类型、数量及理由
+  AI->>Catalog: 校验类型存在及输出结构合法
+  AI-->>UI: 建议草稿；无法匹配条目标记待人工处理
+  Lead->>UI: 逐项接受、修改或忽略
+  UI->>Draft: 确认所选类型与数量
+  Draft->>Draft: 再校验权限、草稿状态、类型与数量
+  Draft->>Catalog: 匹配当前可使用实例并校验档期
+  Catalog-->>Draft: 可选实例或冲突信息
+  Draft-->>UI: 更新已确认且匹配成功的草稿明细
+end
+Note over Lead,Draft: 未确认或无法匹配项不写清单；提交与终审仍须重新校验
+Note over AI,Model: AI 无审批、出库、验收及写入正式业务记录的工具接口
