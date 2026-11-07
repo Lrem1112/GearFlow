@@ -73,13 +73,13 @@ def make_scene():
     box("backend", 30, 175, 1140, 550, fill=PALE, stroke=ACCENT, container=True)
     label("backend-label", 60, 204, "业务应用 · Spring Boot", 25, True, ACCENT, "left")
     box("web", 60, 28, 1080, 88, "响应式 Web 界面 · Vue",
-        "项目填报 / 审批 / 交接 / 验收 / AI 建议",
+        "管理员总览 / 项目填报 / 审批 / 交接 / 验收 / AI 建议",
         stroke=ACCENT, title_size=27, title_y=61, subtitle_y=93)
     box("entry", 60, 235, 1080, 72, "API 与应用入口",
         "可信身份上下文 · 对象权限检查 · 参数校验与结果返回",
         fill=SOFT, title_size=24, title_y=262, subtitle_y=290)
     box("identity", 60, 370, 190, 92, "账号与权限", "账号·角色·身份")
-    box("applications", 274, 370, 190, 92, "项目与审批", "项目·申请·明细")
+    box("applications", 274, 370, 190, 92, "项目与审批", "命令 · 待办聚合")
     box("handover", 488, 370, 190, 92, "交接与验收", "出库·接收·留证")
     box("inventory", 702, 370, 190, 92, "台账与档期", "SPU·SKU·预约")
     box("ai-gateway", 936, 370, 204, 92, "AI 建议网关", "只读类型目录",

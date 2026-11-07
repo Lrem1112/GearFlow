@@ -186,8 +186,8 @@
         <mxCell id="web-title" value="响应式 Web 界面 · Vue" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=27;fontColor=#344F6D;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="446.851318359375" y="43" width="306.29736328125" height="36" as="geometry" />
         </mxCell>
-        <mxCell id="web-subtitle" value="项目填报 / 审批 / 交接 / 验收 / AI 建议" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=21;fontColor=#526171;fontStyle=0;" vertex="1" parent="1">
-          <mxGeometry x="411.618896484375" y="75" width="376.76220703125" height="36" as="geometry" />
+        <mxCell id="web-subtitle" value="管理员总览 / 项目填报 / 审批 / 交接 / 验收 / AI 建议" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=21;fontColor=#526171;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="348.4189453125" y="75" width="503.16210937500006" height="36" as="geometry" />
         </mxCell>
         <mxCell id="entry-title" value="API 与应用入口" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=24;fontColor=#516277;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="509.490234375" y="244" width="181.01953125" height="36" as="geometry" />
@@ -204,8 +204,8 @@
         <mxCell id="applications-title" value="项目与审批" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=25;fontColor=#516277;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="300.5" y="384" width="137.0" height="36" as="geometry" />
         </mxCell>
-        <mxCell id="applications-subtitle" value="项目·申请·明细" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=21;fontColor=#526171;fontStyle=0;" vertex="1" parent="1">
-          <mxGeometry x="294.94482421875" y="417" width="148.1103515625" height="36" as="geometry" />
+        <mxCell id="applications-subtitle" value="命令 · 待办聚合" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=21;fontColor=#526171;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="291.258544921875" y="417" width="155.48291015625" height="36" as="geometry" />
         </mxCell>
         <mxCell id="handover-title" value="交接与验收" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=25;fontColor=#516277;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="514.5" y="384" width="137.0" height="36" as="geometry" />
