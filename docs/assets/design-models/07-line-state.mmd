@@ -14,7 +14,7 @@ CheckedOut --> AwaitingInspection: 确认收到实物
 AwaitingInspection --> Inspected: 验收资料齐全并提交
 AwaitingInspection --> AwaitingInspection: 资料不足，阻止验收
 CheckedOut --> ClosedLost: 管理员与负责人确认遗失
-Rejected --> [*]
+Rejected --> PendingReview: 同 REQ 重提，旧核查和确认失效
 Cancelled --> [*]
 Inspected --> [*]
 ClosedLost --> [*]

@@ -1,56 +1,58 @@
 classDiagram
-direction TB
+direction LR
 class BorrowApplicationService {
-  submit(actor, draft, operation_id)
-  record_review(actor, line, revision)
-  propose_change(actor, line, change)
-  confirm_change(actor, line, revision)
-  approve(actor, request, version, operation_id)
-  reject(actor, request, reason, operation_id)
-  cancel_unshipped(actor, lines, operation_id)
+  resubmit()
+  submit()
+  record_review()
+  propose_change()
+  confirm_change()
+  approve()
+  reject()
+  cancel_unshipped()
 }
 class HandoverService {
-  checkout(actor, line, evidence, operation_id)
-  receive(actor, line, operation_id)
+  checkout()
+  receive()
 }
 class InspectionService {
-  inspect(actor, line, result, evidence, operation_id)
-  amend_inspection(actor, inspection_id, expected_version, amendment, reason, operation_id)
-  close_loss(actor, line, confirmations, operation_id)
+  inspect()
+  amend_inspection()
+  close_loss()
 }
 class ProjectService {
-  mark_completed(actor, project)
-  archive(actor, project, operation_id)
+  mark_completed()
+  archive()
 }
 class AuthorizationPolicy {
-  require_enabled_user(actor)
-  require_equipment_lead(actor, project)
-  require_equipment_admin(actor)
-  forbid_self_approval(actor, project)
+  require_enabled_user()
+  require_lead_eligible()
+  require_equipment_lead()
+  require_equipment_admin()
+  forbid_self_approval()
 }
 class AvailabilityPolicy {
-  validate_date_range(range)
-  assert_currently_usable(instance)
-  assert_no_internal_overlap(lines)
-  assert_no_overlap(instance, range, own_request)
+  validate_date_range()
+  assert_currently_usable()
+  assert_no_internal_overlap()
+  assert_no_overlap()
 }
 class EvidencePolicy {
-  require_general_photo_or_location(evidence)
-  require_complete_damage_record(result, evidence)
+  require_general_photo_or_location()
+  require_complete_damage_record()
 }
 class WorkflowPolicy {
-  assert_transition(current, command)
-  assert_all_reviews_and_confirmations_current(request)
-  assert_archivable(project)
+  assert_transition()
+  assert_all_reviews_and_confirmations_current()
+  assert_archivable()
 }
 class BusinessStore {
-  load_current_objects(ids)
-  save_consistent_changes(changes)
-  append_audit(entry)
+  load_current_objects()
+  save_consistent_changes()
+  append_audit()
 }
 class ConsistencyBoundary {
-  execute_once(operation_id, scope, command)
-  protect_request_and_instances(ids)
+  execute_once()
+  protect_request_and_instances()
   commit_or_rollback()
 }
 BorrowApplicationService --> AuthorizationPolicy
