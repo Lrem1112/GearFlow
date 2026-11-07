@@ -30,3 +30,5 @@ else 资料完整且状态合法
   App->>Store: 写审计并提交
   App-->>UI: 验收成功；项目不自动归档
 end
+
+Note over App,Store: 历史资料修订使用独立 amend_inspection，不重新接收或释放预约

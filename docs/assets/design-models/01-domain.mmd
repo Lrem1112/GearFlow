@@ -66,6 +66,9 @@ class HandoverRecord {
 }
 class InspectionRecord {
   inspection_id
+  previous_inspection_id
+  version
+  is_current
   result
   inspector_id
   inspected_at
@@ -115,3 +118,4 @@ HandoverRecord "0..1" -- "0..*" Evidence : general_photos
 DamageRecord "0..1" -- "1..*" Evidence : closeups
 EquipmentInstance "0..1" -- "0..*" Evidence : baseline_photos
 User "1" -- "0..*" AuditEntry : performs
+InspectionRecord "0..1" --> "0..1" InspectionRecord : previous_version

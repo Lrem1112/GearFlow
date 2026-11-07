@@ -15,6 +15,7 @@ class HandoverService {
 }
 class InspectionService {
   inspect(actor, line, result, evidence, operation_id)
+  amend_inspection(actor, inspection_id, expected_version, amendment, reason, operation_id)
   close_loss(actor, line, confirmations, operation_id)
 }
 class ProjectService {
@@ -30,6 +31,7 @@ class AuthorizationPolicy {
 class AvailabilityPolicy {
   validate_date_range(range)
   assert_currently_usable(instance)
+  assert_no_internal_overlap(lines)
   assert_no_overlap(instance, range, own_request)
 }
 class EvidencePolicy {
