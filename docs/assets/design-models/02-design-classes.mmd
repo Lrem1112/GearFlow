@@ -1,0 +1,76 @@
+classDiagram
+direction LR
+class BorrowApplicationService {
+  resubmit()
+  submit()
+  record_review()
+  propose_change()
+  confirm_change()
+  approve()
+  reject()
+  cancel_unshipped()
+}
+class HandoverService {
+  checkout()
+  receive()
+}
+class InspectionService {
+  inspect()
+  amend_inspection()
+  close_loss()
+}
+class ProjectService {
+  mark_completed()
+  archive()
+}
+class AuthorizationPolicy {
+  require_enabled_user()
+  require_lead_eligible()
+  require_equipment_lead()
+  require_equipment_admin()
+  forbid_self_approval()
+}
+class AvailabilityPolicy {
+  validate_date_range()
+  assert_currently_usable()
+  assert_no_internal_overlap()
+  assert_no_overlap()
+}
+class EvidencePolicy {
+  require_general_photo_or_location()
+  require_complete_damage_record()
+}
+class WorkflowPolicy {
+  assert_transition()
+  assert_all_reviews_and_confirmations_current()
+  assert_archivable()
+}
+class BusinessStore {
+  load_current_objects()
+  save_consistent_changes()
+  append_audit()
+}
+class ConsistencyBoundary {
+  execute_once()
+  protect_request_and_instances()
+  commit_or_rollback()
+}
+BorrowApplicationService --> AuthorizationPolicy
+BorrowApplicationService --> AvailabilityPolicy
+BorrowApplicationService --> WorkflowPolicy
+HandoverService --> AuthorizationPolicy
+HandoverService --> EvidencePolicy
+HandoverService --> WorkflowPolicy
+InspectionService --> AuthorizationPolicy
+InspectionService --> EvidencePolicy
+InspectionService --> WorkflowPolicy
+ProjectService --> AuthorizationPolicy
+ProjectService --> WorkflowPolicy
+BorrowApplicationService --> BusinessStore
+HandoverService --> BusinessStore
+InspectionService --> BusinessStore
+ProjectService --> BusinessStore
+BorrowApplicationService --> ConsistencyBoundary
+HandoverService --> ConsistencyBoundary
+InspectionService --> ConsistencyBoundary
+ProjectService --> ConsistencyBoundary

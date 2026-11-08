@@ -1,0 +1,122 @@
+classDiagram
+direction LR
+class User {
+  user_id
+  system_role
+  enabled
+}
+class Project {
+  project_id
+  project_code
+  creator_id
+  equipment_lead_id
+  planned_start
+  planned_end
+  project_status
+}
+class ProjectMember {
+  project_id
+  user_id
+}
+class EquipmentType {
+  type_id
+  category_code
+  name
+  fixed_category_attributes
+}
+class EquipmentInstance {
+  instance_id
+  asset_code
+  physical_status
+  storage_location
+}
+class BorrowRequest {
+  request_id
+  request_type
+  request_status
+  submitted_by
+  approved_by
+}
+class BorrowLine {
+  line_id
+  planned_start
+  planned_end
+  line_status
+  review_passed
+  revision
+}
+class LeadConfirmation {
+  confirmation_id
+  line_revision
+  decision
+  confirmed_by
+  confirmed_at
+}
+class Reservation {
+  reservation_id
+  start_date
+  end_date
+  reservation_status
+}
+class HandoverRecord {
+  record_id
+  kind
+  operator_id
+  occurred_at
+  location_description
+}
+class InspectionRecord {
+  inspection_id
+  previous_inspection_id
+  version
+  is_current
+  result
+  inspector_id
+  inspected_at
+}
+class DamageRecord {
+  damage_id
+  severity
+  description
+  responsibility_kind
+  responsible_user_id
+}
+class LossClosure {
+  closure_id
+  reason
+  admin_id
+  lead_id
+  confirmed_at
+}
+class Evidence {
+  evidence_id
+  purpose
+  upload_status
+  object_reference
+}
+class AuditEntry {
+  audit_id
+  actor_id
+  action
+  target_id
+  occurred_at
+}
+User "1" <-- "0..*" Project : equipment_lead
+User "1" <-- "0..*" Project : creator
+Project "1" *-- "1..*" ProjectMember : members
+User "1" -- "0..*" ProjectMember : participates
+Project "1" -- "0..*" BorrowRequest : requests
+BorrowRequest "1" -- "1..*" BorrowLine : submitted_lines
+EquipmentType "1" -- "0..*" EquipmentInstance : instances
+EquipmentInstance "1" -- "0..*" BorrowLine : selected_instance
+BorrowLine "1" -- "0..*" LeadConfirmation : confirmation_history
+BorrowLine "1" -- "0..1" Reservation : approved_occupation
+BorrowLine "1" -- "0..*" HandoverRecord : handovers
+BorrowLine "1" -- "0..*" InspectionRecord : inspection_history
+InspectionRecord "1" -- "0..1" DamageRecord : damage
+BorrowLine "1" -- "0..1" LossClosure : loss_closure
+HandoverRecord "0..1" -- "0..*" Evidence : general_photos
+DamageRecord "0..1" -- "1..*" Evidence : closeups
+EquipmentInstance "0..1" -- "0..*" Evidence : baseline_photos
+User "1" -- "0..*" AuditEntry : performs
+InspectionRecord "0..1" --> "0..1" InspectionRecord : previous_version

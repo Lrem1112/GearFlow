@@ -1,0 +1,25 @@
+sequenceDiagram
+autonumber
+actor Lead as 设备负责人
+actor Admin as 设备库管理员
+participant App as HandoverService
+participant Store as 一致性边界与业务存储
+Lead->>Admin: 到库房，双方核对实物编号及配件
+Admin->>App: checkout(line_id, 总体照片或位置描述, operation_id)
+App->>Store: 权限通过后开始原子操作，保护明细、实例和预约
+Store-->>App: 最新项目、申请、明细、预约和物理状态
+Note over App,Store: 校验项目活跃、申请批准或执行中、明细待出库、有效预约及设备可使用
+alt 任一门禁失败或实物核对不符
+  App->>Store: 不提交出库变更
+  App-->>Admin: 返回原因，保留原状态
+else 满足条件
+  App->>Store: 明细已出库、设备使用中、预约已出库；写交接与审计
+  App->>Store: 首次出库使申请执行中，提交
+  App-->>Admin: 本件出库成功，其余明细不变
+end
+Lead->>Admin: 提前归还其中一件实物
+Admin->>App: receive(line_id, operation_id)
+App->>Store: 权限通过后原子校验已出库状态并记录接收
+App->>Store: 明细和设备转待验收；写审计并提交
+App-->>Admin: 接收成功，进入验收
+Note over App,Store: 接收不释放占用；其余设备继续使用；重复命令不重复交接
