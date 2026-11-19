@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <mxfile host="app.diagrams.net" type="device">
-  <diagram name="图 4-2 GearFlow 单机容器部署架构" id="gearflow-deployment-architecture">
+  <diagram name="图 4-3 GearFlow 单机容器部署架构" id="gearflow-deployment-architecture">
     <mxGraphModel dx="1200" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1200" pageHeight="1000" math="0" shadow="0">
       <root>
         <mxCell id="0" />
@@ -114,23 +114,29 @@
         <mxCell id="database-subtitle" value="业务 · 预约 · 会话 · 审计" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=21;fontColor=#526171;fontStyle=0;" vertex="1" parent="1">
           <mxGeometry x="118.775634765625" y="798" width="232.44873046875" height="36" as="geometry" />
         </mxCell>
-        <mxCell id="uploads-title" value="uploads 持久卷" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=25;fontColor=#344F6D;fontStyle=1;" vertex="1" parent="1">
-          <mxGeometry x="557.740234375" y="761" width="194.51953125" height="36" as="geometry" />
+        <mxCell id="uploads-title" value="私有图片持久卷" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=25;fontColor=#344F6D;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="561.5" y="761" width="187.0" height="36" as="geometry" />
         </mxCell>
-        <mxCell id="uploads-subtitle" value="图片内容 · 仅应用读写" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=21;fontColor=#526171;fontStyle=0;" vertex="1" parent="1">
-          <mxGeometry x="545.758544921875" y="798" width="218.48291015625" height="36" as="geometry" />
+        <mxCell id="uploads-subtitle" value="暂存区 / 已绑定证据区" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=21;fontColor=#526171;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="543.800048828125" y="798" width="222.39990234375" height="36" as="geometry" />
         </mxCell>
         <mxCell id="database-volume" value="独立数据卷 · 持久化" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=21;fontColor=#243346;fontStyle=0;" vertex="1" parent="1">
           <mxGeometry x="136.258544921875" y="854" width="197.48291015625" height="36" as="geometry" />
         </mxCell>
-        <mxCell id="uploads-private" value="私有目录 · 鉴权访问" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=21;fontColor=#243346;fontStyle=0;" vertex="1" parent="1">
-          <mxGeometry x="556.258544921875" y="854" width="197.48291015625" height="36" as="geometry" />
+        <mxCell id="uploads-temp-retention" value="未绑定暂存 · 满 24 h 清理" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=19;fontColor=#526171;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="539.66650390625" y="854" width="230.6669921875" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="uploads-bound-retention" value="已绑定历史证据 · 不自动回收" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=19;fontColor=#526171;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="527.091064453125" y="880" width="255.81787109375" height="36" as="geometry" />
         </mxCell>
         <mxCell id="external-ai-title" value="外部 AI 服务" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=25;fontColor=#62566D;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="972.961181640625" y="486" width="154.07763671875" height="36" as="geometry" />
         </mxCell>
-        <mxCell id="external-ai-subtitle" value="仅建议 · 可替换" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=21;fontColor=#526171;fontStyle=0;" vertex="1" parent="1">
-          <mxGeometry x="972.258544921875" y="523" width="155.48291015625" height="36" as="geometry" />
+        <mxCell id="external-ai-subtitle" value="建议接口 · 输入最小化" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=21;fontColor=#526171;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="940.758544921875" y="523" width="218.48291015625" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="ai-sandbox-boundary" value="无业务状态写权限" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=19;fontColor=#62566D;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="968.0" y="557" width="164.0" height="36" as="geometry" />
         </mxCell>
         <mxCell id="backup-title" value="异机备份" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;fontFamily=Microsoft YaHei;fontSize=25;fontColor=#344F6D;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="994.0" y="796" width="112.0" height="36" as="geometry" />
