@@ -1,0 +1,35 @@
+sequenceDiagram
+    actor Admin as 设备库管理员
+    participant App as 验收或资产命令
+    participant DB as 实例锁与事务
+    participant D as 预约受阻服务
+    actor Lead as 项目负责人
+    Admin->>App: 提交定损、遗失关闭或停用
+    App->>DB: 获取既有锁并复核权限、状态及证据
+    alt 证据或门禁不通过
+        App-->>Admin: 拒绝提交，保留已有接收事实
+    else 校验通过
+        App->>DB: 更新设备及本次借用，保留后续预约
+        App->>D: 查找同实例当天及未来有效未出库预约
+        opt 有受影响预约
+            D->>DB: 幂等登记受阻及审计
+        end
+        App->>DB: 全部成功才提交，否则回滚
+    end
+    opt 受阻记录已提交
+        Lead->>D: 查看本项目站内提示
+        Admin->>D: 查看待办并与负责人协调
+        alt 原档期内维修恢复且复核通过
+            Admin->>D: 关闭受阻，保留原预约
+        else 取消原未出库明细
+            opt 计划换机
+                Admin->>Lead: 提出换机方案并取得确认
+            end
+            Admin->>DB: 原取消流程释放预约并关闭受阻
+            opt 已确认换机方案
+                Lead->>App: 提交独立追加申请，整单批准后才生效
+            end
+        else 未恢复或原档期已过
+            D-->>Admin: 禁止出库，继续协调或按逾期未取处理
+        end
+    end
