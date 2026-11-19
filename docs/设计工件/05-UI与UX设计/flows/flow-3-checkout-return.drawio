@@ -74,7 +74,7 @@
         <mxCell id="t11" value="P6 页头「归还设备」&lt;br&gt;勾选设备 + 归还地点&lt;br&gt;或 总体照片（二选一）" style="whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;rounded=1;arcSize=12;fillColor=#eef4fb;strokeColor=#2362a2;strokeWidth=1.8;fontColor=#1b3f66;" vertex="1" parent="1">
           <mxGeometry x="485" y="1578" width="258" height="108" as="geometry" />
         </mxCell>
-        <mxCell id="t12" value="提交 → 生成「归还申请 RET-xxxx」&lt;br&gt;（不改明细状态）" style="whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;rounded=0;fillColor=#f5f2eb;strokeColor=#8c877d;strokeWidth=1.6;fontColor=#3f3b34;" vertex="1" parent="1">
+        <mxCell id="t12" value="提交申报（勾选多台 + 一条地点/照片）&lt;br&gt;（不改明细状态，不产生独立单据）" style="whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;rounded=0;fillColor=#f5f2eb;strokeColor=#8c877d;strokeWidth=1.6;fontColor=#3f3b34;" vertex="1" parent="1">
           <mxGeometry x="421" y="1738" width="387" height="80" as="geometry" />
         </mxCell>
         <mxCell id="t13" value="还有设备档期未结束？" style="whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;rhombus;fillColor=#fdf6e2;strokeColor=#d48806;strokeWidth=1.8;fontColor=#6b4a05;" vertex="1" parent="1">
@@ -83,7 +83,7 @@
         <mxCell id="t13a" value="弹窗确认「提前归还」&lt;br&gt;档期立即释放" style="whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;rounded=0;fillColor=#f5f2eb;strokeColor=#8c877d;strokeWidth=1.6;fontColor=#3f3b34;" vertex="1" parent="1">
           <mxGeometry x="71" y="1878" width="252" height="80" as="geometry" />
         </mxCell>
-        <mxCell id="t14" value="P4 归还验收台「待收到」组&lt;br&gt;按 RET 分组&lt;br&gt;组头显示归还地点与留证链接" style="whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;rounded=1;arcSize=12;fillColor=#eef4fb;strokeColor=#2362a2;strokeWidth=1.8;fontColor=#1b3f66;" vertex="1" parent="1">
+        <mxCell id="t14" value="P4 归还验收台「待收到」组&lt;br&gt;按同一次申报分组&lt;br&gt;组头显示归还地点与留证链接" style="whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;rounded=1;arcSize=12;fillColor=#eef4fb;strokeColor=#2362a2;strokeWidth=1.8;fontColor=#1b3f66;" vertex="1" parent="1">
           <mxGeometry x="456" y="2018" width="316" height="108" as="geometry" />
         </mxCell>
         <mxCell id="t15" value="管理员核对实物" style="whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;rounded=1;arcSize=12;fillColor=#eef4fb;strokeColor=#2362a2;strokeWidth=1.8;fontColor=#1b3f66;" vertex="1" parent="1">
