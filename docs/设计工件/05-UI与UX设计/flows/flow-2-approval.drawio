@@ -35,7 +35,7 @@
         <mxCell id="s1" value="管理员收到待审批次" style="whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;rounded=1;arcSize=50;fillColor=#5c5852;strokeColor=#5c5852;fontColor=#ffffff;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="538" y="130" width="239" height="54" as="geometry" />
         </mxCell>
-        <mxCell id="s2" value="P1 管理员总览&lt;br&gt;「待审核申请」待办卡&lt;br&gt;下钻抽屉：按项目列出待审批次" style="whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;rounded=1;arcSize=12;fillColor=#eef4fb;strokeColor=#2362a2;strokeWidth=1.8;fontColor=#1b3f66;" vertex="1" parent="1">
+        <mxCell id="s2" value="P1 管理员总览&lt;br&gt;「待审批申请」待办卡&lt;br&gt;下钻抽屉：按项目列出待审批次" style="whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;rounded=1;arcSize=12;fillColor=#eef4fb;strokeColor=#2362a2;strokeWidth=1.8;fontColor=#1b3f66;" vertex="1" parent="1">
           <mxGeometry x="489" y="236" width="337" height="108" as="geometry" />
         </mxCell>
         <mxCell id="s3" value="P3 项目设备工作台&lt;br&gt;（待审批次分组置顶）" style="whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;rounded=1;arcSize=12;fillColor=#eef4fb;strokeColor=#2362a2;strokeWidth=1.8;fontColor=#1b3f66;" vertex="1" parent="1">
