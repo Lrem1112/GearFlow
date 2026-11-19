@@ -51,13 +51,18 @@ def make_deployment_scene():
 
     box("database", 80, 745, 310, 100, "数据库容器 · MySQL",
         "业务 · 预约 · 会话 · 审计", stroke=ACCENT)
-    box("uploads", 500, 745, 310, 100, "uploads 持久卷",
-        "图片内容 · 仅应用读写", stroke=ACCENT)
+    box("uploads", 500, 745, 310, 100, "私有图片持久卷",
+        "暂存区 / 已绑定证据区", stroke=ACCENT)
     label("database-volume", 235, 872, "独立数据卷 · 持久化")
-    label("uploads-private", 655, 872, "私有目录 · 鉴权访问")
+    label("uploads-temp-retention", 655, 872,
+          "未绑定暂存 · 满 24 h 清理", 19, color=MUTED)
+    label("uploads-bound-retention", 655, 898,
+          "已绑定历史证据 · 不自动回收", 19, color=MUTED)
 
     box("external-ai", 930, 470, 240, 120, "外部 AI 服务",
-        "仅建议 · 可替换", fill=AI_FILL, stroke=AI_INK, dashed=True)
+        "建议接口 · 输入最小化", fill=AI_FILL, stroke=AI_INK, dashed=True)
+    label("ai-sandbox-boundary", 1050, 575,
+          "无业务状态写权限", 19, color=AI_INK)
     box("backup", 930, 780, 240, 125, "异机备份",
         "数据库 + 图片 + 清单", fill=PALE, stroke=ACCENT, dashed=True)
 
@@ -90,7 +95,7 @@ def make_deployment_scene():
 def main():
     write_outputs(
         "deployment-architecture", *make_deployment_scene(),
-        title="图 4-2 GearFlow 单机容器部署架构",
+        title="图 4-3 GearFlow 单机容器部署架构",
         description=("拟采用的单主机 Docker Compose 部署：浏览器经 HTTPS 入口访问 Caddy，"
                      "Caddy 提供 Vue 静态产物并反代 Spring Boot；应用访问私有 MySQL 和图片持久卷，"
                      "受限调用外部 AI，数据库及图片在受控窗口备份至异机。"),
