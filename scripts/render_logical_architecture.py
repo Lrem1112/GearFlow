@@ -29,7 +29,7 @@ from reportlab.pdfgen import canvas
 
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "docs" / "assets" / "architecture"
+OUT = ROOT / "docs" / "设计工件" / "02-系统架构与关键决策" / "assets"
 STEM = "logical-architecture"
 WIDTH, HEIGHT = 1200, 1000
 PRINT_WIDTH_MM = 180
