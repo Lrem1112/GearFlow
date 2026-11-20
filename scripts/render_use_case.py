@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
-ASSETS = ROOT / 'docs' / 'assets'
+ASSETS = ROOT / 'docs' / '构想与需求分析' / 'assets'
 FONT = os.environ.get('GEARFLOW_CJK_FONT', 'C:/Windows/Fonts/msyh.ttc')
 
 

@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / 'docs' / 'assets' / 'workflows'
+OUT = ROOT / 'docs' / '构想与需求分析' / 'assets' / 'workflows'
 LANES = ['设备负责人', '设备库管理员', 'GearFlow 系统']
 BLUE, INK, BORDER = '#eaf2ff', '#18324f', '#bccbdb'
 FONT = os.environ.get('GEARFLOW_CJK_FONT', 'C:/Windows/Fonts/msyh.ttc')
