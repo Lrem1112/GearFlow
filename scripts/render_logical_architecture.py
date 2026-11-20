@@ -4,6 +4,8 @@ Outputs: native draw.io, SVG, an embedded-font PDF at 180 mm width, and
 a 600 dpi PNG rendered from that PDF. Requires ReportLab, Pillow, FontTools
 and Poppler. SVG embeds only the glyphs used in the figure as WOFF subsets.
 Set GEARFLOW_CJK_FONT and GEARFLOW_CJK_BOLD_FONT to use other TrueType fonts.
+Only the .drawio and .png outputs are committed; SVG and PDF are local
+intermediates (see .gitignore).
 Run with: python scripts/render_logical_architecture.py
 """
 
@@ -29,7 +31,7 @@ from reportlab.pdfgen import canvas
 
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "docs" / "assets" / "architecture"
+OUT = ROOT / "docs" / "设计工件" / "02-系统架构与关键决策" / "assets"
 STEM = "logical-architecture"
 WIDTH, HEIGHT = 1200, 1000
 PRINT_WIDTH_MM = 180
