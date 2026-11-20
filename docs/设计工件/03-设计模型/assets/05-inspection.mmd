@@ -5,18 +5,21 @@ participant UI as 验收界面
 participant Files as 附件存储适配器
 participant App as InspectionService
 participant Store as 一致性边界与业务存储
-Note over UI,Store: 前置：确认收到已单独提交；设备和明细均待验收
+Note over UI,Store: 前置：确认收到已单独提交；故障机已接收时直接进入检查，不重复确认收到
 Admin->>UI: 记录总体照片或位置描述，填写验收结论
-opt 发现损坏或配件缺失
+opt 发现损坏
   Admin->>UI: 填写轻微/中等/严重、描述和责任结论
   UI->>Files: 上传局部特写证据
   Files-->>UI: 上传成功引用或失败
+end
+opt 仅缺配件且主设备完好
+  Admin->>UI: 填写缺失说明与责任，照片选填
 end
 UI->>App: inspect(line_id, result, evidence_refs, operation_id)
 App->>Store: 校验权限，开始原子操作并读取最新待验收记录
 App->>Files: 验证证据引用归属、用途和上传成功状态
 Files-->>App: 验证结果
-alt 正常交接证据缺失或异常字段/照片不齐
+alt 正常交接证据缺失或损坏字段/照片不齐，或缺件说明/责任不齐
   App->>Store: 回滚本次验收提交
   App-->>UI: 拒绝验收，保留待验收与此前接收记录
 else 资料完整且状态合法
@@ -32,3 +35,5 @@ else 资料完整且状态合法
 end
 
 Note over App,Store: 历史资料修订使用独立 amend_inspection，不重新接收或释放预约
+
+Note over App,Store: 备用机处理失败不影响旧机继续验收；仅验收完成才释放旧机占用

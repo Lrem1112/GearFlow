@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
   const bundle = path.resolve(process.argv[2] || 'mermaid.min.js');
   if (!fs.existsSync(bundle)) throw new Error('Pass a local Mermaid browser bundle path.');
   const root = path.resolve(__dirname, '..');
-  const dir = path.join(root, 'docs/assets/design-models');
+  const dir = path.join(root, 'docs/设计工件/03-设计模型/assets');
   const executablePath = process.env.GEARFLOW_BROWSER || [
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
