@@ -10,8 +10,8 @@ PendingReview --> Cancelled: 合法取消未出库项
 AwaitingConfirmation --> Cancelled: 合法取消未出库项
 ReadyForCheckout --> Cancelled: 取消并释放预约
 ReadyForCheckout --> CheckedOut: 实物核对并确认出库
-CheckedOut --> AwaitingInspection: 确认收到实物
-AwaitingInspection --> Inspected: 验收资料齐全并提交
+CheckedOut --> AwaitingInspection: 确认收到实物，占用保留
+AwaitingInspection --> Inspected: 验收资料齐全并提交，释放本条占用
 AwaitingInspection --> AwaitingInspection: 资料不足，阻止验收
 CheckedOut --> ClosedLost: 管理员与负责人确认遗失
 Rejected --> PendingReview: 同 REQ 重提，旧核查和确认失效
