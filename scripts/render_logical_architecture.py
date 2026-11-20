@@ -4,6 +4,8 @@ Outputs: native draw.io, SVG, an embedded-font PDF at 180 mm width, and
 a 600 dpi PNG rendered from that PDF. Requires ReportLab, Pillow, FontTools
 and Poppler. SVG embeds only the glyphs used in the figure as WOFF subsets.
 Set GEARFLOW_CJK_FONT and GEARFLOW_CJK_BOLD_FONT to use other TrueType fonts.
+Only the .drawio and .png outputs are committed; SVG and PDF are local
+intermediates (see .gitignore).
 Run with: python scripts/render_logical_architecture.py
 """
 

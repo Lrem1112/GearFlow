@@ -1,0 +1,9 @@
+# 渲染中间产物：SVG / PDF 由 scripts 下的渲染脚本本地生成，不入库
+docs/**/assets/*.svg
+docs/**/assets/*.pdf
+docs/**/assets/**/*.svg
+docs/**/assets/**/*.pdf
+docs/**/flows/*.svg
+
+# 例外：课程要求原文
+!docs/构想与需求分析/作业1-要求.pdf
