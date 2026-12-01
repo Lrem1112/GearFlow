@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" role="img" aria-label="BAT-0001 验收总体照占位图">
+  <rect width="800" height="600" fill="#f5f2eb"/>
+  <rect x="24" y="24" width="752" height="552" fill="none" stroke="#cfc7ba" stroke-width="1"/>
+  <g fill="none" stroke="#2e8b57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(340 200) scale(5)" opacity="0.75">
+    <rect x="2" y="7" width="17" height="10" rx="2"/>
+    <path d="M21 10v4"/>
+    <path d="M6 10v4M9 10v4M12 10v4"/>
+  </g>
+  <text x="400" y="486" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Consolas, Menlo, monospace" font-size="20" fill="#5c5852">BAT-0001 · 验收总体照</text>
+  <text x="400" y="520" text-anchor="middle" font-family="'Plus Jakarta Sans', 'PingFang SC', sans-serif" font-size="15" fill="#8c877d">占位图 · 非真实器材照片</text>
+</svg>

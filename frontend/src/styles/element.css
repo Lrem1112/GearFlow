@@ -1,0 +1,29 @@
+/* Element Plus bridge. The library is installed for later business screens;
+   these mappings keep it inside the CineWarm palette when a screen imports it.
+   Import 'element-plus/dist/index.css' in that screen (or main.ts) before these
+   overrides apply. Base shell deliberately does not pull the whole library CSS. */
+
+:root {
+  --el-color-primary: var(--gf-color-primary);
+  --el-color-primary-light-3: var(--gf-color-primary-hover);
+  --el-color-primary-light-5: var(--gf-color-primary-subtle);
+  --el-color-primary-light-7: var(--gf-color-primary-subtle);
+  --el-color-primary-light-9: var(--gf-color-primary-subtle);
+  --el-color-success: var(--gf-color-success);
+  --el-color-warning: var(--gf-color-warning);
+  --el-color-danger: var(--gf-color-danger);
+  --el-color-info: var(--gf-color-info);
+  --el-text-color-primary: var(--gf-color-ink);
+  --el-text-color-regular: var(--gf-color-ink-secondary);
+  --el-text-color-secondary: var(--gf-color-ink-secondary);
+  --el-border-color: var(--gf-color-hairline-strong);
+  --el-border-color-light: var(--gf-color-hairline);
+  --el-bg-color: var(--gf-color-surface);
+  --el-bg-color-page: var(--gf-color-canvas);
+  --el-fill-color-light: var(--gf-color-surface-soft);
+  --el-font-family: var(--gf-font-sans);
+  --el-font-size-base: var(--gf-text-body);
+  --el-border-radius-base: var(--gf-radius-sm);
+  --el-border-radius-small: var(--gf-radius-xs);
+  --el-box-shadow-light: var(--gf-shadow-card);
+}

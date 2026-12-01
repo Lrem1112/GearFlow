@@ -1,0 +1,548 @@
+/* GearFlow base layer: resets, app frame, shared primitives.
+   Every visual value resolves to a token from tokens.css. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  height: 100%;
+  /* 100% keeps the user's browser font-size preference authoritative:
+     every type size below is a rem multiple of this root. */
+  font-size: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  height: 100%;
+  background-color: var(--gf-color-canvas);
+  color: var(--gf-color-ink);
+  font-family: var(--gf-font-sans);
+  font-size: var(--gf-text-body);
+  line-height: var(--gf-leading-body);
+  font-weight: var(--gf-weight-regular);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  caret-color: var(--gf-color-caret);
+}
+
+#app {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+figure {
+  margin: 0;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-weight: var(--gf-weight-semibold);
+  letter-spacing: var(--gf-tracking-title);
+}
+
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: inherit;
+  text-decoration-thickness: var(--gf-border-width);
+  text-underline-offset: 0.22em;
+}
+
+svg {
+  display: block;
+  flex: none;
+}
+
+::selection {
+  background-color: var(--gf-color-selection);
+  color: var(--gf-color-ink);
+}
+
+:focus-visible {
+  outline: var(--gf-focus-width) solid var(--gf-color-focus);
+  outline-offset: 2px;
+}
+
+.gf-on-dark :focus-visible,
+.gf-on-dark:focus-visible {
+  outline-color: var(--gf-color-focus-dark);
+}
+
+/* Scrollbars: WebKit + Firefox, both themed from the palette. */
+* {
+  scrollbar-color: var(--gf-color-scrollbar) transparent;
+  scrollbar-width: thin;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--gf-color-scrollbar);
+  border: 2px solid transparent;
+  border-radius: var(--gf-radius-pill);
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--gf-color-scrollbar-hover);
+}
+
+/* ---------- App frame ---------- */
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.app-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.app-main.is-locked {
+  overflow: hidden;
+}
+
+.gf-page {
+  width: 100%;
+  max-width: var(--gf-content-max);
+  margin: 0 auto;
+  padding: var(--gf-space-xl) var(--gf-page-gutter) var(--gf-space-3xl);
+  animation: gf-rise var(--gf-duration-slow) var(--gf-ease-out) both;
+}
+
+@keyframes gf-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    /* "none", not translateY(0): a lingering transform makes .gf-page the
+       containing block for fixed dialogs and pushes them off-center. */
+    transform: none;
+  }
+}
+
+/* ---------- Shared primitives ---------- */
+
+.gf-mono {
+  font-family: var(--gf-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--gf-text-code);
+  line-height: var(--gf-leading-code);
+  letter-spacing: 0;
+}
+
+.gf-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.gf-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.gf-skip-link {
+  position: absolute;
+  left: var(--gf-space-lg);
+  top: calc(-1 * var(--gf-space-3xl));
+  z-index: var(--gf-z-devpanel);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--gf-control-height-touch);
+  padding: var(--gf-space-sm) var(--gf-space-md);
+  background-color: var(--gf-color-surface);
+  color: var(--gf-color-ink);
+  border: var(--gf-border-width) solid var(--gf-color-hairline-strong);
+  border-radius: var(--gf-radius-sm);
+  box-shadow: var(--gf-shadow-modal);
+}
+
+.gf-skip-link:focus-visible {
+  top: var(--gf-space-lg);
+}
+
+.gf-card {
+  background-color: var(--gf-color-surface);
+  border: var(--gf-border-width) solid var(--gf-color-hairline);
+  border-radius: var(--gf-radius-md);
+  box-shadow: var(--gf-shadow-card);
+}
+
+.gf-section-title {
+  font-size: var(--gf-text-title);
+  line-height: var(--gf-leading-title);
+  letter-spacing: var(--gf-tracking-title);
+  font-weight: var(--gf-weight-semibold);
+}
+
+.gf-display {
+  font-size: var(--gf-text-display);
+  line-height: var(--gf-leading-display);
+  letter-spacing: var(--gf-tracking-display);
+  font-weight: var(--gf-weight-semibold);
+}
+
+.gf-muted {
+  color: var(--gf-color-ink-secondary);
+}
+
+.gf-hairline {
+  border: 0;
+  border-top: var(--gf-border-width) solid var(--gf-color-hairline);
+}
+
+/* ---------- Buttons ---------- */
+
+.gf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gf-space-sm);
+  min-height: var(--gf-control-height);
+  padding: 6px 14px;
+  border: var(--gf-border-width) solid var(--gf-color-hairline-strong);
+  border-radius: var(--gf-radius-sm);
+  background-color: var(--gf-color-surface);
+  color: var(--gf-color-ink);
+  font-size: var(--gf-text-body);
+  font-weight: var(--gf-weight-medium);
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color var(--gf-duration-fast) var(--gf-ease-out),
+    border-color var(--gf-duration-fast) var(--gf-ease-out),
+    color var(--gf-duration-fast) var(--gf-ease-out);
+}
+
+.gf-btn:hover:not(:disabled) {
+  background-color: var(--gf-color-surface-soft);
+}
+
+.gf-btn:disabled {
+  color: var(--gf-color-ink-muted);
+  background-color: var(--gf-color-surface-soft);
+  border-color: var(--gf-color-hairline);
+}
+
+.gf-btn--primary {
+  background-color: var(--gf-color-primary-button);
+  border-color: var(--gf-color-primary-button);
+  color: var(--gf-color-ink-inverse);
+}
+
+.gf-btn--primary:hover:not(:disabled) {
+  background-color: var(--gf-color-primary-button-hover);
+  border-color: var(--gf-color-primary-button-hover);
+}
+
+.gf-btn--primary:disabled {
+  background-color: var(--gf-color-primary-subtle);
+  border-color: var(--gf-color-hairline-strong);
+  color: var(--gf-color-ink-muted);
+}
+
+.gf-btn--danger {
+  background-color: var(--gf-color-danger);
+  border-color: var(--gf-color-danger);
+  color: var(--gf-color-ink-inverse);
+}
+
+.gf-btn--danger:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+
+.gf-btn--quiet {
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--gf-color-ink-secondary);
+}
+
+.gf-btn--quiet:hover:not(:disabled) {
+  background-color: var(--gf-color-surface-soft);
+  color: var(--gf-color-ink);
+}
+
+.gf-btn--sm {
+  min-height: var(--gf-control-height-sm);
+  padding: 4px 10px;
+  font-size: var(--gf-text-micro);
+}
+
+.gf-btn--block {
+  width: 100%;
+}
+
+.gf-btn--icon {
+  width: var(--gf-control-height);
+  min-width: var(--gf-control-height);
+  padding: 0;
+}
+
+.gf-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--gf-control-height-sm);
+  height: var(--gf-control-height-sm);
+  padding: 0;
+  border: 0;
+  border-radius: var(--gf-radius-sm);
+  background-color: transparent;
+  color: var(--gf-color-ink-secondary);
+  transition: background-color var(--gf-duration-fast) var(--gf-ease-out),
+    color var(--gf-duration-fast) var(--gf-ease-out);
+}
+
+.gf-icon-btn:hover {
+  background-color: var(--gf-color-surface-soft);
+  color: var(--gf-color-ink);
+}
+
+.gf-on-dark .gf-icon-btn {
+  color: var(--gf-color-ink-inverse-muted);
+}
+
+.gf-on-dark .gf-icon-btn:hover {
+  background-color: var(--gf-color-surface-dark-card);
+  color: var(--gf-color-ink-inverse);
+}
+
+/* ---------- Form controls ---------- */
+
+.gf-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gf-space-sm);
+}
+
+.gf-label {
+  font-size: var(--gf-text-micro);
+  font-weight: var(--gf-weight-medium);
+  color: var(--gf-color-ink-secondary);
+}
+
+.gf-input,
+.gf-select,
+.gf-textarea {
+  width: 100%;
+  min-height: var(--gf-control-height);
+  padding: 6px 10px;
+  border: var(--gf-border-width) solid var(--gf-color-hairline-strong);
+  border-radius: var(--gf-radius-sm);
+  background-color: var(--gf-color-surface);
+  color: var(--gf-color-ink);
+  font-size: var(--gf-text-body);
+  /* Single-line fields use compact leading so 14px text still clears the
+     36px control box; prose leading stays on the textarea. */
+  line-height: 1.4;
+  transition: border-color var(--gf-duration-fast) var(--gf-ease-out);
+}
+
+.gf-input::placeholder,
+.gf-textarea::placeholder {
+  color: var(--gf-color-ink-secondary);
+}
+
+.gf-input:hover,
+.gf-select:hover,
+.gf-textarea:hover {
+  border-color: var(--gf-color-ink-muted);
+}
+
+.gf-input:focus-visible,
+.gf-select:focus-visible,
+.gf-textarea:focus-visible {
+  border-color: var(--gf-color-focus);
+  outline-offset: 1px;
+}
+
+.gf-textarea {
+  min-height: 72px;
+  line-height: var(--gf-leading-body);
+  resize: vertical;
+}
+
+.gf-hint {
+  font-size: var(--gf-text-micro);
+  color: var(--gf-color-ink-secondary);
+}
+
+.gf-invalid {
+  color: var(--gf-color-danger);
+  font-size: var(--gf-text-micro);
+}
+
+/* ---------- Table ---------- */
+
+.gf-table-wrap {
+  width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: var(--gf-border-width) solid var(--gf-color-hairline);
+  border-radius: var(--gf-radius-md);
+  background-color: var(--gf-color-surface);
+}
+
+.gf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--gf-text-body);
+}
+
+.gf-table caption {
+  padding: var(--gf-space-md);
+  text-align: left;
+  font-size: var(--gf-text-micro);
+  color: var(--gf-color-ink-secondary);
+}
+
+.gf-table th {
+  height: var(--gf-table-header-height, 40px);
+  padding: 0 var(--gf-space-md);
+  background-color: var(--gf-color-surface-soft);
+  border-bottom: var(--gf-border-width) solid var(--gf-color-hairline);
+  color: var(--gf-color-ink-secondary);
+  font-size: var(--gf-text-micro);
+  font-weight: var(--gf-weight-medium);
+  line-height: var(--gf-leading-title);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.gf-table td {
+  height: var(--gf-table-row-height);
+  padding: 0 var(--gf-space-md);
+  border-bottom: var(--gf-border-width) solid var(--gf-color-hairline);
+  vertical-align: middle;
+}
+
+.gf-table th:first-child,
+.gf-table td:first-child {
+  padding-left: var(--gf-space-lg);
+}
+
+.gf-table th:last-child,
+.gf-table td:last-child {
+  padding-right: var(--gf-space-lg);
+}
+
+.gf-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.gf-table tbody tr:hover {
+  background-color: var(--gf-color-surface-soft);
+}
+
+/* ---------- Tags / code chips ---------- */
+
+.gf-code-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: var(--gf-radius-xs);
+  background-color: var(--gf-color-surface-soft);
+  border: var(--gf-border-width) solid var(--gf-color-hairline);
+  font-family: var(--gf-font-mono);
+  font-size: var(--gf-text-code);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--gf-leading-code);
+  color: var(--gf-color-ink);
+  white-space: nowrap;
+}
+
+/* ---------- Responsive baseline (desktop 1440 is the design base) ---------- */
+
+@media (max-width: 768px) {
+  :root {
+    --gf-page-gutter: var(--gf-page-gutter-compact);
+    --gf-control-height: var(--gf-control-height-touch);
+    /* Narrow screens have no hover: the compact controls (inline table actions,
+       icon buttons, drawer chips) join the 44px touch target instead of staying
+       32px. Desktop keeps 32px. */
+    --gf-control-height-sm: var(--gf-control-height-touch);
+  }
+
+  .gf-page {
+    padding-top: var(--gf-space-lg);
+    padding-bottom: calc(var(--gf-space-3xl) + env(safe-area-inset-bottom));
+  }
+
+  .gf-btn {
+    padding: 10px 16px;
+  }
+
+  .gf-btn--sm {
+    padding: 6px 10px;
+  }
+
+  .gf-table {
+    font-size: var(--gf-text-body);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
