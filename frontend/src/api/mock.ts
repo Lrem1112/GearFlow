@@ -1,6 +1,8 @@
 import type {
   AccessoryCheckSnapshot,
+  AccessoryInput,
   AccessoryItem,
+  AmendInspectionInput,
   AssetDetail,
   AssetView,
   AuditAction,
@@ -9,16 +11,26 @@ import type {
   BorrowLine,
   BorrowLineView,
   BorrowRequest,
+  CategorySpecs,
   CheckoutProof,
+  CompatibilityResult,
   ConflictInfo,
   CreateAccountInput,
   CreateAssetInput,
+  CreateProjectInput,
+  DisruptionStatus,
+  DisruptionTriggerType,
+  EmergencySwapInput,
+  EmergencySwapRecord,
+  EmergencySwapResult,
   EquipmentInstance,
+  EquipmentType,
   Evidence,
   GateItem,
   HandoverRecord,
   InboxItem,
   InspectionInput,
+  InspectionRecord,
   LeadConfirmation,
   LeadDecision,
   LineHandoverView,
@@ -27,15 +39,22 @@ import type {
   ProjectFilter,
   ProjectMemberView,
   ReceiveInput,
+  ReportInternalDamageInput,
   RequestStatus,
+  ReservationDisruption,
   ReservationView,
+  ResubmitRequestInput,
+  RetireDeviceInput,
   ReturnDeclarationView,
   SubmitProjectApplicationInput,
   SubmitProjectApplicationResult,
+  SubmitSupplementInput,
   Suggestion,
   UpdateAccountInput,
+  UpdatePendingRequestInput,
   UploadEvidenceInput,
   User,
+  VideoMode,
 } from '../types/entities'
 import { DEMO_TODAY } from '../types/entities'
 import type { SeedData } from '../mock/types'
@@ -47,6 +66,7 @@ import {
   PHYSICAL_STATUS_LABELS,
   PROJECT_STATUS_LABELS,
   REQUEST_STATUS_LABELS,
+  RETIRE_KIND_LABELS,
 } from '../types/labels'
 import { ApiError } from './errors'
 
@@ -262,6 +282,133 @@ function requireProjectLead(project: Project, user: User): void {
   }
 }
 
+/** BR-10: equipment managers who lead the project cannot review, reallocate, approve or reject it. */
+function requireNonLeadManager(project: Project, user: User): void {
+  if (user.system_role !== 'equipment_manager') {
+    throw new ApiError('FORBIDDEN', '需要设备库管理员权限才能执行该操作')
+  }
+  if (project.equipment_lead_id === user.user_id) {
+    throw new ApiError('FORBIDDEN', '你是本项目设备负责人，不能核查、调配或审批本项目')
+  }
+}
+
+function currentDemoDate(): string {
+  return useUiStore().today
+}
+
+function ensureDisruptions(s: SeedData): ReservationDisruption[] {
+  if (!s.reservation_disruptions) s.reservation_disruptions = []
+  return s.reservation_disruptions
+}
+
+function ensureSwaps(s: SeedData): EmergencySwapRecord[] {
+  if (!s.emergency_swaps) s.emergency_swaps = []
+  return s.emergency_swaps
+}
+
+function openDisruptionForLine(s: SeedData, lineId: string): ReservationDisruption | null {
+  return (
+    ensureDisruptions(s).find((item) => item.line_id === lineId && item.status === 'open') ?? null
+  )
+}
+
+/** ISSUE-17: mark future valid reservations of an unavailable device and notify project leads. */
+function markAffectedReservations(
+  s: SeedData,
+  instanceId: string,
+  triggerType: DisruptionTriggerType,
+  reason: string,
+  actorId: string,
+): number {
+  const today = currentDemoDate()
+  const disruptions = ensureDisruptions(s)
+  let marked = 0
+  for (const reservation of s.reservations) {
+    if (reservation.instance_id !== instanceId || reservation.reservation_status !== 'valid') {
+      continue
+    }
+    const line = s.borrow_lines.find((item) => item.line_id === reservation.line_id)
+    if (!line || line.line_status !== 'ready_for_checkout' || line.planned_end < today) {
+      continue
+    }
+    const project = projectOfRequest(s, line.request_id)
+    const assetCode = findInstance(s, instanceId).asset_code
+    const existing = disruptions.find(
+      (item) => item.reservation_id === reservation.reservation_id && item.status === 'open',
+    )
+    if (existing) {
+      existing.trigger_event_type = triggerType
+      existing.reason = reason
+    } else {
+      const disruptionId = nextId(
+        'DSP',
+        disruptions.map((item) => item.disruption_id),
+      )
+      disruptions.push({
+        disruption_id: disruptionId,
+        reservation_id: reservation.reservation_id,
+        line_id: line.line_id,
+        instance_id: instanceId,
+        project_id: project.project_id,
+        project_code: project.project_code,
+        project_name: project.name,
+        planned_start: line.planned_start,
+        planned_end: line.planned_end,
+        trigger_event_type: triggerType,
+        reason,
+        status: 'open',
+        created_at: demoNow(),
+        resolved_by: null,
+        resolved_at: null,
+        resolution_note: null,
+      })
+      s.inbox_items.push({
+        inbox_id: nextId(
+          'INB',
+          s.inbox_items.map((item) => item.inbox_id),
+        ),
+        kind: 'reservation_disrupted',
+        project_id: project.project_id,
+        project_name: project.name,
+        line_id: line.line_id,
+        asset_code: assetCode,
+        summary: `${assetCode} 预约受阻待协调`,
+        detail: `设备因「${reason}」暂不可用，原档期 ${line.planned_start} 至 ${line.planned_end} 需协调等待维修或取消后追加替换。`,
+        target_user_id: project.equipment_lead_id,
+        status: 'pending',
+        created_at: demoNow(),
+      })
+      appendAudit(
+        s,
+        actorId,
+        'mark_affected',
+        'line',
+        line.line_id,
+        `${assetCode} 未来预约 ${reservation.reservation_id} 标记受阻`,
+      )
+      marked += 1
+    }
+  }
+  return marked
+}
+
+function closeDisruptionOnCancel(s: SeedData, lineId: string, actorId: string): void {
+  const disruptions = ensureDisruptions(s)
+  for (const disruption of disruptions) {
+    if (disruption.line_id === lineId && disruption.status === 'open') {
+      disruption.status = 'cancelled'
+      disruption.resolved_by = actorId
+      disruption.resolved_at = demoNow()
+      disruption.resolution_note = '原未出库明细已取消'
+    }
+  }
+  for (const item of s.inbox_items) {
+    if (item.line_id === lineId && item.kind === 'reservation_disrupted' && item.status === 'pending') {
+      item.status = 'handled'
+    }
+  }
+}
+
 /* ------------------------------------------------------------------ *
  * Read-model builders
  * ------------------------------------------------------------------ */
@@ -275,6 +422,8 @@ function assetView(s: SeedData, instanceId: string): AssetView {
     type_name: type.name,
     category_code: type.category_code,
     fixed_category_attributes: type.fixed_category_attributes,
+    structured_specs: type.structured_specs ?? null,
+    spec_revision: type.spec_revision ?? 1,
   }
 }
 
@@ -422,6 +571,7 @@ function lineView(s: SeedData, line: BorrowLine): BorrowLineView {
     reservation: reservationView(s, line.line_id),
     return_declaration: returnDeclarationView(s, line.return_id),
     accessories: accessoriesOfLine(s, line),
+    disruption: openDisruptionForLine(s, line.line_id),
   }
 }
 
@@ -1020,12 +1170,355 @@ export async function submitProjectApplication(
   })
 }
 
+function validateLineSelection(
+  s: SeedData,
+  instanceIds: string[],
+  start: string,
+  end: string,
+  excludeRequestId: string | null,
+): void {
+  const today = currentDemoDate()
+  if (!isValidIsoDate(start) || !isValidIsoDate(end)) {
+    throw new ApiError('FORM_INVALID', '档期格式必须为 YYYY-MM-DD')
+  }
+  if (start < today) {
+    throw new ApiError('FORM_INVALID', `开始日期不能早于今天（${today}）`)
+  }
+  if (end < start) {
+    throw new ApiError('FORM_INVALID', '结束日期不能早于开始日期')
+  }
+  if (instanceIds.length === 0) {
+    throw new ApiError('GATE_EMPTY', '至少选择一件设备才能提交')
+  }
+  if (new Set(instanceIds).size !== instanceIds.length) {
+    throw new ApiError('FORM_INVALID', '同一实例不能重复选择')
+  }
+  for (const instanceId of instanceIds) {
+    const instance = findInstance(s, instanceId)
+    if (instance.physical_status !== 'available') {
+      throw new ApiError(
+        'GATE_AVAILABILITY',
+        `${instance.asset_code} 当前为「${PHYSICAL_STATUS_LABELS[instance.physical_status]}」，暂不可借用`,
+      )
+    }
+  }
+  const conflicts = selectionConflicts(s, instanceIds, start, end, excludeRequestId)
+  if (conflicts.length > 0) {
+    const detail = conflicts
+      .slice(0, 4)
+      .map((hit) => `${hit.asset_code}（${hit.project_name} ${hit.start_date} 至 ${hit.end_date}）`)
+      .join('、')
+    throw new ApiError(
+      'GATE_CONFLICT',
+      `有 ${conflicts.length} 件设备档期冲突：${detail}；请更换实例或调整档期`,
+    )
+  }
+}
+
+/** Create a brand-new draft project + empty initial draft request (CR-11 / CR-16). */
+export async function createProject(input: CreateProjectInput): Promise<Project> {
+  return write(() => {
+    const user = actor()
+    const s = store()
+    if (user.system_role === 'system_admin') {
+      throw new ApiError('FORBIDDEN', '系统管理员仅管理账号与角色，不能创建项目或担任负责人')
+    }
+    const name = input.name.trim()
+    if (name.length < 2 || name.length > 40) {
+      throw new ApiError('FORM_INVALID', '项目名需为 2–40 个字')
+    }
+    const today = currentDemoDate()
+    if (!isValidIsoDate(input.planned_start) || !isValidIsoDate(input.planned_end)) {
+      throw new ApiError('FORM_INVALID', '档期格式必须为 YYYY-MM-DD')
+    }
+    if (input.planned_start < today) {
+      throw new ApiError('FORM_INVALID', `开始日期不能早于今天（${today}）`)
+    }
+    if (input.planned_end < input.planned_start) {
+      throw new ApiError('FORM_INVALID', '结束日期不能早于开始日期')
+    }
+
+    const leadId = input.equipment_lead_id?.trim() || user.user_id
+    const leadUser = s.users.find((item) => item.user_id === leadId && item.enabled)
+    if (!leadUser) {
+      throw new ApiError('NOT_FOUND', '指定的设备负责人不存在或已停用')
+    }
+    if (leadUser.system_role === 'system_admin') {
+      throw new ApiError('FORBIDDEN', '系统管理员不能担任项目设备负责人')
+    }
+
+    const projectCode = nextId(
+      'PRJ',
+      s.projects.map((item) => item.project_code),
+    )
+    const createdAt = demoNow()
+    const project: Project = {
+      project_id: projectCode,
+      project_code: projectCode,
+      name,
+      creator_id: user.user_id,
+      equipment_lead_id: leadUser.user_id,
+      planned_start: input.planned_start,
+      planned_end: input.planned_end,
+      project_status: 'draft',
+      description: input.description.trim(),
+      created_at: createdAt,
+    }
+    s.projects.push(project)
+    s.project_members.push({
+      project_id: project.project_id,
+      user_id: leadUser.user_id,
+      member_role: 'lead',
+    })
+    for (const memberId of new Set(input.member_ids ?? [])) {
+      if (memberId === leadUser.user_id) continue
+      if (!s.users.some((item) => item.user_id === memberId && item.enabled)) continue
+      s.project_members.push({
+        project_id: project.project_id,
+        user_id: memberId,
+        member_role: 'participant',
+      })
+    }
+
+    const requestId = nextId(
+      'REQ',
+      s.borrow_requests.map((item) => item.request_id),
+    )
+    s.borrow_requests.push({
+      request_id: requestId,
+      project_id: project.project_id,
+      request_type: 'initial',
+      request_status: 'draft',
+      submitted_by: leadUser.user_id,
+      submitted_at: null,
+      approved_by: null,
+      decided_at: null,
+      reject_reason: null,
+      version: 1,
+      note: '新建项目初始清单草稿',
+    })
+    appendAudit(s, user.user_id, 'create_project', 'project', project.project_id, `创建项目 ${projectCode}`)
+    return { ...project }
+  })
+}
+
+/** Submit a supplement borrow request on an active project (CR-02 / BR-30). */
+export async function submitSupplementRequest(
+  input: SubmitSupplementInput,
+): Promise<SubmitProjectApplicationResult> {
+  return write(() => {
+    const user = actor()
+    const s = store()
+    const project = findProject(s, input.project_id)
+    requireProjectLead(project, user)
+    if (project.project_status !== 'active') {
+      throw new ApiError(
+        'PROJECT_STATE_INVALID',
+        `项目当前为「${PROJECT_STATUS_LABELS[project.project_status]}」，只有活跃项目可以提交追加申请`,
+      )
+    }
+    const existingPending = s.borrow_requests.find(
+      (item) => item.project_id === project.project_id && item.request_status === 'pending_approval',
+    )
+    if (existingPending) {
+      throw new ApiError(
+        'GATE_PENDING_REQUEST',
+        `本项目已有待审批申请 ${existingPending.request_id}，请等待审批完成后再追加`,
+      )
+    }
+    validateLineSelection(s, input.instance_ids, input.planned_start, input.planned_end, null)
+
+    const requestId = nextId(
+      'REQ',
+      s.borrow_requests.map((item) => item.request_id),
+    )
+    const createdAt = demoNow()
+    const request: BorrowRequest = {
+      request_id: requestId,
+      project_id: project.project_id,
+      request_type: 'supplement',
+      request_status: 'pending_approval',
+      submitted_by: user.user_id,
+      submitted_at: createdAt,
+      approved_by: null,
+      decided_at: null,
+      reject_reason: null,
+      version: 1,
+      note: input.application_note?.trim() || '项目追加借用申请',
+    }
+    s.borrow_requests.push(request)
+
+    let maxLine = 0
+    for (const line of s.borrow_lines) {
+      const match = /(\d+)$/.exec(line.line_id)
+      if (match && match[1]) maxLine = Math.max(maxLine, Number(match[1]))
+    }
+    const lineIds: string[] = []
+    input.instance_ids.forEach((instanceId, index) => {
+      const lineId = 'LINE-' + String(maxLine + 1 + index).padStart(4, '0')
+      s.borrow_lines.push({
+        line_id: lineId,
+        request_id: requestId,
+        instance_id: instanceId,
+        planned_start: input.planned_start,
+        planned_end: input.planned_end,
+        line_status: 'pending_review',
+        review_result: 'unreviewed',
+        lead_confirmation: 'not_applicable',
+        revision: 1,
+        previous_instance_id: null,
+        previous_planned_start: null,
+        previous_planned_end: null,
+        change_reason: null,
+        return_id: null,
+        created_at: createdAt,
+      })
+      lineIds.push(lineId)
+    })
+
+    appendAudit(
+      s,
+      user.user_id,
+      'submit_supplement',
+      'request',
+      requestId,
+      `提交追加申请：${input.instance_ids.length} 件，档期 ${input.planned_start} 至 ${input.planned_end}`,
+    )
+
+    return {
+      project_id: project.project_id,
+      request_id: requestId,
+      line_ids: lineIds,
+      version: request.version,
+      status: 'pending_approval',
+    }
+  })
+}
+
+/** CR-05 / BR-29: edit a pending_approval request (initial or supplement) before final decision. */
+export async function updatePendingRequest(
+  requestId: string,
+  input: UpdatePendingRequestInput,
+): Promise<Batch> {
+  return write(() => {
+    const user = actor()
+    const s = store()
+    const request = findRequest(s, requestId)
+    const project = findProject(s, request.project_id)
+    requireProjectLead(project, user)
+    if (project.project_status === 'archived') {
+      throw new ApiError('PROJECT_STATE_INVALID', '项目已归档，不能修改申请')
+    }
+    if (request.request_status !== 'pending_approval') {
+      throw new ApiError('BATCH_STATE_INVALID', '只有待审批状态的申请可以直接修改清单', {
+        currentVersion: request.version,
+        latestState: buildBatch(s, request),
+      })
+    }
+    if (request.version !== input.expected_version) {
+      throw new ApiError('CONFLICT_VERSION', '申请版本已变化，请刷新后再编辑', {
+        currentVersion: request.version,
+        latestState: buildBatch(s, request),
+      })
+    }
+
+    const oldActiveLines = s.borrow_lines.filter(
+      (line) => line.request_id === requestId && line.line_status !== 'cancelled',
+    )
+    const fallbackStart = oldActiveLines[0]?.planned_start ?? project.planned_start
+    const fallbackEnd = oldActiveLines[0]?.planned_end ?? project.planned_end
+    const nextStart = input.planned_start ?? fallbackStart
+    const nextEnd = input.planned_end ?? fallbackEnd
+
+    validateLineSelection(s, input.instance_ids, nextStart, nextEnd, request.request_id)
+
+    const oldByInstance = new Map<string, BorrowLine>()
+    for (const oldLine of oldActiveLines) {
+      if (!oldByInstance.has(oldLine.instance_id)) {
+        oldByInstance.set(oldLine.instance_id, oldLine)
+      }
+    }
+
+    // Clear stale pending inbox confirmations for lines being replaced or modified.
+    const oldLineIds = new Set(oldActiveLines.map((item) => item.line_id))
+    for (const item of s.inbox_items) {
+      if (item.line_id && oldLineIds.has(item.line_id) && item.status === 'pending') {
+        item.status = 'handled'
+      }
+    }
+
+    // Remove previous non-cancelled lines of this pending request and write updated set.
+    for (let index = s.borrow_lines.length - 1; index >= 0; index -= 1) {
+      const line = s.borrow_lines[index]
+      if (line && line.request_id === requestId && line.line_status !== 'cancelled') {
+        s.borrow_lines.splice(index, 1)
+      }
+    }
+
+    let maxLine = 0
+    for (const line of s.borrow_lines) {
+      const match = /(\d+)$/.exec(line.line_id)
+      if (match && match[1]) maxLine = Math.max(maxLine, Number(match[1]))
+    }
+    const now = demoNow()
+    input.instance_ids.forEach((instanceId, index) => {
+      const prev = oldByInstance.get(instanceId)
+      const unchanged =
+        prev &&
+        prev.planned_start === nextStart &&
+        prev.planned_end === nextEnd &&
+        prev.line_status !== 'awaiting_confirmation'
+      if (unchanged && prev) {
+        s.borrow_lines.push({ ...prev })
+      } else {
+        const lineId = 'LINE-' + String(maxLine + 1 + index).padStart(4, '0')
+        s.borrow_lines.push({
+          line_id: lineId,
+          request_id: requestId,
+          instance_id: instanceId,
+          planned_start: nextStart,
+          planned_end: nextEnd,
+          line_status: 'pending_review',
+          review_result: 'unreviewed',
+          lead_confirmation: 'not_applicable',
+          revision: (prev?.revision ?? 0) + 1,
+          previous_instance_id: null,
+          previous_planned_start: null,
+          previous_planned_end: null,
+          change_reason: null,
+          return_id: null,
+          created_at: now,
+        })
+      }
+    })
+
+    if (request.request_type === 'initial') {
+      project.planned_start = nextStart
+      project.planned_end = nextEnd
+    }
+    if (input.application_note?.trim()) request.note = input.application_note.trim()
+    request.version += 1
+
+    appendAudit(
+      s,
+      user.user_id,
+      'update_pending_request',
+      'request',
+      requestId,
+      `终审前修改清单（v${request.version}，共 ${input.instance_ids.length} 件）`,
+    )
+    return buildBatch(s, request)
+  })
+}
+
 export async function recordReview(lineId: string): Promise<void> {
   return write(() => {
     const user = requireManager()
     const s = store()
     const line = findLine(s, lineId)
     const request = findRequest(s, line.request_id)
+    const project = findProject(s, request.project_id)
+    requireNonLeadManager(project, user)
     if (request.request_status !== 'pending_approval') {
       throw new ApiError('BATCH_STATE_INVALID', '只有待审批批次可以核查')
     }
@@ -1047,6 +1540,8 @@ export async function clearReview(lineId: string): Promise<void> {
     const s = store()
     const line = findLine(s, lineId)
     const request = findRequest(s, line.request_id)
+    const project = findProject(s, request.project_id)
+    requireNonLeadManager(project, user)
     if (request.request_status !== 'pending_approval') {
       throw new ApiError('BATCH_STATE_INVALID', '只有待审批批次可以取消核查')
     }
@@ -1060,6 +1555,8 @@ export async function batchReview(batchId: string): Promise<{ affected: number }
     const user = requireManager()
     const s = store()
     const request = findRequest(s, batchId)
+    const project = findProject(s, request.project_id)
+    requireNonLeadManager(project, user)
     if (request.request_status !== 'pending_approval') {
       throw new ApiError('BATCH_STATE_INVALID', '只有待审批批次可以批量核查')
     }
@@ -1089,6 +1586,7 @@ export async function approveBatch(batchId: string, version: number): Promise<vo
     const s = store()
     const request = findRequest(s, batchId)
     const project = projectOfRequest(s, batchId)
+    requireNonLeadManager(project, user)
     if (request.request_status !== 'pending_approval') {
       throw new ApiError(
         'BATCH_STATE_INVALID',
@@ -1096,10 +1594,16 @@ export async function approveBatch(batchId: string, version: number): Promise<vo
       )
     }
     if (request.version !== version) {
-      throw new ApiError('CONFLICT_VERSION', '清单已变更，请重新核查')
+      throw new ApiError('CONFLICT_VERSION', '清单已变更，请重新核查', {
+        currentVersion: request.version,
+        latestState: buildBatch(s, request),
+      })
     }
-    if (project.equipment_lead_id === user.user_id) {
-      throw new ApiError('FORBIDDEN', '你是本项目设备负责人，不能审批本项目')
+    const activeLines = s.borrow_lines.filter(
+      (item) => item.request_id === batchId && item.line_status !== 'cancelled',
+    )
+    if (activeLines.length === 0) {
+      throw new ApiError('GATE_EMPTY', '该批次有效明细已全部取消，不能批准')
     }
     const batch = buildBatch(s, request)
     const blocking = batch.gate.items.find((item) => !item.ok)
@@ -1117,9 +1621,7 @@ export async function approveBatch(batchId: string, version: number): Promise<vo
     request.approved_by = user.user_id
     request.decided_at = demoNow()
     request.version += 1
-    for (const line of s.borrow_lines.filter(
-      (item) => item.request_id === batchId && item.line_status !== 'cancelled',
-    )) {
+    for (const line of activeLines) {
       line.line_status = 'ready_for_checkout'
       if (!s.reservations.some((item) => item.line_id === line.line_id)) {
         s.reservations.push({
@@ -1154,6 +1656,8 @@ export async function rejectBatch(batchId: string, reason: string): Promise<void
     const user = requireManager()
     const s = store()
     const request = findRequest(s, batchId)
+    const project = findProject(s, request.project_id)
+    requireNonLeadManager(project, user)
     if (request.request_status !== 'pending_approval') {
       throw new ApiError('BATCH_STATE_INVALID', '只有待审批批次可以驳回')
     }
@@ -1180,6 +1684,7 @@ export async function requestChange(lineId: string, newInstanceId: string): Prom
     const line = findLine(s, lineId)
     const request = findRequest(s, line.request_id)
     const project = projectOfRequest(s, line.request_id)
+    requireNonLeadManager(project, user)
     if (request.request_status !== 'pending_approval') {
       throw new ApiError('BATCH_STATE_INVALID', '只有待审批批次可以调配实例')
     }
@@ -1317,7 +1822,15 @@ export async function cancelLine(lineId: string): Promise<void> {
     }
     line.line_status = 'cancelled'
     releaseReservation(s, line.line_id)
+    closeDisruptionOnCancel(s, line.line_id, user.user_id)
     maybeCompleteRequest(s, request)
+    if (
+      request.request_status === 'cancelled' &&
+      request.request_type === 'initial' &&
+      project.project_status === 'pending_approval'
+    ) {
+      project.project_status = 'draft'
+    }
     appendAudit(s, user.user_id, 'cancel_line', 'line', line.line_id, '取消预约明细并释放占用')
   })
 }
@@ -1426,6 +1939,7 @@ export async function checkout(lineIds: string[], proof: CheckoutProof): Promise
       }
     }
 
+    const today = currentDemoDate()
     const lines = lineIds.map((lineId) => findLine(s, lineId))
     for (const line of lines) {
       const request = findRequest(s, line.request_id)
@@ -1446,6 +1960,24 @@ export async function checkout(lineIds: string[], proof: CheckoutProof): Promise
         throw new ApiError(
           'LINE_STATE_INVALID',
           `${line.instance_id} 当前为「${LINE_STATUS_LABELS[line.line_status]}」，不能出库`,
+        )
+      }
+      if (openDisruptionForLine(s, line.line_id)) {
+        throw new ApiError(
+          'RESERVATION_DISRUPTED',
+          `${line.instance_id} 原预约处于受阻状态，需维修完成后复核放行或取消换机`,
+        )
+      }
+      if (today < line.planned_start) {
+        throw new ApiError(
+          'OUT_OF_BOOKING_WINDOW',
+          `${line.instance_id} 预约开始日为 ${line.planned_start}，未到取机日期，禁止提前出库`,
+        )
+      }
+      if (today > line.planned_end) {
+        throw new ApiError(
+          'OUT_OF_BOOKING_WINDOW',
+          `${line.instance_id} 已超过预约结束日 ${line.planned_end}，逾期不可出库，请取消后重新申请`,
         )
       }
       const instance = findInstance(s, line.instance_id)
@@ -1729,6 +2261,15 @@ export async function inspect(lineId: string, result: InspectionInput): Promise<
     // Only real damage sends the device to repair; a missing accessory leaves it usable.
     instance.physical_status = damage ? 'under_repair' : 'available'
     releaseReservation(s, line.line_id)
+    if (damage) {
+      markAffectedReservations(
+        s,
+        instance.instance_id,
+        'damage_inspection',
+        damage.description.trim(),
+        user.user_id,
+      )
+    }
     maybeCompleteRequest(s, findRequest(s, line.request_id))
     appendAudit(
       s,
@@ -1822,6 +2363,7 @@ export async function confirmLoss(
       line.line_status = "closed_lost"
       instance.physical_status = "retired"
       releaseReservation(s, line.line_id)
+      markAffectedReservations(s, instance.instance_id, "loss", closure.reason, user.user_id)
       maybeCompleteRequest(s, findRequest(s, line.request_id))
     }
     for (const item of s.inbox_items) {
@@ -1855,20 +2397,51 @@ export async function completeRepair(instanceId: string, note: string): Promise<
   })
 }
 
-export async function retireDevice(instanceId: string, reason: string): Promise<void> {
+export async function retireDevice(
+  instanceId: string,
+  reasonOrInput: string | RetireDeviceInput,
+): Promise<void> {
   return write(() => {
     const user = requireManager()
     const s = store()
     const instance = findInstance(s, instanceId)
-    if (!reason.trim()) throw new ApiError("REASON_REQUIRED", "请写明弃用原因")
-    if (instance.physical_status === "retired") {
-      throw new ApiError("LINE_STATE_INVALID", "该设备已经弃用")
+    const input: RetireDeviceInput =
+      typeof reasonOrInput === 'string'
+        ? {
+            kind: instance.physical_status === 'under_repair' ? 'damage_scrap' : 'obsolete',
+            reason: reasonOrInput,
+          }
+        : reasonOrInput
+    const reason = input.reason.trim()
+    if (!reason) throw new ApiError('REASON_REQUIRED', '请写明原因')
+    if (instance.physical_status === 'retired') {
+      throw new ApiError('LINE_STATE_INVALID', '该设备已经弃用')
     }
-    if (instance.physical_status === "in_use" || instance.physical_status === "awaiting_inspection") {
-      throw new ApiError("LINE_STATE_INVALID", "设备在借或待验收，不能直接弃用")
+    if (instance.physical_status === 'in_use' || instance.physical_status === 'awaiting_inspection') {
+      throw new ApiError('LINE_STATE_INVALID', '设备在借或待验收，不能直接弃用')
     }
-    instance.physical_status = "retired"
-    appendAudit(s, user.user_id, "archive", "asset", instanceId, `弃用：${reason.trim()}`)
+    if (input.kind === 'damage_scrap' && instance.physical_status !== 'under_repair') {
+      throw new ApiError('LINE_STATE_INVALID', '损坏报废只能从「待维修」状态发起')
+    }
+    if (input.kind === 'obsolete' && instance.physical_status !== 'available') {
+      throw new ApiError('LINE_STATE_INVALID', '非损坏性淘汰仅适用于「可使用」状态的在库设备')
+    }
+    instance.physical_status = 'retired'
+    markAffectedReservations(
+      s,
+      instance.instance_id,
+      input.kind === 'damage_scrap' ? 'scrap' : 'retire',
+      reason,
+      user.user_id,
+    )
+    appendAudit(
+      s,
+      user.user_id,
+      'archive',
+      'asset',
+      instanceId,
+      `${RETIRE_KIND_LABELS[input.kind]}：${reason}`,
+    )
   })
 }
 
@@ -1954,8 +2527,11 @@ export async function markProjectCompleted(projectId: string): Promise<void> {
   })
 }
 
-/** Extension: P6 「重开原单」; same REQ, lines reset to 待核查. */
-export async function resubmitRequest(requestId: string): Promise<void> {
+/** Extension: P6 「重开原单」; same REQ, supports initial & supplement, lines reset to 待核查 (CR-14). */
+export async function resubmitRequest(
+  requestId: string,
+  input?: ResubmitRequestInput,
+): Promise<void> {
   return write(() => {
     const user = actor()
     const s = store()
@@ -1968,16 +2544,80 @@ export async function resubmitRequest(requestId: string): Promise<void> {
     if (project.project_status === 'archived') {
       throw new ApiError('PROJECT_STATE_INVALID', '项目已归档，不能重开申请')
     }
+    if (input?.expected_version !== undefined && request.version !== input.expected_version) {
+      throw new ApiError('CONFLICT_VERSION', '申请版本已变化，请刷新后再试', {
+        currentVersion: request.version,
+        latestState: buildBatch(s, request),
+      })
+    }
+    const existingPending = s.borrow_requests.find(
+      (item) =>
+        item.project_id === project.project_id &&
+        item.request_id !== request.request_id &&
+        item.request_status === 'pending_approval',
+    )
+    if (existingPending) {
+      throw new ApiError(
+        'GATE_PENDING_REQUEST',
+        `本项目已有待审批申请 ${existingPending.request_id}，不能同时重提另一单`,
+      )
+    }
+
+    const activeLines = s.borrow_lines.filter(
+      (item) => item.request_id === requestId && item.line_status !== 'cancelled',
+    )
+    const start = input?.planned_start ?? activeLines[0]?.planned_start ?? project.planned_start
+    const end = input?.planned_end ?? activeLines[0]?.planned_end ?? project.planned_end
+    const instanceIds = input?.instance_ids ?? activeLines.map((line) => line.instance_id)
+    validateLineSelection(s, instanceIds, start, end, request.request_id)
+
+    if (input?.instance_ids) {
+      for (let index = s.borrow_lines.length - 1; index >= 0; index -= 1) {
+        const line = s.borrow_lines[index]
+        if (line && line.request_id === requestId && line.line_status !== 'cancelled') {
+          s.borrow_lines.splice(index, 1)
+        }
+      }
+      let maxLine = 0
+      for (const line of s.borrow_lines) {
+        const match = /(\d+)$/.exec(line.line_id)
+        if (match && match[1]) maxLine = Math.max(maxLine, Number(match[1]))
+      }
+      const now = demoNow()
+      instanceIds.forEach((instanceId, index) => {
+        s.borrow_lines.push({
+          line_id: 'LINE-' + String(maxLine + 1 + index).padStart(4, '0'),
+          request_id: request.request_id,
+          instance_id: instanceId,
+          planned_start: start,
+          planned_end: end,
+          line_status: 'pending_review',
+          review_result: 'unreviewed',
+          lead_confirmation: 'not_applicable',
+          revision: 1,
+          previous_instance_id: null,
+          previous_planned_start: null,
+          previous_planned_end: null,
+          change_reason: null,
+          return_id: null,
+          created_at: now,
+        })
+      })
+    } else {
+      for (const line of activeLines) {
+        line.line_status = 'pending_review'
+        line.review_result = 'unreviewed'
+        line.lead_confirmation = 'not_applicable'
+        line.revision += 1
+      }
+    }
+
+    if (input?.application_note?.trim()) request.note = input.application_note.trim()
     request.request_status = 'pending_approval'
     request.submitted_at = demoNow()
     request.decided_at = null
+    request.reject_reason = null
     request.version += 1
-    for (const line of s.borrow_lines.filter((item) => item.request_id === requestId)) {
-      line.line_status = 'pending_review'
-      line.review_result = 'unreviewed'
-      line.lead_confirmation = 'not_applicable'
-      line.revision += 1
-    }
     if (request.request_type === 'initial') {
       project.project_status = 'pending_approval'
     }
@@ -1985,7 +2625,7 @@ export async function resubmitRequest(requestId: string): Promise<void> {
   })
 }
 
-/** Rejected batch → draft, so the lead can edit it in P7 before resubmitting. */
+/** Rejected batch → draft, so the lead can edit it in P7 before resubmitting (CR-14). */
 export async function reopenRequestAsDraft(requestId: string): Promise<void> {
   return write(() => {
     const user = actor()
@@ -1999,13 +2639,26 @@ export async function reopenRequestAsDraft(requestId: string): Promise<void> {
     if (project.project_status === 'archived') {
       throw new ApiError('PROJECT_STATE_INVALID', '项目已归档，不能修改申请')
     }
-    if (request.request_type !== 'initial') {
-      throw new ApiError('BATCH_STATE_INVALID', '追加申请暂不支持修改后重提，请重开原单')
+    const existingPending = s.borrow_requests.find(
+      (item) =>
+        item.project_id === project.project_id &&
+        item.request_id !== request.request_id &&
+        item.request_status === 'pending_approval',
+    )
+    if (existingPending) {
+      throw new ApiError(
+        'GATE_PENDING_REQUEST',
+        `本项目已有待审批申请 ${existingPending.request_id}，请等待处理后再修改重提`,
+      )
     }
     request.request_status = 'draft'
     request.decided_at = null
-    project.project_status = 'draft'
-    for (const line of s.borrow_lines.filter((item) => item.request_id === requestId)) {
+    if (request.request_type === 'initial') {
+      project.project_status = 'draft'
+    }
+    for (const line of s.borrow_lines.filter(
+      (item) => item.request_id === requestId && item.line_status !== 'cancelled',
+    )) {
       line.line_status = 'pending_review'
       line.review_result = 'unreviewed'
       line.lead_confirmation = 'not_applicable'
@@ -2098,10 +2751,15 @@ export async function getAsset(code: string): Promise<AssetDetail> {
         .map((item) => ({ ...item, operator_name: userName(s, item.operator_id) })),
       inspections: s.inspection_records
         .filter((item) => lineIds.includes(item.line_id))
-        .sort((a, b) => b.inspected_at.localeCompare(a.inspected_at))
+        .sort((a, b) => {
+          const byTime = b.inspected_at.localeCompare(a.inspected_at)
+          if (byTime !== 0) return byTime
+          return b.version - a.version
+        })
         .map((item) => ({
           ...item,
           inspector_name: userName(s, item.inspector_id),
+          amended_by_name: item.amended_by ? userName(s, item.amended_by) : null,
           damage:
             s.damage_records.find((damage) => damage.inspection_id === item.inspection_id) ?? null,
         })),
@@ -2116,16 +2774,17 @@ export async function getAsset(code: string): Promise<AssetDetail> {
                 (record) => record.record_id === item.target_id && lineIds.includes(record.line_id),
               )) ||
             (item.target_type === 'damage' &&
-              s.damage_records.some(
-                (damage) =>
-                  damage.damage_id === item.target_id &&
-                  s.inspection_records.some(
-                    (inspection) =>
-                      inspection.inspection_id === damage.inspection_id &&
-                      lineIds.includes(inspection.line_id),
-                  ),
-              )) ||
-            // Intact-return photos bind straight to the inspection record.
+              (item.target_id === instance.instance_id ||
+                s.damage_records.some(
+                  (damage) =>
+                    damage.damage_id === item.target_id &&
+                    s.inspection_records.some(
+                      (inspection) =>
+                        inspection.inspection_id === damage.inspection_id &&
+                        lineIds.includes(inspection.line_id),
+                    ),
+                ))) ||
+            // Intact-return and amended photos bind straight to the inspection record.
             (item.target_type === 'inspection' &&
               s.inspection_records.some(
                 (inspection) =>
@@ -2142,6 +2801,9 @@ export async function getAsset(code: string): Promise<AssetDetail> {
         )
         .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at)),
       accessories: s.accessory_items.filter((item) => item.instance_id === instance.instance_id),
+      disruptions: ensureDisruptions(s)
+        .filter((item) => item.instance_id === instance.instance_id)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at)),
     }
   })
 }
@@ -2150,7 +2812,19 @@ export async function uploadEvidence(input: UploadEvidenceInput): Promise<Eviden
   return write(() => {
     actor()
     const s = store()
-    if (!input.object_reference.trim()) {
+    let objectReference = input.object_reference?.trim() ?? ''
+    if (input.file) {
+      if (input.file.size > 5 * 1024 * 1024) {
+        throw new ApiError('PAYLOAD_TOO_LARGE', '单张图片不能超过 5 MB')
+      }
+      if (!objectReference) {
+        objectReference =
+          typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+            ? URL.createObjectURL(input.file)
+            : `uploads/${input.file.name}`
+      }
+    }
+    if (!objectReference) {
       throw new ApiError('GATE_EVIDENCE_REQUIRED', '请选择照片或填写文件引用')
     }
     const evidence: Evidence = {
@@ -2160,7 +2834,7 @@ export async function uploadEvidence(input: UploadEvidenceInput): Promise<Eviden
       ),
       purpose: input.purpose,
       upload_status: 'uploaded',
-      object_reference: input.object_reference.trim(),
+      object_reference: objectReference,
       target_type: null,
       target_id: null,
       uploaded_at: demoNow(),
@@ -2308,4 +2982,728 @@ export async function updateAccount(
     return { ...user }
   })
 }
+
+/* ------------------------------------------------------------------ *
+ * Part III extensions: asset lifecycle, SPU specs, amend, swap, disruptions
+ * ------------------------------------------------------------------ */
+
+export async function updateAssetBaseline(
+  instanceId: string,
+  evidenceId: string,
+): Promise<void> {
+  return write(() => {
+    const user = requireManager()
+    const s = store()
+    const instance = findInstance(s, instanceId)
+    const evidence = findEvidence(s, evidenceId)
+    if (evidence.upload_status !== 'uploaded') {
+      throw new ApiError('GATE_EVIDENCE_REQUIRED', '照片尚未上传成功，请重新上传')
+    }
+    evidence.purpose = 'baseline'
+    evidence.target_type = 'instance'
+    evidence.target_id = instance.instance_id
+    appendAudit(
+      s,
+      user.user_id,
+      'update_baseline',
+      'asset',
+      instance.instance_id,
+      `更新外观基准图（${evidence.evidence_id}）`,
+    )
+  })
+}
+
+export async function reportInternalDamage(
+  instanceId: string,
+  input: ReportInternalDamageInput,
+): Promise<void> {
+  return write(() => {
+    const user = requireManager()
+    const s = store()
+    const instance = findInstance(s, instanceId)
+    const reason = input.reason.trim()
+    if (!reason) throw new ApiError('REASON_REQUIRED', '请填写库内损坏说明')
+    if (instance.physical_status !== 'available') {
+      throw new ApiError(
+        'LINE_STATE_INVALID',
+        `只有「可使用」状态的在库设备可以登记库内损坏（当前：${PHYSICAL_STATUS_LABELS[instance.physical_status]}）`,
+      )
+    }
+    for (const evidenceId of input.evidence_ids ?? []) {
+      const evidence = findEvidence(s, evidenceId)
+      if (evidence.upload_status !== 'uploaded') {
+        throw new ApiError('GATE_EVIDENCE_REQUIRED', '存在未上传成功的照片，请重新上传')
+      }
+      evidence.target_type = 'damage'
+      evidence.target_id = instance.instance_id
+    }
+    instance.physical_status = 'under_repair'
+    instance.condition = `待维修：${reason}`
+    markAffectedReservations(s, instance.instance_id, 'internal_damage', reason, user.user_id)
+    appendAudit(
+      s,
+      user.user_id,
+      'report_internal_damage',
+      'asset',
+      instance.instance_id,
+      `库内损坏登记：${reason}`,
+    )
+  })
+}
+
+export async function upsertAccessory(
+  instanceId: string,
+  input: AccessoryInput,
+  accessoryId?: string,
+): Promise<AccessoryItem> {
+  return write(() => {
+    const user = requireManager()
+    const s = store()
+    const instance = findInstance(s, instanceId)
+    const name = input.name.trim()
+    const unit = input.unit.trim()
+    if (!name || !unit) throw new ApiError('FORM_INVALID', '请填写配件名称与计量单位')
+    if (!Number.isInteger(input.expected_qty) || input.expected_qty < 1) {
+      throw new ApiError('FORM_INVALID', '应配数量须为正整数')
+    }
+    if (accessoryId) {
+      const existing = s.accessory_items.find(
+        (item) => item.accessory_id === accessoryId && item.instance_id === instance.instance_id,
+      )
+      if (!existing) throw new ApiError('NOT_FOUND', `配件 ${accessoryId} 不存在`)
+      existing.name = name
+      existing.unit = unit
+      existing.expected_qty = input.expected_qty
+      appendAudit(
+        s,
+        user.user_id,
+        'upsert_accessory',
+        'asset',
+        instance.instance_id,
+        `修改配件 ${name} ×${input.expected_qty}${unit}`,
+      )
+      return { ...existing }
+    }
+    const created: AccessoryItem = {
+      accessory_id: nextId(
+        'ACC',
+        s.accessory_items.map((item) => item.accessory_id),
+      ),
+      instance_id: instance.instance_id,
+      name,
+      unit,
+      expected_qty: input.expected_qty,
+    }
+    s.accessory_items.push(created)
+    appendAudit(
+      s,
+      user.user_id,
+      'upsert_accessory',
+      'asset',
+      instance.instance_id,
+      `新增配件 ${name} ×${input.expected_qty}${unit}`,
+    )
+    return { ...created }
+  })
+}
+
+export async function deleteAccessory(accessoryId: string): Promise<void> {
+  return write(() => {
+    const user = requireManager()
+    const s = store()
+    const index = s.accessory_items.findIndex((item) => item.accessory_id === accessoryId)
+    if (index < 0) throw new ApiError('NOT_FOUND', `配件 ${accessoryId} 不存在`)
+    const removed = s.accessory_items[index]
+    if (!removed) return
+    s.accessory_items.splice(index, 1)
+    appendAudit(
+      s,
+      user.user_id,
+      'delete_accessory',
+      'asset',
+      removed.instance_id,
+      `删除配件 ${removed.name}`,
+    )
+  })
+}
+
+/** ISSUE-06: append-only amendment of inspection history资料; never changes `result` or `severity`. */
+export async function amendInspection(
+  inspectionId: string,
+  input: AmendInspectionInput,
+): Promise<InspectionRecord> {
+  return write(() => {
+    const user = requireManager()
+    const s = store()
+    const oldRecord = s.inspection_records.find((item) => item.inspection_id === inspectionId)
+    if (!oldRecord) throw new ApiError('NOT_FOUND', `验收记录 ${inspectionId} 不存在`)
+    if (!oldRecord.is_current) {
+      throw new ApiError('CONFLICT_VERSION', '仅可基于当前最新验收版本追加修订')
+    }
+    if (oldRecord.version !== input.expected_version) {
+      throw new ApiError('CONFLICT_VERSION', '验收记录已被其他人修订，请刷新后再试', {
+        currentVersion: oldRecord.version,
+        latestState: oldRecord,
+      })
+    }
+    const reason = input.reason.trim()
+    if (!reason) throw new ApiError('REASON_REQUIRED', '请填写验收资料修订原因')
+
+    const supplementIds = [...new Set(input.supplement_evidence_ids ?? [])]
+    for (const evidenceId of supplementIds) {
+      const evidence = findEvidence(s, evidenceId)
+      if (evidence.upload_status !== 'uploaded') {
+        throw new ApiError('GATE_EVIDENCE_REQUIRED', '补充照片尚未上传成功，请重新上传')
+      }
+    }
+
+    const oldDamage = s.damage_records.find((item) => item.inspection_id === oldRecord.inspection_id)
+    if (oldDamage && input.responsibility_kind === 'user' && !input.responsible_user_id) {
+      throw new ApiError('GATE_RESPONSIBILITY_REQUIRED', '请选择具体责任人')
+    }
+
+    const newInspectionId = nextId(
+      'INS',
+      s.inspection_records.map((item) => item.inspection_id),
+    )
+    const now = demoNow()
+    oldRecord.is_current = false
+
+    const newRecord: InspectionRecord = {
+      inspection_id: newInspectionId,
+      line_id: oldRecord.line_id,
+      result: oldRecord.result,
+      inspector_id: oldRecord.inspector_id,
+      inspected_at: oldRecord.inspected_at,
+      version: oldRecord.version + 1,
+      is_current: true,
+      previous_inspection_id: oldRecord.inspection_id,
+      note: input.note?.trim() || oldRecord.note,
+      missing_items: oldRecord.missing_items.map((item) => ({ ...item })),
+      amended_at: now,
+      amended_by: user.user_id,
+      amend_reason: reason,
+      supplement_evidence_ids: supplementIds,
+    }
+    s.inspection_records.push(newRecord)
+
+    if (oldDamage) {
+      const nextRespKind = input.responsibility_kind ?? oldDamage.responsibility_kind
+      const nextRespUser =
+        nextRespKind === 'user'
+          ? (input.responsible_user_id ?? oldDamage.responsible_user_id)
+          : null
+      s.damage_records.push({
+        damage_id: nextId(
+          'DMG',
+          s.damage_records.map((item) => item.damage_id),
+        ),
+        inspection_id: newInspectionId,
+        severity: oldDamage.severity,
+        description: input.description?.trim() || oldDamage.description,
+        responsibility_kind: nextRespKind,
+        responsible_user_id: nextRespUser,
+        created_at: now,
+      })
+    }
+
+    for (const evidenceId of supplementIds) {
+      const evidence = findEvidence(s, evidenceId)
+      evidence.target_type = 'inspection'
+      evidence.target_id = newInspectionId
+    }
+
+    appendAudit(
+      s,
+      user.user_id,
+      'amend_inspection',
+      'line',
+      oldRecord.line_id,
+      `追加验收资料修订 v${newRecord.version}：${reason}`,
+    )
+    return { ...newRecord }
+  })
+}
+
+export async function listEquipmentTypes(): Promise<EquipmentType[]> {
+  return read(() => {
+    actor()
+    return store().equipment_types.map((item) => ({ ...item }))
+  })
+}
+
+function formatVideoModesSummary(modes: VideoMode[]): string {
+  if (modes.length === 0) return '未知'
+  return modes
+    .map((mode) => {
+      const label =
+        mode.width_px >= 3840 ? '4K' : mode.width_px >= 1920 ? '1080p' : `${mode.width_px}×${mode.height_px}`
+      return `${label} ${mode.fps}fps`
+    })
+    .join(' / ')
+}
+
+export async function updateEquipmentTypeSpecs(
+  typeId: string,
+  specs: CategorySpecs,
+): Promise<EquipmentType> {
+  return write(() => {
+    const user = requireManager()
+    const s = store()
+    const type = s.equipment_types.find((item) => item.type_id === typeId)
+    if (!type) throw new ApiError('NOT_FOUND', `设备型号 ${typeId} 不存在`)
+    if (specs.kind !== type.category_code) {
+      throw new ApiError('SPEC_INVALID', '规格类别与设备型号类别不一致')
+    }
+
+    if (specs.kind === 'CAM') {
+      const seen = new Set<string>()
+      for (const mode of specs.video_modes) {
+        if (
+          !Number.isInteger(mode.width_px) ||
+          mode.width_px <= 0 ||
+          !Number.isInteger(mode.height_px) ||
+          mode.height_px <= 0 ||
+          mode.fps <= 0
+        ) {
+          throw new ApiError('SPEC_INVALID', '视频模式的宽高必须为正整数，帧率必须大于 0')
+        }
+        const key = `${mode.width_px}x${mode.height_px}@${mode.fps}`
+        if (seen.has(key)) throw new ApiError('SPEC_INVALID', `存在重复的视频模式组合：${key}`)
+        seen.add(key)
+      }
+      type.fixed_category_attributes = {
+        ...type.fixed_category_attributes,
+        分辨率: specs.max_resolution?.trim() || type.fixed_category_attributes['分辨率'] || '未知',
+        最高帧率: formatVideoModesSummary(specs.video_modes),
+        传感器: specs.sensor_format?.trim() || type.fixed_category_attributes['传感器'] || '未知',
+        镜头卡口: specs.lens_mount?.trim() || '未知',
+        电池型号: specs.battery_model?.trim() || '未知',
+      }
+    } else if (specs.kind === 'LEN') {
+      type.fixed_category_attributes = {
+        ...type.fixed_category_attributes,
+        焦距: specs.focal_length?.trim() || '未知',
+        最大光圈: specs.max_aperture?.trim() || '未知',
+        镜头卡口: specs.mount?.trim() || '未知',
+        变焦: specs.is_zoom === null || specs.is_zoom === undefined ? '未知' : specs.is_zoom ? '是' : '否',
+      }
+    } else if (specs.kind === 'BAT') {
+      type.fixed_category_attributes = {
+        ...type.fixed_category_attributes,
+        接口: specs.battery_model?.trim() || '未知',
+        容量: specs.capacity_mah ? `${specs.capacity_mah}mAh` : '未知',
+        电压: specs.voltage_v ? `${specs.voltage_v}V` : '未知',
+      }
+    } else {
+      const mapped: Record<string, string> = {}
+      for (const [key, val] of Object.entries(specs.fields)) {
+        mapped[key] = val === null || val === undefined || val === '' ? '未知' : String(val)
+      }
+      type.fixed_category_attributes = mapped
+    }
+
+    type.structured_specs = JSON.parse(JSON.stringify(specs)) as CategorySpecs
+    type.spec_schema_version = type.spec_schema_version ?? 1
+    type.spec_revision = (type.spec_revision ?? 1) + 1
+    appendAudit(
+      s,
+      user.user_id,
+      'update_type_specs',
+      'equipment_type',
+      type.type_id,
+      `更新 ${type.name} 结构化规格（r${type.spec_revision}）`,
+    )
+    return { ...type }
+  })
+}
+
+export async function checkCompatibility(
+  cameraTypeId: string,
+  targetTypeId: string,
+  requiredVideoMode?: VideoMode,
+): Promise<CompatibilityResult> {
+  return read(() => {
+    actor()
+    const s = store()
+    const camera = s.equipment_types.find((item) => item.type_id === cameraTypeId)
+    const target = s.equipment_types.find((item) => item.type_id === targetTypeId)
+    if (!camera || !target) throw new ApiError('NOT_FOUND', '指定的设备型号不存在')
+    const rev = Math.max(camera.spec_revision ?? 1, target.spec_revision ?? 1)
+    const camSpecs = camera.structured_specs
+    const targetSpecs = target.structured_specs
+
+    if (requiredVideoMode) {
+      if (!camSpecs || camSpecs.kind !== 'CAM') {
+        return {
+          status: 'unknown',
+          rule_id: 'CAM_VIDEO_MODE',
+          compared_fields: ['video_modes'],
+          reason: `${camera.name} 缺少结构化视频模式规格`,
+          spec_revision: rev,
+        }
+      }
+      const hit = camSpecs.video_modes.some(
+        (mode) =>
+          mode.width_px === requiredVideoMode.width_px &&
+          mode.height_px === requiredVideoMode.height_px &&
+          mode.fps >= requiredVideoMode.fps,
+      )
+      if (hit) {
+        return {
+          status: 'match',
+          rule_id: 'CAM_VIDEO_MODE',
+          compared_fields: ['video_modes'],
+          reason: `${camera.name} 已核实支持该分辨率与帧率组合`,
+          spec_revision: rev,
+        }
+      }
+      return {
+        status: camSpecs.video_modes_complete ? 'mismatch' : 'unknown',
+        rule_id: 'CAM_VIDEO_MODE',
+        compared_fields: ['video_modes', 'video_modes_complete'],
+        reason: camSpecs.video_modes_complete
+          ? `${camera.name} 已核实完整模式清单中不包含该组合（不跨分辨率拼接帧率）`
+          : `${camera.name} 视频模式列表尚未核对完整，请人工核查`,
+        spec_revision: rev,
+      }
+    }
+
+    if (camSpecs?.kind === 'CAM' && targetSpecs?.kind === 'LEN') {
+      if (!camSpecs.lens_mount || !targetSpecs.mount) {
+        return {
+          status: 'unknown',
+          rule_id: 'CAM_LEN_MOUNT',
+          compared_fields: ['lens_mount', 'mount'],
+          reason: '机身或镜头卡口规格未录入完整，请人工核对',
+          spec_revision: rev,
+        }
+      }
+      const same = camSpecs.lens_mount.toUpperCase() === targetSpecs.mount.toUpperCase()
+      return {
+        status: same ? 'match' : 'mismatch',
+        rule_id: 'CAM_LEN_MOUNT',
+        compared_fields: ['lens_mount', 'mount'],
+        reason: same
+          ? `卡口一致（${camSpecs.lens_mount}）`
+          : `卡口不匹配：机身 ${camSpecs.lens_mount} 与镜头 ${targetSpecs.mount} 不可直连`,
+        spec_revision: rev,
+      }
+    }
+
+    if (camSpecs?.kind === 'CAM' && targetSpecs?.kind === 'BAT') {
+      if (!camSpecs.battery_model || !targetSpecs.battery_model) {
+        return {
+          status: 'unknown',
+          rule_id: 'CAM_BAT_MODEL',
+          compared_fields: ['battery_model'],
+          reason: '机身或电池型号规格未录入完整，请人工核对',
+          spec_revision: rev,
+        }
+      }
+      const same = camSpecs.battery_model.toUpperCase() === targetSpecs.battery_model.toUpperCase()
+      return {
+        status: same ? 'match' : 'mismatch',
+        rule_id: 'CAM_BAT_MODEL',
+        compared_fields: ['battery_model'],
+        reason: same
+          ? `电池型号一致（${camSpecs.battery_model}）`
+          : `电池型号不匹配：机身需 ${camSpecs.battery_model}，电池为 ${targetSpecs.battery_model}`,
+        spec_revision: rev,
+      }
+    }
+
+    return {
+      status: 'unknown',
+      rule_id: 'GENERIC_NO_RULE',
+      compared_fields: [],
+      reason: '该品类组合暂无自动匹配规则，请人工确认',
+      spec_revision: rev,
+    }
+  })
+}
+
+/** CR-18 / UC-12 Scheme A: field emergency swap (receive faulty device + direct checkout same-SPU spare). */
+export async function emergencySwap(input: EmergencySwapInput): Promise<EmergencySwapResult> {
+  return write(() => {
+    const user = requireManager()
+    const s = store()
+    const faultyLine = findLine(s, input.faulty_line_id)
+    const request = findRequest(s, faultyLine.request_id)
+    const project = findProject(s, request.project_id)
+    requireNonLeadManager(project, user)
+
+    if (!input.fault_reason.trim()) {
+      throw new ApiError('REASON_REQUIRED', '请填写现场故障原因')
+    }
+    if (!input.lead_confirmed) {
+      throw new ApiError('GATE_CONFIRMATION_PENDING', '应急换机须取得项目设备负责人现场确认')
+    }
+    if (faultyLine.line_status !== 'checked_out') {
+      throw new ApiError('LINE_STATE_INVALID', '只有「已出库」状态的设备可发起现场应急换机')
+    }
+    const faultyInstance = findInstance(s, faultyLine.instance_id)
+    if (faultyInstance.physical_status !== 'in_use') {
+      throw new ApiError('LINE_STATE_INVALID', '故障设备当前不是「使用中」状态')
+    }
+    const spareInstance = findInstance(s, input.spare_instance_id)
+    if (spareInstance.instance_id === faultyInstance.instance_id) {
+      throw new ApiError('FORM_INVALID', '备用机不能与原故障机相同')
+    }
+    if (spareInstance.type_id !== faultyInstance.type_id) {
+      throw new ApiError('SPEC_INVALID', '应急换机仅限同型号（SPU 一致）备用机')
+    }
+    if (spareInstance.physical_status !== 'available') {
+      throw new ApiError(
+        'GATE_AVAILABILITY',
+        `备用机 ${spareInstance.asset_code} 当前为「${PHYSICAL_STATUS_LABELS[spareInstance.physical_status]}」，不可出库`,
+      )
+    }
+
+    const proofIds =
+      input.checkout_proof.evidence_ids && input.checkout_proof.evidence_ids.length > 0
+        ? [...new Set(input.checkout_proof.evidence_ids)]
+        : input.checkout_proof.evidence_id
+          ? [input.checkout_proof.evidence_id]
+          : []
+    const checkoutEvidence = proofIds.map((id) => findEvidence(s, id))
+    if (checkoutEvidence.length === 0 && !input.checkout_proof.location_description?.trim()) {
+      throw new ApiError('GATE_EVIDENCE_REQUIRED', '备用机出库需总体照片或位置描述（二选一）')
+    }
+    for (const item of checkoutEvidence) {
+      if (item.upload_status !== 'uploaded') {
+        throw new ApiError('GATE_EVIDENCE_REQUIRED', '备用机出库照片尚未上传成功')
+      }
+    }
+
+    const today = currentDemoDate()
+    const endDate = faultyLine.planned_end
+    if (today > endDate) {
+      throw new ApiError('OUT_OF_BOOKING_WINDOW', `原借用周期已于 ${endDate} 结束，请重新提交追加申请`)
+    }
+    const conflicts = selectionConflicts(s, [spareInstance.instance_id], today, endDate, null)
+    if (conflicts.length > 0) {
+      throw new ApiError(
+        'GATE_CONFLICT',
+        `备用机 ${spareInstance.asset_code} 在承继周期 ${today} 至 ${endDate} 内存在预约冲突`,
+      )
+    }
+
+    const occurredAt = demoNow()
+    // 1. Receive faulty device into awaiting_inspection (keeps faulty reservation until inspect).
+    faultyLine.line_status = 'awaiting_inspection'
+    faultyInstance.physical_status = 'awaiting_inspection'
+    const receiveLocation =
+      input.receive_proof?.location_description?.trim() || '现场应急换机交回待检区'
+    const receiveEvidenceIds = input.receive_proof?.evidence_ids ?? []
+    s.handover_records.push({
+      record_id: nextId(
+        'HND',
+        s.handover_records.map((item) => item.record_id),
+      ),
+      line_id: faultyLine.line_id,
+      kind: 'receive',
+      operator_id: user.user_id,
+      occurred_at: occurredAt,
+      location_description: receiveLocation,
+      evidence_id: receiveEvidenceIds[0] ?? null,
+      evidence_ids: receiveEvidenceIds,
+      note: `现场故障应急换机接收：${input.fault_reason.trim()}`,
+    })
+
+    // 2. Create spare line, reservation, and checkout handover inheriting remaining period.
+    const spareLineId = nextId(
+      'LINE',
+      s.borrow_lines.map((item) => item.line_id),
+    )
+    s.borrow_lines.push({
+      line_id: spareLineId,
+      request_id: request.request_id,
+      instance_id: spareInstance.instance_id,
+      planned_start: today,
+      planned_end: endDate,
+      line_status: 'checked_out',
+      review_result: 'passed',
+      lead_confirmation: 'accepted',
+      revision: 1,
+      previous_instance_id: faultyInstance.instance_id,
+      previous_planned_start: faultyLine.planned_start,
+      previous_planned_end: faultyLine.planned_end,
+      change_reason: `应急换机替代 ${faultyInstance.asset_code}：${input.fault_reason.trim()}`,
+      return_id: null,
+      created_at: occurredAt,
+    })
+
+    const spareReservationId = nextId(
+      'RES',
+      s.reservations.map((item) => item.reservation_id),
+    )
+    s.reservations.push({
+      reservation_id: spareReservationId,
+      line_id: spareLineId,
+      instance_id: spareInstance.instance_id,
+      start_date: today,
+      end_date: endDate,
+      reservation_status: 'checked_out',
+    })
+    spareInstance.physical_status = 'in_use'
+
+    const checkoutRecordId = nextId(
+      'HND',
+      s.handover_records.map((item) => item.record_id),
+    )
+    const snapshotIds = s.handover_records.flatMap((record) =>
+      (record.accessory_checks ?? []).map((check) => check.snapshot_id),
+    )
+    const accessoryChecks: AccessoryCheckSnapshot[] = s.accessory_items
+      .filter((item) => item.instance_id === spareInstance.instance_id)
+      .map((item) => {
+        const snapshotId = nextId('ACS', snapshotIds)
+        snapshotIds.push(snapshotId)
+        return {
+          snapshot_id: snapshotId,
+          line_id: spareLineId,
+          accessory_id: item.accessory_id,
+          name: item.name,
+          unit: item.unit,
+          expected_qty: item.expected_qty,
+          actual_qty: item.expected_qty,
+          note: '',
+        }
+      })
+    s.handover_records.push({
+      record_id: checkoutRecordId,
+      line_id: spareLineId,
+      kind: 'checkout',
+      operator_id: user.user_id,
+      occurred_at: occurredAt,
+      location_description: input.checkout_proof.location_description?.trim() || null,
+      evidence_id: checkoutEvidence[0]?.evidence_id ?? null,
+      evidence_ids: checkoutEvidence.map((item) => item.evidence_id),
+      note: `应急换机出库（替 ${faultyInstance.asset_code}）`,
+      ...(accessoryChecks.length > 0 ? { accessory_checks: accessoryChecks } : {}),
+    })
+    for (const item of checkoutEvidence) {
+      item.target_type = 'handover'
+      item.target_id = checkoutRecordId
+    }
+
+    const swaps = ensureSwaps(s)
+    const swapId = nextId(
+      'SWP',
+      swaps.map((item) => item.swap_id),
+    )
+    swaps.push({
+      swap_id: swapId,
+      project_id: project.project_id,
+      faulty_line_id: faultyLine.line_id,
+      faulty_instance_id: faultyInstance.instance_id,
+      spare_line_id: spareLineId,
+      spare_instance_id: spareInstance.instance_id,
+      operator_id: user.user_id,
+      fault_reason: input.fault_reason.trim(),
+      occurred_at: occurredAt,
+    })
+
+    appendAudit(
+      s,
+      user.user_id,
+      'emergency_swap',
+      'line',
+      faultyLine.line_id,
+      `应急换机：${faultyInstance.asset_code} 待验收，备用机 ${spareInstance.asset_code} 出库`,
+    )
+
+    return {
+      swap_id: swapId,
+      faulty_line_id: faultyLine.line_id,
+      spare_line_id: spareLineId,
+      spare_reservation_id: spareReservationId,
+    }
+  })
+}
+
+export async function listDisruptions(
+  filter: { status?: DisruptionStatus; project_id?: string } = {},
+): Promise<ReservationDisruption[]> {
+  return read(() => {
+    const user = actor()
+    const s = store()
+    return ensureDisruptions(s)
+      .filter((item) => {
+        if (filter.status && item.status !== filter.status) return false
+        if (filter.project_id && item.project_id !== filter.project_id) return false
+        if (user.system_role === 'equipment_manager') return true
+        const project = s.projects.find((p) => p.project_id === item.project_id)
+        return project?.equipment_lead_id === user.user_id
+      })
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+  })
+}
+
+export async function reviewDisruptionRecovery(
+  disruptionId: string,
+  note?: string,
+): Promise<ReservationDisruption> {
+  return write(() => {
+    const user = requireManager()
+    const s = store()
+    const disruptions = ensureDisruptions(s)
+    const disruption = disruptions.find((item) => item.disruption_id === disruptionId)
+    if (!disruption) throw new ApiError('NOT_FOUND', `受阻记录 ${disruptionId} 不存在`)
+    if (disruption.status !== 'open') {
+      throw new ApiError('LINE_STATE_INVALID', '该受阻记录已处置完毕')
+    }
+    const instance = findInstance(s, disruption.instance_id)
+    if (instance.physical_status !== 'available') {
+      throw new ApiError(
+        'GATE_AVAILABILITY',
+        `${instance.asset_code} 当前为「${PHYSICAL_STATUS_LABELS[instance.physical_status]}」，须先恢复可使用`,
+      )
+    }
+    const line = findLine(s, disruption.line_id)
+    const today = currentDemoDate()
+    if (today > line.planned_end) {
+      throw new ApiError('OUT_OF_BOOKING_WINDOW', '原预约周期已过期，不能复核恢复，请取消原明细')
+    }
+    const reservation = s.reservations.find((item) => item.reservation_id === disruption.reservation_id)
+    if (!reservation || reservation.reservation_status !== 'valid') {
+      throw new ApiError('LINE_STATE_INVALID', '原预约已失效或已释放')
+    }
+    const conflict = s.reservations.some(
+      (item) =>
+        item.reservation_id !== reservation.reservation_id &&
+        item.instance_id === instance.instance_id &&
+        item.reservation_status !== 'released' &&
+        overlaps(line.planned_start, line.planned_end, item.start_date, item.end_date),
+    )
+    if (conflict) {
+      throw new ApiError('GATE_CONFLICT', '原档期内已有其他有效占用，请协调取消')
+    }
+
+    disruption.status = 'recovered'
+    disruption.resolved_by = user.user_id
+    disruption.resolved_at = demoNow()
+    disruption.resolution_note = note?.trim() || '维修完成且复核通过，恢复原预约出库资格'
+    for (const item of s.inbox_items) {
+      if (
+        item.line_id === disruption.line_id &&
+        item.kind === 'reservation_disrupted' &&
+        item.status === 'pending'
+      ) {
+        item.status = 'handled'
+      }
+    }
+    appendAudit(
+      s,
+      user.user_id,
+      'review_recovery',
+      'line',
+      disruption.line_id,
+      `${instance.asset_code} 受阻复核放行`,
+    )
+    return { ...disruption }
+  })
+}
+
 

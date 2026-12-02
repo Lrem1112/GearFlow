@@ -26,7 +26,9 @@ export const PLACEHOLDER_PHOTOS: PlaceholderPhoto[] = [
 /** Resolve a stored object reference to a URL the demo can render. */
 export function assetSrc(reference: string): string {
   if (!reference) return ''
-  if (reference.startsWith('/') || reference.startsWith('data:')) return reference
+  if (reference.startsWith('/') || reference.startsWith('data:') || reference.startsWith('blob:')) {
+    return reference
+  }
   if (/^https?:\/\//i.test(reference)) return reference
   return `/${reference}`
 }

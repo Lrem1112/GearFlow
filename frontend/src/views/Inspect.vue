@@ -1562,6 +1562,14 @@ async function openLoss(): Promise<void> {
                   </div>
                 </dl>
                 <p class="ins__record-note">{{ currentInspection.note }}</p>
+                <p v-if="!readOnly" class="ins__amend-link">
+                  <RouterLink
+                    :to="'/admin/assets/' + selectedEntry.line.asset.asset_code"
+                    class="gf-btn gf-btn--sm"
+                  >
+                    去设备履历补充历史资料或查看修订版本
+                  </RouterLink>
+                </p>
                 <div v-if="closeupImages.length" class="ins__closeups">
                   <h3 class="gf-label">损坏特写留证</h3>
                   <PhotoCarousel

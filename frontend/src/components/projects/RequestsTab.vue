@@ -28,7 +28,7 @@ const emit = defineEmits<{
 const noteId = useId()
 const note = computed(() =>
   props.canEdit
-    ? '被驳回的申请点「修改后重提」：转为草稿后到立项填报修改，再重新提交。'
+    ? '待审批期间可点「修改清单」调整明细（版本号 +1 并重置核查）；被驳回的申请可点「修改后重提」保持原编号重开修改。'
     : '你不是本项目设备负责人：申请列表只读。',
 )
 </script>
@@ -92,20 +92,37 @@ const note = computed(() =>
                 <RouterLink
                   v-if="canEdit && batch.request.request_status === 'draft'"
                   class="gf-btn gf-btn--sm"
-                  :to="{ path: '/projects/new', query: { project: batch.request.project_id, mode: 'create' } }"
+                  :to="{
+                    path: '/projects/new',
+                    query: {
+                      project: batch.request.project_id,
+                      mode: batch.request.request_type === 'supplement' ? 'append' : 'create',
+                      request: batch.request.request_id,
+                    },
+                  }"
                 >
                   继续填报
                 </RouterLink>
+                <RouterLink
+                  v-if="canEdit && batch.request.request_status === 'pending_approval'"
+                  class="gf-btn gf-btn--sm"
+                  :to="{
+                    path: '/projects/new',
+                    query: {
+                      project: batch.request.project_id,
+                      mode: 'edit',
+                      request: batch.request.request_id,
+                    },
+                  }"
+                >
+                  修改清单
+                </RouterLink>
                 <button
-                  v-if="
-                    canEdit &&
-                    batch.request.request_status === 'rejected' &&
-                    batch.request.request_type === 'initial'
-                  "
+                  v-if="canEdit && batch.request.request_status === 'rejected'"
                   type="button"
                   class="gf-btn gf-btn--sm"
                   :disabled="reopening"
-                  title="转为草稿后到立项填报修改，再重新提交"
+                  title="转为可编辑草稿后调整清单并重提（保留原申请编号）"
                   @click="emit('reopen', batch.request.request_id)"
                 >
                   {{ reopening ? '处理中…' : '修改后重提' }}

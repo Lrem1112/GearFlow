@@ -5,22 +5,38 @@ import { RouterLink, useRoute } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import StatePanel from '@/components/StatePanel.vue'
 import { assetSrc } from '@/components/operations/evidence'
+import EvidenceUploader from '@/components/operations/EvidenceUploader.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
-import PendingAction from '@/components/static/PendingAction.vue'
+import ActionDialog from '@/components/review/ActionDialog.vue'
 import TableRegion from '@/components/static/TableRegion.vue'
-import { getAsset, listAccounts } from '@/api'
+import {
+  amendInspection,
+  completeRepair,
+  getAsset,
+  listAccounts,
+  reportInternalDamage,
+  retireDevice,
+  reviewDisruptionRecovery,
+  toApiError,
+} from '@/api'
 import { useResource } from '@/composables/useResource'
 import { useUiStore } from '@/stores/ui'
 import type {
   AssetDetail,
   AuditAction,
+  DamageRecord,
+  Evidence,
   EvidencePurpose,
+  InspectionRecord,
+  ResponsibilityKind,
   User,
 } from '@/types/entities'
 import {
   AUDIT_ACTION_LABELS,
   CATEGORY_LABELS,
   DAMAGE_SEVERITY_LABELS,
+  DISRUPTION_STATUS_LABELS,
+  DISRUPTION_STATUS_TONE,
   HANDOVER_KIND_LABELS,
   INSPECTION_RESULT_LABELS,
   INSPECTION_RESULT_TONE,
@@ -317,6 +333,136 @@ const errorNext = computed(() =>
     ? '回到资产台账重新选择；已弃用的编号仍可查，编号不会复用。'
     : '重试一次；若仍失败，请联系系统管理员检查数据服务。',
 )
+
+/* 状态登记：与 P2 共享后端命令 */
+type LifecycleKind = 'repair' | 'internal_damage' | 'damage_scrap' | 'obsolete'
+const lifecycle = ref<LifecycleKind | null>(null)
+const lifecycleNote = ref('')
+const obsoleteConfirmed = ref(false)
+const lifecycleBusy = ref(false)
+const lifecycleError = ref('')
+
+const openDisruptions = computed(() =>
+  (detail.value?.disruptions ?? []).filter((item) => item.status === 'open'),
+)
+const pendingValidReservations = computed(
+  () => (detail.value?.reservations ?? []).filter((item) => item.reservation_status === 'valid').length,
+)
+
+function openLifecycle(kind: LifecycleKind): void {
+  lifecycle.value = kind
+  lifecycleNote.value = ''
+  obsoleteConfirmed.value = false
+  lifecycleError.value = ''
+}
+
+async function submitLifecycle(): Promise<void> {
+  const asset = detail.value?.asset
+  if (!asset || !lifecycle.value || lifecycleBusy.value) return
+  if (!lifecycleNote.value.trim()) {
+    lifecycleError.value = '请填写说明或原因'
+    return
+  }
+  if (lifecycle.value === 'obsolete' && !obsoleteConfirmed.value) {
+    lifecycleError.value = '请先勾选二次确认：非损坏性淘汰后不可恢复'
+    return
+  }
+  lifecycleBusy.value = true
+  try {
+    const note = lifecycleNote.value.trim()
+    if (lifecycle.value === 'repair') {
+      await completeRepair(asset.instance_id, note)
+    } else if (lifecycle.value === 'internal_damage') {
+      await reportInternalDamage(asset.instance_id, { reason: note })
+    } else {
+      await retireDevice(asset.instance_id, { kind: lifecycle.value, reason: note })
+    }
+    lifecycle.value = null
+    await resource.load()
+  } catch (caught) {
+    lifecycleError.value = toApiError(caught).message
+  } finally {
+    lifecycleBusy.value = false
+  }
+}
+
+/* ISSUE-17 受阻预约复核放行 */
+const recoveryBusyId = ref<string | null>(null)
+const recoveryError = ref('')
+
+async function recoverDisruption(disruptionId: string): Promise<void> {
+  if (recoveryBusyId.value) return
+  recoveryBusyId.value = disruptionId
+  recoveryError.value = ''
+  try {
+    await reviewDisruptionRecovery(disruptionId)
+    await resource.load()
+  } catch (caught) {
+    recoveryError.value = toApiError(caught).message
+  } finally {
+    recoveryBusyId.value = null
+  }
+}
+
+/* ISSUE-06 验收历史资料追加修订（严禁修改 result / severity） */
+type InspectionView = InspectionRecord & {
+  inspector_name: string
+  amended_by_name?: string | null
+  damage: DamageRecord | null
+}
+const amendTarget = ref<InspectionView | null>(null)
+const amendReason = ref('')
+const amendNote = ref('')
+const amendDescription = ref('')
+const amendRespKind = ref<ResponsibilityKind>('no_fault')
+const amendRespUserId = ref('')
+const amendEvidence = ref<Evidence[]>([])
+const amendBusy = ref(false)
+const amendError = ref('')
+
+const enabledUsers = computed(() =>
+  (view.value?.users ?? []).filter((user) => user.enabled && user.system_role !== 'system_admin'),
+)
+
+function openAmend(record: InspectionView): void {
+  amendTarget.value = record
+  amendReason.value = ''
+  amendNote.value = record.note
+  amendDescription.value = record.damage?.description ?? ''
+  amendRespKind.value = record.damage?.responsibility_kind ?? 'no_fault'
+  amendRespUserId.value = record.damage?.responsible_user_id ?? ''
+  amendEvidence.value = []
+  amendError.value = ''
+}
+
+async function submitAmend(): Promise<void> {
+  const target = amendTarget.value
+  if (!target || amendBusy.value) return
+  if (!amendReason.value.trim()) {
+    amendError.value = '请填写资料修订原因'
+    return
+  }
+  amendBusy.value = true
+  amendError.value = ''
+  try {
+    await amendInspection(target.inspection_id, {
+      expected_version: target.version,
+      reason: amendReason.value.trim(),
+      note: amendNote.value.trim() || undefined,
+      description: target.damage ? amendDescription.value.trim() : undefined,
+      responsibility_kind: target.damage ? amendRespKind.value : undefined,
+      responsible_user_id:
+        target.damage && amendRespKind.value === 'user' ? amendRespUserId.value || null : null,
+      supplement_evidence_ids: amendEvidence.value.map((item) => item.evidence_id),
+    })
+    amendTarget.value = null
+    await resource.load()
+  } catch (caught) {
+    amendError.value = toApiError(caught).message
+  } finally {
+    amendBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -447,20 +593,69 @@ const errorNext = computed(() =>
           </header>
 
           <div class="ops__list">
-            <PendingAction
+            <button
               v-if="detail.asset.physical_status === 'under_repair'"
-              label="维修完成登记"
-              reason="需线下登记"
-              next="维修完成后请联系设备库管理员登记；登记后设备恢复可使用。"
-            />
-            <PendingAction
-              label="损坏报废"
-              reason="报废需在维修完成后确认"
-              next="当前请先线下记录并联系设备库管理员；报废后编号永久保留、不可复用。"
-            />
+              type="button"
+              class="gf-btn gf-btn--sm"
+              @click="openLifecycle('repair')"
+            >
+              维修完成登记
+            </button>
+            <button
+              v-if="detail.asset.physical_status === 'under_repair'"
+              type="button"
+              class="gf-btn gf-btn--sm gf-btn--danger"
+              @click="openLifecycle('damage_scrap')"
+            >
+              损坏报废
+            </button>
+            <button
+              v-if="detail.asset.physical_status === 'available'"
+              type="button"
+              class="gf-btn gf-btn--sm"
+              @click="openLifecycle('internal_damage')"
+            >
+              库内损坏登记
+            </button>
+            <button
+              v-if="detail.asset.physical_status === 'available'"
+              type="button"
+              class="gf-btn gf-btn--sm gf-btn--danger"
+              @click="openLifecycle('obsolete')"
+            >
+              非损坏性淘汰
+            </button>
             <p v-if="detail.asset.physical_status === 'retired'" class="ops__note">
               该设备已弃用：编号已锁定，历史记录与事故卷宗永久保留。
             </p>
+          </div>
+
+          <div v-if="openDisruptions.length > 0" class="ops__disruptions">
+            <h3 class="ops__title">受阻未来预约（ISSUE-17）</h3>
+            <ul class="ops__disruption-list">
+              <li v-for="item in openDisruptions" :key="item.disruption_id" class="ops__disruption">
+                <div class="ops__disruption-meta">
+                  <StatusBadge
+                    :tone="DISRUPTION_STATUS_TONE[item.status]"
+                    :label="DISRUPTION_STATUS_LABELS[item.status]"
+                    size="sm"
+                  />
+                  <strong>{{ item.project_name }}（{{ item.project_code }}）</strong>
+                  <span class="gf-mono">{{ item.planned_start }} → {{ item.planned_end }}</span>
+                </div>
+                <p class="gf-hint">{{ item.reason }}</p>
+                <button
+                  v-if="detail.asset.physical_status === 'available'"
+                  type="button"
+                  class="gf-btn gf-btn--sm"
+                  :disabled="recoveryBusyId === item.disruption_id"
+                  @click="recoverDisruption(item.disruption_id)"
+                >
+                  {{ recoveryBusyId === item.disruption_id ? '复核中…' : '复核放行原预约' }}
+                </button>
+              </li>
+            </ul>
+            <p v-if="recoveryError" class="gf-invalid" role="alert">{{ recoveryError }}</p>
           </div>
 
           <section class="ops__evidence" aria-labelledby="history-evidence-title">
@@ -592,16 +787,28 @@ const errorNext = computed(() =>
               <thead>
                 <tr>
                   <th scope="col">时间</th>
+                  <th scope="col">版本</th>
                   <th scope="col">结论</th>
                   <th scope="col">损坏等级</th>
                   <th scope="col">责任</th>
-                  <th scope="col">描述</th>
-                  <th scope="col">验收人</th>
+                  <th scope="col">描述与修订说明</th>
+                  <th scope="col">验收 / 修订人</th>
+                  <th scope="col">操作</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="record in inspections" :key="record.inspection_id">
-                  <td class="gf-mono">{{ stamp(record.inspected_at) }}</td>
+                  <td class="gf-mono">{{ stamp(record.amended_at ?? record.inspected_at) }}</td>
+                  <td>
+                    <span class="gf-mono">v{{ record.version }}</span>
+                    <StatusBadge
+                      v-if="record.is_current"
+                      tone="info"
+                      label="当前"
+                      size="sm"
+                    />
+                    <span v-else class="records__muted">历史</span>
+                  </td>
                   <td>
                     <StatusBadge
                       :tone="INSPECTION_RESULT_TONE[record.result]"
@@ -628,8 +835,30 @@ const errorNext = computed(() =>
                     </template>
                     <span v-else class="records__muted">—</span>
                   </td>
-                  <td class="records__wrap">{{ record.damage?.description ?? record.note ?? '—' }}</td>
-                  <td>{{ record.inspector_name }}</td>
+                  <td class="records__wrap">
+                    <p>{{ record.damage?.description ?? record.note ?? '—' }}</p>
+                    <p v-if="record.amend_reason" class="gf-hint">
+                      修订理由：{{ record.amend_reason }}
+                    </p>
+                  </td>
+                  <td>
+                    {{ record.inspector_name }}
+                    <template v-if="record.amended_by_name">
+                      <br />
+                      <span class="gf-hint">修订：{{ record.amended_by_name }}</span>
+                    </template>
+                  </td>
+                  <td>
+                    <button
+                      v-if="record.is_current"
+                      type="button"
+                      class="gf-btn gf-btn--sm"
+                      @click="openAmend(record)"
+                    >
+                      追加资料修订
+                    </button>
+                    <span v-else class="records__muted">已归档前序</span>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -675,6 +904,116 @@ const errorNext = computed(() =>
         </div>
       </section>
     </template>
+
+    <ActionDialog
+      :model-value="lifecycle !== null"
+      :title="
+        lifecycle === 'repair'
+          ? '登记维修完成'
+          : lifecycle === 'internal_damage'
+            ? '库内损坏登记'
+            : lifecycle === 'damage_scrap'
+              ? '确认损坏报废'
+              : '确认非损坏性淘汰'
+      "
+      :description="detail ? `${detail.asset.asset_code} · ${detail.asset.type_name}` : ''"
+      :confirm-label="
+        lifecycle === 'repair'
+          ? '确认维修完成'
+          : lifecycle === 'internal_damage'
+            ? '确认转待维修'
+            : lifecycle === 'damage_scrap'
+              ? '确认损坏报废'
+              : '确认永久淘汰'
+      "
+      :tone="lifecycle === 'damage_scrap' || lifecycle === 'obsolete' ? 'danger' : 'primary'"
+      :busy="lifecycleBusy"
+      @update:model-value="lifecycle = null"
+      @confirm="submitLifecycle"
+    >
+      <p
+        v-if="lifecycle !== 'repair' && pendingValidReservations > 0"
+        class="gf-hint"
+      >
+        该设备还有 {{ pendingValidReservations }} 笔未来预约，状态变更后将自动标记受阻并通知项目负责人协调。
+      </p>
+      <div class="gf-field">
+        <label class="gf-label" for="p5-lifecycle-note">说明或原因（必填）</label>
+        <textarea
+          id="p5-lifecycle-note"
+          v-model="lifecycleNote"
+          class="gf-textarea"
+          rows="3"
+          placeholder="填写维修结果、损坏情况或淘汰/报废原因"
+        />
+      </div>
+      <label v-if="lifecycle === 'obsolete'" class="ops__confirm">
+        <input v-model="obsoleteConfirmed" type="checkbox" />
+        <span>我已确认该在库设备非损坏性淘汰，且编号永久保留不再复用</span>
+      </label>
+      <p v-if="lifecycleError" class="gf-invalid" role="alert">{{ lifecycleError }}</p>
+    </ActionDialog>
+
+    <ActionDialog
+      :model-value="amendTarget !== null"
+      title="追加验收历史资料修订（ISSUE-06）"
+      :description="
+        amendTarget
+          ? `基于 v${amendTarget.version} 追加新版本（仅补充说明、责任或补充照片，严禁修改完好/异常结论与损坏等级）`
+          : ''
+      "
+      confirm-label="提交追加修订"
+      :busy="amendBusy"
+      @update:model-value="amendTarget = null"
+      @confirm="submitAmend"
+    >
+      <div class="gf-field">
+        <label class="gf-label" for="p5-amend-reason">修订理由（必填）</label>
+        <input
+          id="p5-amend-reason"
+          v-model="amendReason"
+          class="gf-input"
+          placeholder="例如：补充特写照片并更正责任人记录"
+        />
+      </div>
+      <div class="gf-field">
+        <label class="gf-label" for="p5-amend-note">补充备注</label>
+        <textarea id="p5-amend-note" v-model="amendNote" class="gf-textarea" rows="2" />
+      </div>
+      <template v-if="amendTarget?.damage">
+        <div class="gf-field">
+          <label class="gf-label" for="p5-amend-desc">损坏描述</label>
+          <textarea id="p5-amend-desc" v-model="amendDescription" class="gf-textarea" rows="2" />
+        </div>
+        <div class="gf-field">
+          <label class="gf-label" for="p5-amend-resp-kind">责任结论</label>
+          <select id="p5-amend-resp-kind" v-model="amendRespKind" class="gf-select">
+            <option value="no_fault">无过失 / 自然损耗</option>
+            <option value="user">指定具体责任人</option>
+          </select>
+        </div>
+        <div v-if="amendRespKind === 'user'" class="gf-field">
+          <label class="gf-label" for="p5-amend-resp-user">具体责任人</label>
+          <select id="p5-amend-resp-user" v-model="amendRespUserId" class="gf-select">
+            <option value="">请选择责任人</option>
+            <option v-for="u in enabledUsers" :key="u.user_id" :value="u.user_id">
+              {{ u.display_name }}
+            </option>
+          </select>
+        </div>
+      </template>
+      <div class="gf-field">
+        <span class="gf-label">补充证据照片（可选）</span>
+        <EvidenceUploader
+          v-model="amendEvidence"
+          purpose="damage_closeup"
+          label="补充证据"
+          hint="补充照片不会覆盖首次验收已绑定的历史证据。"
+          :max="3"
+        />
+      </div>
+      <p v-if="amendError" class="gf-invalid" role="alert">{{ amendError }}</p>
+    </ActionDialog>
   </div>
 </template>
 
@@ -1188,5 +1527,48 @@ const errorNext = computed(() =>
     width: 100%;
     overflow-x: auto;
   }
+}
+
+.ops__disruptions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gf-space-xs);
+  margin-top: var(--gf-space-sm);
+  padding-top: var(--gf-space-sm);
+  border-top: var(--gf-border-width) solid var(--gf-color-hairline);
+}
+
+.ops__disruption-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gf-space-xs);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.ops__disruption {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--gf-space-xs);
+  border-radius: var(--gf-radius-sm);
+  background-color: var(--gf-color-surface-soft);
+  border: var(--gf-border-width) solid var(--gf-color-hairline);
+}
+
+.ops__disruption-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gf-space-xs);
+  font-size: var(--gf-text-micro);
+}
+
+.ops__confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gf-space-xs);
+  font-size: var(--gf-text-micro);
 }
 </style>

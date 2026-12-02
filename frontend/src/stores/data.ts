@@ -5,7 +5,10 @@ import seedJson from '../mock/seed.json'
 import type { SeedData } from '../mock/types'
 
 function cloneSeed(): SeedData {
-  return JSON.parse(JSON.stringify(seedJson)) as SeedData
+  const parsed = JSON.parse(JSON.stringify(seedJson)) as SeedData
+  if (!parsed.reservation_disruptions) parsed.reservation_disruptions = []
+  if (!parsed.emergency_swaps) parsed.emergency_swaps = []
+  return parsed
 }
 
 /**

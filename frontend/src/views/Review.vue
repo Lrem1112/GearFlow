@@ -570,17 +570,17 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
         </button>
 
         <template v-if="pendingBatch">
-          <button
-            type="button"
-            class="gf-btn gf-btn--sm review__action-desktop"
-            data-testid="review-batch-review"
-            :disabled="batchReviewTargets.length === 0 || busy !== null || loading"
-            :title="batchReviewDisabledReason"
-            @click="openBatchReview"
-          >
-            一键全数核查合格（{{ batchReviewTargets.length }}）
-          </button>
           <template v-if="!avoidance">
+            <button
+              type="button"
+              class="gf-btn gf-btn--sm review__action-desktop"
+              data-testid="review-batch-review"
+              :disabled="batchReviewTargets.length === 0 || busy !== null || loading"
+              :title="batchReviewDisabledReason"
+              @click="openBatchReview"
+            >
+              一键全数核查合格（{{ batchReviewTargets.length }}）
+            </button>
             <button
               type="button"
               class="gf-btn gf-btn--sm gf-btn--danger review__action-desktop"
@@ -720,7 +720,8 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
             :batches="batches"
             :pending-id="pendingBatch?.request.request_id ?? null"
             :busy-line-id="busyLine"
-            :actions-disabled="loading"
+            :actions-disabled="loading || avoidance"
+            :avoidance="avoidance"
             @review="onReview"
             @clear="onClear"
             @reallocate="openReallocate"

@@ -8,13 +8,32 @@ import EvidenceUploader from '@/components/operations/EvidenceUploader.vue'
 import { assetSrc } from '@/components/operations/evidence'
 import StatePanel from '@/components/StatePanel.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
-import PendingAction from '@/components/static/PendingAction.vue'
 import TableRegion from '@/components/static/TableRegion.vue'
 import ActionDialog from '@/components/review/ActionDialog.vue'
-import { completeRepair, createAsset, getAsset, listAssets, retireDevice, toApiError } from '@/api'
+import {
+  completeRepair,
+  createAsset,
+  deleteAccessory,
+  getAsset,
+  listAssets,
+  reportInternalDamage,
+  retireDevice,
+  toApiError,
+  updateAssetBaseline,
+  updateEquipmentTypeSpecs,
+  upsertAccessory,
+} from '@/api'
 import { useResource } from '@/composables/useResource'
 import { useUiStore } from '@/stores/ui'
-import type { AssetDetail, AssetView, CategoryCode, Evidence } from '@/types/entities'
+import type {
+  AccessoryItem,
+  AssetDetail,
+  AssetView,
+  CategoryCode,
+  CategorySpecs,
+  Evidence,
+  VideoMode,
+} from '@/types/entities'
 import { CATEGORY_LABELS, PHYSICAL_STATUS_LABELS, PHYSICAL_STATUS_TONE } from '@/types/labels'
 
 interface TypeNode {
@@ -41,15 +60,18 @@ interface ParamRow {
 
 const CATEGORY_ORDER: CategoryCode[] = ['CAM', 'LEN', 'LGT', 'AUD', 'SUP', 'BAT', 'DAT']
 
-/* 资产状态命令（a3 #22）：维修回库 / 弃用。 */
-const lifecycle = ref<'repair' | 'retire' | null>(null)
+/* 资产状态命令（a3 #22）：维修回库 / 库内损坏 / 损坏报废 / 非损坏性淘汰。 */
+type LifecycleKind = 'repair' | 'internal_damage' | 'damage_scrap' | 'obsolete'
+const lifecycle = ref<LifecycleKind | null>(null)
 const lifecycleNote = ref('')
+const obsoleteConfirmed = ref(false)
 const lifecycleBusy = ref(false)
 const lifecycleError = ref('')
 
-function openLifecycle(kind: 'repair' | 'retire'): void {
+function openLifecycle(kind: LifecycleKind): void {
   lifecycle.value = kind
   lifecycleNote.value = ''
+  obsoleteConfirmed.value = false
   lifecycleError.value = ''
 }
 
@@ -60,12 +82,19 @@ async function submitLifecycle(): Promise<void> {
     lifecycleError.value = '请填写说明或原因'
     return
   }
+  if (lifecycle.value === 'obsolete' && !obsoleteConfirmed.value) {
+    lifecycleError.value = '请先勾选二次确认：非损坏性淘汰后不可恢复'
+    return
+  }
   lifecycleBusy.value = true
   try {
+    const note = lifecycleNote.value.trim()
     if (lifecycle.value === 'repair') {
-      await completeRepair(asset.instance_id, lifecycleNote.value.trim())
+      await completeRepair(asset.instance_id, note)
+    } else if (lifecycle.value === 'internal_damage') {
+      await reportInternalDamage(asset.instance_id, { reason: note })
     } else {
-      await retireDevice(asset.instance_id, lifecycleNote.value.trim())
+      await retireDevice(asset.instance_id, { kind: lifecycle.value, reason: note })
     }
     lifecycle.value = null
     await resource.load()
@@ -74,6 +103,205 @@ async function submitLifecycle(): Promise<void> {
     lifecycleError.value = toApiError(caught).message
   } finally {
     lifecycleBusy.value = false
+  }
+}
+
+/* 外观基准图更新 */
+const baselineOpen = ref(false)
+const baselineEvidence = ref<Evidence[]>([])
+const baselineBusy = ref(false)
+const baselineError = ref('')
+
+function openBaseline(): void {
+  baselineOpen.value = true
+  baselineEvidence.value = []
+  baselineError.value = ''
+}
+
+async function submitBaseline(): Promise<void> {
+  const asset = detail.value
+  const ev = baselineEvidence.value[0]
+  if (!asset || baselineBusy.value) return
+  if (!ev) {
+    baselineError.value = '请先上传一张外观特写照片'
+    return
+  }
+  baselineBusy.value = true
+  try {
+    await updateAssetBaseline(asset.instance_id, ev.evidence_id)
+    baselineOpen.value = false
+    if (activeCode.value) await openDetail(activeCode.value)
+  } catch (caught) {
+    baselineError.value = toApiError(caught).message
+  } finally {
+    baselineBusy.value = false
+  }
+}
+
+/* 随附配件增删改 */
+const accOpen = ref(false)
+const accEditingId = ref<string | null>(null)
+const accName = ref('')
+const accUnit = ref('个')
+const accQty = ref(1)
+const accBusy = ref(false)
+const accError = ref('')
+
+function openAccessory(item?: AccessoryItem): void {
+  accOpen.value = true
+  accEditingId.value = item?.accessory_id ?? null
+  accName.value = item?.name ?? ''
+  accUnit.value = item?.unit ?? '个'
+  accQty.value = item?.expected_qty ?? 1
+  accError.value = ''
+}
+
+async function submitAccessory(): Promise<void> {
+  const asset = detail.value
+  if (!asset || accBusy.value) return
+  if (!accName.value.trim() || !accUnit.value.trim()) {
+    accError.value = '请填写配件名称和单位'
+    return
+  }
+  accBusy.value = true
+  try {
+    await upsertAccessory(
+      asset.instance_id,
+      { name: accName.value.trim(), unit: accUnit.value.trim(), expected_qty: Number(accQty.value) },
+      accEditingId.value ?? undefined,
+    )
+    accOpen.value = false
+    if (activeCode.value) await openDetail(activeCode.value)
+  } catch (caught) {
+    accError.value = toApiError(caught).message
+  } finally {
+    accBusy.value = false
+  }
+}
+
+async function removeAccessory(accessoryId: string): Promise<void> {
+  if (accBusy.value) return
+  accBusy.value = true
+  try {
+    await deleteAccessory(accessoryId)
+    if (activeCode.value) await openDetail(activeCode.value)
+  } catch (caught) {
+    lifecycleError.value = toApiError(caught).message
+  } finally {
+    accBusy.value = false
+  }
+}
+
+/* CR-17 SPU 结构化规格编辑 */
+const specOpen = ref(false)
+const specMount = ref('')
+const specBattery = ref('')
+const specMaxRes = ref('')
+const specSensor = ref('')
+const specFocal = ref('')
+const specAperture = ref('')
+const specIsZoom = ref(true)
+const specCapMah = ref<number | undefined>(undefined)
+const specVolt = ref<number | undefined>(undefined)
+const specModesComplete = ref(false)
+const specModes = ref<VideoMode[]>([])
+const specGenericFields = ref<Array<{ key: string; value: string }>>([])
+const specBusy = ref(false)
+const specError = ref('')
+
+function openSpecs(): void {
+  const type = detailFull.value?.type
+  if (!type) return
+  specOpen.value = true
+  specError.value = ''
+  const s = type.structured_specs
+  if (type.category_code === 'CAM') {
+    const cam = s?.kind === 'CAM' ? s : null
+    specMount.value = cam?.lens_mount ?? ''
+    specBattery.value = cam?.battery_model ?? ''
+    specMaxRes.value = cam?.max_resolution ?? type.fixed_category_attributes['分辨率'] ?? ''
+    specSensor.value = cam?.sensor_format ?? type.fixed_category_attributes['传感器'] ?? ''
+    specModesComplete.value = cam?.video_modes_complete ?? false
+    specModes.value = cam?.video_modes.map((m) => ({ ...m })) ?? []
+  } else if (type.category_code === 'LEN') {
+    const len = s?.kind === 'LEN' ? s : null
+    specMount.value = len?.mount ?? ''
+    specFocal.value = len?.focal_length ?? ''
+    specAperture.value = len?.max_aperture ?? ''
+    specIsZoom.value = len?.is_zoom ?? true
+  } else if (type.category_code === 'BAT') {
+    const bat = s?.kind === 'BAT' ? s : null
+    specBattery.value = bat?.battery_model ?? ''
+    specCapMah.value = bat?.capacity_mah ?? undefined
+    specVolt.value = bat?.voltage_v ?? undefined
+  } else {
+    const fields = s?.kind === type.category_code ? s.fields : type.fixed_category_attributes
+    specGenericFields.value = Object.entries(fields).map(([key, value]) => ({
+      key,
+      value: value === null || value === undefined ? '' : String(value),
+    }))
+  }
+}
+
+function addVideoMode(): void {
+  specModes.value.push({ width_px: 3840, height_px: 2160, fps: 60 })
+}
+
+function removeVideoMode(index: number): void {
+  specModes.value.splice(index, 1)
+}
+
+async function submitSpecs(): Promise<void> {
+  const type = detailFull.value?.type
+  if (!type || specBusy.value) return
+  specBusy.value = true
+  specError.value = ''
+  try {
+    let payloadSpecs: CategorySpecs
+    if (type.category_code === 'CAM') {
+      payloadSpecs = {
+        kind: 'CAM',
+        lens_mount: specMount.value.trim() || null,
+        battery_model: specBattery.value.trim() || null,
+        max_resolution: specMaxRes.value.trim() || null,
+        sensor_format: specSensor.value.trim() || null,
+        video_modes: specModes.value.map((m) => ({
+          width_px: Number(m.width_px),
+          height_px: Number(m.height_px),
+          fps: Number(m.fps),
+        })),
+        video_modes_complete: specModesComplete.value,
+      }
+    } else if (type.category_code === 'LEN') {
+      payloadSpecs = {
+        kind: 'LEN',
+        mount: specMount.value.trim() || null,
+        focal_length: specFocal.value.trim() || null,
+        max_aperture: specAperture.value.trim() || null,
+        is_zoom: specIsZoom.value,
+      }
+    } else if (type.category_code === 'BAT') {
+      payloadSpecs = {
+        kind: 'BAT',
+        battery_model: specBattery.value.trim() || null,
+        capacity_mah: specCapMah.value ? Number(specCapMah.value) : null,
+        voltage_v: specVolt.value ? Number(specVolt.value) : null,
+      }
+    } else {
+      const fields: Record<string, string | null> = {}
+      for (const row of specGenericFields.value) {
+        fields[row.key] = row.value.trim() || null
+      }
+      payloadSpecs = { kind: type.category_code, fields }
+    }
+    await updateEquipmentTypeSpecs(type.type_id, payloadSpecs)
+    specOpen.value = false
+    await resource.load()
+    if (activeCode.value) await openDetail(activeCode.value)
+  } catch (caught) {
+    specError.value = toApiError(caught).message
+  } finally {
+    specBusy.value = false
   }
 }
 
@@ -198,7 +426,7 @@ const detailDesc = computed(() => {
 })
 /** 各类别的应有参数（SRS §5.6.1 / 05 §A.4）：缺失时要显式标「未知」，不能直接不显示。 */
 const PARAM_SCHEMA: Record<CategoryCode, string[]> = {
-  CAM: ['分辨率', '传感器', '镜头卡口', '电池型号'],
+  CAM: ['分辨率', '最高帧率', '传感器', '镜头卡口', '电池型号'],
   LEN: ['焦距', '最大光圈', '镜头卡口', '变焦'],
   LGT: ['功率', '色温', '供电方式'],
   AUD: ['通道', '传输', '供电'],
@@ -545,7 +773,17 @@ async function submitCreate(): Promise<void> {
         </div>
 
         <section class="detail__section" aria-labelledby="detail-params-title">
-          <h3 id="detail-params-title" class="detail__title">型号参数</h3>
+          <div class="detail__section-head">
+            <h3 id="detail-params-title" class="detail__title">型号参数</h3>
+            <button
+              v-if="detailFull?.type"
+              type="button"
+              class="gf-btn gf-btn--sm gf-btn--quiet"
+              @click="openSpecs"
+            >
+              编辑型号规格
+            </button>
+          </div>
           <dl class="params">
             <div v-for="param in detailParams" :key="param.key" class="params__row">
               <dt>{{ param.key }}</dt>
@@ -601,32 +839,65 @@ async function submitCreate(): Promise<void> {
               维修完成
             </button>
             <button
-              v-if="
-                detail.physical_status === 'under_repair' ||
-                detail.physical_status === 'available'
-              "
+              v-if="detail.physical_status === 'under_repair'"
               type="button"
               class="gf-btn gf-btn--sm gf-btn--danger"
-              @click="openLifecycle('retire')"
+              @click="openLifecycle('damage_scrap')"
             >
-              弃用
+              损坏报废
             </button>
-            <PendingAction
-              label="外观特写维护"
-              reason="需线下归档"
-              next="外观照片由设备库管理员在库房归档。"
-            />
+            <button
+              v-if="detail.physical_status === 'available'"
+              type="button"
+              class="gf-btn gf-btn--sm"
+              @click="openLifecycle('internal_damage')"
+            >
+              库内损坏登记
+            </button>
+            <button
+              v-if="detail.physical_status === 'available'"
+              type="button"
+              class="gf-btn gf-btn--sm gf-btn--danger"
+              @click="openLifecycle('obsolete')"
+            >
+              非损坏性淘汰
+            </button>
+            <button
+              type="button"
+              class="gf-btn gf-btn--sm"
+              @click="openBaseline"
+            >
+              更新外观基准图
+            </button>
           </div>
-          <p v-if="detailFull?.accessories.length" class="detail__accessories">
+          <div class="detail__accessories">
             <span class="gf-label">随附配件</span>
             <span
               v-for="item in detailFull?.accessories ?? []"
               :key="item.accessory_id"
               class="detail__acc"
             >
-              {{ item.name }} ×{{ item.expected_qty }}{{ item.unit }}
+              <button
+                type="button"
+                class="detail__acc-edit"
+                title="编辑配件"
+                @click="openAccessory(item)"
+              >
+                {{ item.name }} ×{{ item.expected_qty }}{{ item.unit }}
+              </button>
+              <button
+                type="button"
+                class="detail__acc-del"
+                aria-label="删除配件"
+                @click="removeAccessory(item.accessory_id)"
+              >
+                ×
+              </button>
             </span>
-          </p>
+            <button type="button" class="gf-btn gf-btn--sm gf-btn--quiet" @click="openAccessory()">
+              + 添加配件
+            </button>
+          </div>
         </section>
       </div>
 
@@ -751,41 +1022,220 @@ async function submitCreate(): Promise<void> {
 
     <ActionDialog
       :model-value="lifecycle !== null"
-      :title="lifecycle === 'repair' ? '登记维修完成' : '确认弃用设备'"
+      :title="
+        lifecycle === 'repair'
+          ? '登记维修完成'
+          : lifecycle === 'internal_damage'
+            ? '库内损坏登记'
+            : lifecycle === 'damage_scrap'
+              ? '确认损坏报废'
+              : '确认非损坏性淘汰'
+      "
       :description="detail ? `${detail.asset_code} · ${detail.type_name}` : ''"
-      :confirm-label="lifecycle === 'repair' ? '确认维修完成' : '确认弃用'"
-      :tone="lifecycle === 'repair' ? 'primary' : 'danger'"
+      :confirm-label="
+        lifecycle === 'repair'
+          ? '确认维修完成'
+          : lifecycle === 'internal_damage'
+            ? '确认转待维修'
+            : lifecycle === 'damage_scrap'
+              ? '确认损坏报废'
+              : '确认永久淘汰'
+      "
+      :tone="lifecycle === 'damage_scrap' || lifecycle === 'obsolete' ? 'danger' : 'primary'"
       :busy="lifecycleBusy"
       @update:model-value="lifecycle = null"
       @confirm="submitLifecycle"
     >
       <p class="gf-hint">
         <template v-if="lifecycle === 'repair'">
-          确认实物已回库、可正常使用后，设备转「可使用」。
+          确认实物已回库、可正常使用后，设备转「可使用」；若有受阻预约需另行逐笔复核放行。
         </template>
-        <template v-else-if="detail?.physical_status === 'available'">
-          该设备仍可使用，确认弃用？弃用后编号保留、历史不可改，且不可撤销。
+        <template v-else-if="lifecycle === 'internal_damage'">
+          适用于在库核实损坏但无未结束出库交接的设备：登记后转「待维修」，不伪造借还记录。
+        </template>
+        <template v-else-if="lifecycle === 'obsolete'">
+          该设备仍可使用，确认非损坏性淘汰？淘汰后转「已弃用」，编号永久保留、不可复用。
         </template>
         <template v-else>
-          确认不可修复或决定报废后，设备转「已弃用」，编号保留、历史不可改。
+          确认待维修设备无法修复后执行损坏报废，转「已弃用」，编号保留、历史不可改。
         </template>
       </p>
-      <p v-if="lifecycle === 'retire' && pendingReservations > 0" class="gf-hint lifecycle__warn">
-        该设备还有 {{ pendingReservations }} 笔尚未出库的预约。弃用不会删除它们，但这些明细到出库时会被设备状态拦下，需要另行协调换机或取消。
+      <p
+        v-if="lifecycle !== 'repair' && pendingReservations > 0"
+        class="gf-hint lifecycle__warn"
+      >
+        该设备还有 {{ pendingReservations }} 笔未出库的有效预约：状态变更后将自动标记为受阻并通知项目负责人协调。
       </p>
       <div class="gf-field">
         <label class="gf-label" for="p2-lifecycle-note">
-          {{ lifecycle === 'repair' ? '维修说明' : '弃用原因' }}（必填）
+          {{
+            lifecycle === 'repair'
+              ? '维修说明'
+              : lifecycle === 'internal_damage'
+                ? '损坏情况描述'
+                : '原因说明'
+          }}（必填）
         </label>
         <textarea
           id="p2-lifecycle-note"
           v-model="lifecycleNote"
           class="gf-textarea"
           rows="3"
-          placeholder="例如：更换 HDMI 接口后功能正常 / 主板烧毁无法修复"
+          placeholder="例如：更换 HDMI 接口后功能正常 / 盘库发现卡槽异常 / 设备老旧淘汰"
         />
       </div>
+      <label v-if="lifecycle === 'obsolete'" class="gf-check lifecycle__confirm">
+        <input v-model="obsoleteConfirmed" type="checkbox" />
+        <span>我已确认该在库设备非损坏性淘汰，且编号永久保留不再复用</span>
+      </label>
       <p v-if="lifecycleError" class="gf-invalid" role="alert">{{ lifecycleError }}</p>
+    </ActionDialog>
+
+    <ActionDialog
+      v-model="baselineOpen"
+      title="更新外观基准图"
+      :description="detail ? `${detail.asset_code} · ${detail.type_name}` : ''"
+      confirm-label="保存基准图"
+      :busy="baselineBusy"
+      @confirm="submitBaseline"
+    >
+      <EvidenceUploader
+        v-model="baselineEvidence"
+        purpose="baseline"
+        label="外观特写"
+        hint="上传最新外观基准照片作为后续归还成色比对依据。"
+        :max="1"
+      />
+      <p v-if="baselineError" class="gf-invalid" role="alert">{{ baselineError }}</p>
+    </ActionDialog>
+
+    <ActionDialog
+      v-model="accOpen"
+      :title="accEditingId ? '编辑随附配件' : '添加随附配件'"
+      :description="detail ? `${detail.asset_code} · 不影响已在借单据的出库快照` : ''"
+      confirm-label="保存配件"
+      :busy="accBusy"
+      @confirm="submitAccessory"
+    >
+      <div class="gf-field">
+        <label class="gf-label" for="p2-acc-name">配件名称</label>
+        <input id="p2-acc-name" v-model="accName" class="gf-input" placeholder="例如：机身盖 / 电池" />
+      </div>
+      <div class="create__grid">
+        <div class="gf-field">
+          <label class="gf-label" for="p2-acc-qty">应配数量</label>
+          <input id="p2-acc-qty" v-model.number="accQty" type="number" min="1" class="gf-input" />
+        </div>
+        <div class="gf-field">
+          <label class="gf-label" for="p2-acc-unit">单位</label>
+          <input id="p2-acc-unit" v-model="accUnit" class="gf-input" placeholder="个 / 块 / 套" />
+        </div>
+      </div>
+      <p v-if="accError" class="gf-invalid" role="alert">{{ accError }}</p>
+    </ActionDialog>
+
+    <ActionDialog
+      v-model="specOpen"
+      title="编辑型号结构化规格（CR-17）"
+      :description="detailFull?.type ? `${detailFull.type.name}（${CATEGORY_LABELS[detailFull.type.category_code]}）` : ''"
+      confirm-label="保存规格"
+      :busy="specBusy"
+      @confirm="submitSpecs"
+    >
+      <template v-if="detailFull?.type.category_code === 'CAM'">
+        <div class="create__grid">
+          <div class="gf-field">
+            <label class="gf-label" for="spec-mount">标准卡口码</label>
+            <input id="spec-mount" v-model="specMount" class="gf-input" placeholder="如 E / RF / PL" />
+          </div>
+          <div class="gf-field">
+            <label class="gf-label" for="spec-bat">标准电池型号</label>
+            <input id="spec-bat" v-model="specBattery" class="gf-input" placeholder="如 NP-FZ100" />
+          </div>
+        </div>
+        <div class="create__grid">
+          <div class="gf-field">
+            <label class="gf-label" for="spec-res">最高分辨率</label>
+            <input id="spec-res" v-model="specMaxRes" class="gf-input" placeholder="如 3300 万像素" />
+          </div>
+          <div class="gf-field">
+            <label class="gf-label" for="spec-sen">传感器画幅</label>
+            <input id="spec-sen" v-model="specSensor" class="gf-input" placeholder="如 全画幅 CMOS" />
+          </div>
+        </div>
+        <div class="gf-field">
+          <div class="detail__section-head">
+            <span class="gf-label">已核实视频模式（宽高像素 + fps，禁止跨分辨率拼接）</span>
+            <button type="button" class="gf-btn gf-btn--sm gf-btn--quiet" @click="addVideoMode">
+              + 新增模式
+            </button>
+          </div>
+          <div v-for="(mode, idx) in specModes" :key="idx" class="spec-mode-row">
+            <input v-model.number="mode.width_px" type="number" min="1" class="gf-input" aria-label="宽 px" />
+            <span>×</span>
+            <input v-model.number="mode.height_px" type="number" min="1" class="gf-input" aria-label="高 px" />
+            <span>@</span>
+            <input v-model.number="mode.fps" type="number" min="1" class="gf-input" aria-label="帧率 fps" />
+            <span>fps</span>
+            <button type="button" class="gf-btn gf-btn--sm gf-btn--quiet" @click="removeVideoMode(idx)">
+              删
+            </button>
+          </div>
+        </div>
+        <label class="gf-check">
+          <input v-model="specModesComplete" type="checkbox" />
+          <span>已对照官方资料核实完整模式列表（未勾选时缺少条目判为「未知」）</span>
+        </label>
+      </template>
+
+      <template v-else-if="detailFull?.type.category_code === 'LEN'">
+        <div class="create__grid">
+          <div class="gf-field">
+            <label class="gf-label" for="spec-len-mount">卡口码</label>
+            <input id="spec-len-mount" v-model="specMount" class="gf-input" placeholder="如 E / RF" />
+          </div>
+          <div class="gf-field">
+            <label class="gf-label" for="spec-len-focal">焦距</label>
+            <input id="spec-len-focal" v-model="specFocal" class="gf-input" placeholder="如 24-70mm" />
+          </div>
+        </div>
+        <div class="create__grid">
+          <div class="gf-field">
+            <label class="gf-label" for="spec-len-ap">最大光圈</label>
+            <input id="spec-len-ap" v-model="specAperture" class="gf-input" placeholder="如 f/2.8" />
+          </div>
+          <label class="gf-check">
+            <input v-model="specIsZoom" type="checkbox" />
+            <span>变焦镜头</span>
+          </label>
+        </div>
+      </template>
+
+      <template v-else-if="detailFull?.type.category_code === 'BAT'">
+        <div class="gf-field">
+          <label class="gf-label" for="spec-bat-model">标准电池型号</label>
+          <input id="spec-bat-model" v-model="specBattery" class="gf-input" placeholder="如 NP-FZ100" />
+        </div>
+        <div class="create__grid">
+          <div class="gf-field">
+            <label class="gf-label" for="spec-bat-cap">额定容量（mAh）</label>
+            <input id="spec-bat-cap" v-model.number="specCapMah" type="number" min="1" class="gf-input" />
+          </div>
+          <div class="gf-field">
+            <label class="gf-label" for="spec-bat-volt">电压（V）</label>
+            <input id="spec-bat-volt" v-model.number="specVolt" type="number" step="0.1" class="gf-input" />
+          </div>
+        </div>
+      </template>
+
+      <template v-else>
+        <div v-for="row in specGenericFields" :key="row.key" class="gf-field">
+          <label class="gf-label">{{ row.key }}</label>
+          <input v-model="row.value" class="gf-input" />
+        </div>
+      </template>
+
+      <p v-if="specError" class="gf-invalid" role="alert">{{ specError }}</p>
     </ActionDialog>
   </div>
 </template>
@@ -800,11 +1250,50 @@ async function submitCreate(): Promise<void> {
 }
 
 .detail__acc {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 1px 6px;
   border: var(--gf-border-width) solid var(--gf-color-hairline);
   border-radius: var(--gf-radius-xs);
   background-color: var(--gf-color-surface-soft);
   font-size: var(--gf-text-badge);
+}
+
+.detail__acc-edit,
+.detail__acc-del {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  font: inherit;
+}
+
+.detail__acc-del {
+  color: var(--gf-color-ink-secondary);
+}
+
+.detail__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gf-space-sm);
+}
+
+.spec-mode-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr auto auto;
+  align-items: center;
+  gap: var(--gf-space-xs);
+}
+
+.gf-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gf-space-xs);
+  font-size: var(--gf-text-micro);
+  color: var(--gf-color-ink);
 }
 
 .assets {

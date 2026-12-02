@@ -11,12 +11,14 @@ import EvidenceUploader from '@/components/operations/EvidenceUploader.vue'
 import OperationHeader from '@/components/operations/OperationHeader.vue'
 import { useFieldFocus } from '@/components/operations/useFieldFocus'
 import { useNarrow } from '@/components/operations/useNarrow'
-import { checkout, getProject, toApiError } from '@/api'
+import ActionDialog from '@/components/review/ActionDialog.vue'
+import { checkout, emergencySwap, getProject, listAssets, toApiError } from '@/api'
 import type { ApiError } from '@/api'
 import { useResource } from '@/composables/useResource'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import type {
+  AssetView,
   Batch,
   BorrowLineView,
   Evidence,
@@ -252,6 +254,16 @@ function blockerFor(entry: LineEntry): string {
   if (entry.line.line_status !== 'ready_for_checkout') {
     return `该明细当前为「${LINE_STATUS_LABELS[entry.line.line_status]}」`
   }
+  if (entry.line.disruption) {
+    return `原预约受阻（${entry.line.disruption.reason}），需维修复核放行或由负责人取消换机`
+  }
+  const today = ui.today
+  if (today < entry.line.planned_start) {
+    return `预约开始日为 ${entry.line.planned_start}，未到取机日期，禁止提前出库`
+  }
+  if (today > entry.line.planned_end) {
+    return `已超过预约结束日 ${entry.line.planned_end}，逾期不可出库，请取消后重新申请`
+  }
   if (entry.line.asset.physical_status !== 'available') {
     return `${entry.line.asset.asset_code} 当前为「${
       PHYSICAL_STATUS_LABELS[entry.line.asset.physical_status]
@@ -348,15 +360,124 @@ function describeApiError(error: ApiError): string {
     case 'LINE_STATE_INVALID':
     case 'GATE_AVAILABILITY':
     case 'GATE_EVIDENCE_REQUIRED':
+    case 'OUT_OF_BOOKING_WINDOW':
+    case 'RESERVATION_DISRUPTED':
+    case 'REASON_REQUIRED':
+    case 'GATE_CONFIRMATION_PENDING':
+    case 'SPEC_INVALID':
+    case 'GATE_CONFLICT':
       return error.message
     case 'FORBIDDEN':
-      return `${error.message}：交接动作只能由设备库管理员执行。`
+      return `${error.message}：交接与应急换机仅限非本项目负责人的库管员执行。`
     case 'DEMO_ERROR':
       return '本次提交没有成功，请稍后重试。'
     case 'DEMO_FORBIDDEN':
       return '当前身份不能提交交接操作，请切换到设备库管理员账号后重试。'
     default:
       return `${error.message}；请重试一次，若仍失败请联系设备库管理员。`
+  }
+}
+
+/* ---------------- 现场应急换机（CR-18 UC-12） ---------------- */
+
+const isProjectLead = computed(() =>
+  Boolean(project.value && auth.currentUser && project.value.equipment_lead_id === auth.currentUser.user_id),
+)
+
+const swapOpen = ref(false)
+const swapTarget = ref<LineEntry | null>(null)
+const swapCandidates = ref<AssetView[]>([])
+const swapLoadingAssets = ref(false)
+const swapSpareId = ref('')
+const swapFaultReason = ref('')
+const swapLeadConfirmed = ref(false)
+const swapProofMode = ref<'photo' | 'location'>('location')
+const swapLocationText = ref('')
+const swapPhotos = ref<Evidence[]>([])
+const swapBusy = ref(false)
+const swapError = ref('')
+
+const swapProofReady = computed(() =>
+  swapProofMode.value === 'photo'
+    ? swapPhotos.value.length > 0
+    : swapLocationText.value.trim().length > 0,
+)
+
+const swapConfirmDisabled = computed(
+  () =>
+    !swapTarget.value ||
+    !swapSpareId.value ||
+    !swapFaultReason.value.trim() ||
+    !swapLeadConfirmed.value ||
+    !swapProofReady.value,
+)
+
+function swapDisabledReason(entry: LineEntry): string {
+  if (isProjectLead.value) return '你是本项目设备负责人，不能自行办理本项目应急换机，请由另一位库管操作'
+  if (ui.today > entry.line.planned_end) return `借用周期已于 ${entry.line.planned_end} 结束，请发起追加申请`
+  return ''
+}
+
+async function openSwapDialog(entry: LineEntry): Promise<void> {
+  if (readOnly.value || swapDisabledReason(entry)) return
+  swapTarget.value = entry
+  swapSpareId.value = ''
+  swapFaultReason.value = ''
+  swapLeadConfirmed.value = false
+  swapProofMode.value = 'location'
+  swapLocationText.value = ''
+  swapPhotos.value = []
+  swapError.value = ''
+  swapCandidates.value = []
+  swapOpen.value = true
+  swapLoadingAssets.value = true
+  try {
+    const assets = await listAssets()
+    const matches = assets.filter(
+      (item) =>
+        item.type_id === entry.line.asset.type_id &&
+        item.instance_id !== entry.line.instance_id &&
+        item.physical_status === 'available',
+    )
+    swapCandidates.value = matches
+    swapSpareId.value = matches[0]?.instance_id ?? ''
+  } catch (caught) {
+    swapError.value = describeApiError(toApiError(caught))
+  } finally {
+    swapLoadingAssets.value = false
+  }
+}
+
+async function submitEmergencySwap(): Promise<void> {
+  if (swapBusy.value || !swapTarget.value || swapConfirmDisabled.value) return
+  swapError.value = ''
+  swapBusy.value = true
+  try {
+    const target = swapTarget.value
+    const spare = swapCandidates.value.find((item) => item.instance_id === swapSpareId.value)
+    const evidenceIds =
+      swapProofMode.value === 'photo' ? swapPhotos.value.map((item) => item.evidence_id) : []
+    await emergencySwap({
+      faulty_line_id: target.line.line_id,
+      spare_instance_id: swapSpareId.value,
+      fault_reason: swapFaultReason.value.trim(),
+      lead_confirmed: swapLeadConfirmed.value,
+      checkout_proof: {
+        evidence_id: evidenceIds[0] ?? null,
+        evidence_ids: evidenceIds,
+        location_description:
+          swapProofMode.value === 'location' ? swapLocationText.value.trim() || null : null,
+      },
+    })
+    swapOpen.value = false
+    notice.value = `已完成现场应急换机：${target.line.asset.asset_code} 已交回「待验收」，备用机 ${
+      spare?.asset_code ?? swapSpareId.value
+    } 已直接出库并承继档期（${ui.today} → ${target.line.planned_end}）。`
+    await resource.load()
+  } catch (caught) {
+    swapError.value = describeApiError(toApiError(caught))
+  } finally {
+    swapBusy.value = false
   }
 }
 
@@ -777,7 +898,173 @@ async function submitCheckout(): Promise<void> {
           </template>
         </section>
 
+        <section
+          v-if="returnEntries.length"
+          id="p9-panel-swap"
+          class="p9__panel p9__swap-section"
+          aria-labelledby="p9-swap-title"
+        >
+          <header class="p9__group-head">
+            <h2 id="p9-swap-title" class="gf-section-title">
+              已出库设备 · 现场应急换机
+              <span class="p9__group-meta">共 {{ returnEntries.length }} 件在借</span>
+            </h2>
+            <p class="p9__hint">
+              现场发现已出库设备故障时，可由非本项目负责人库管员办理同型号备用机应急替换。
+            </p>
+          </header>
+
+          <div class="p9__table-region" role="region" aria-label="已出库设备列表" tabindex="0">
+            <table class="gf-table p9__table">
+              <thead>
+                <tr>
+                  <th scope="col">资产编号</th>
+                  <th scope="col">出厂 SN</th>
+                  <th scope="col">型号</th>
+                  <th scope="col">计划档期</th>
+                  <th scope="col">归还状态</th>
+                  <th v-if="!readOnly" scope="col">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="entry in returnEntries" :key="entry.line.line_id">
+                  <td><span class="gf-code-chip">{{ entry.line.asset.asset_code }}</span></td>
+                  <td class="gf-mono">{{ entry.line.asset.serial_number }}</td>
+                  <td>{{ entry.line.asset.type_name }}</td>
+                  <td class="gf-mono">
+                    {{ entry.line.planned_start }} → {{ entry.line.planned_end }}
+                  </td>
+                  <td>
+                    <StatusBadge
+                      v-if="entry.line.return_declaration"
+                      tone="info"
+                      label="已申请归还"
+                      size="sm"
+                    />
+                    <span v-else class="gf-muted">使用中</span>
+                  </td>
+                  <td v-if="!readOnly">
+                    <button
+                      type="button"
+                      class="gf-btn gf-btn--sm"
+                      :disabled="Boolean(swapDisabledReason(entry))"
+                      :title="swapDisabledReason(entry) || undefined"
+                      @click="openSwapDialog(entry)"
+                    >
+                      应急换机
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
       </div>
+
+      <ActionDialog
+        v-model="swapOpen"
+        title="现场应急换机（UC-12）"
+        :description="
+          swapTarget
+            ? `${swapTarget.line.asset.asset_code}（${swapTarget.line.asset.type_name}）将交回待验收并保留原预约占用至验收完成；同型号备用机将直接出库并承继剩余档期 ${ui.today} → ${swapTarget.line.planned_end}。`
+            : ''
+        "
+        confirm-label="确认应急换机"
+        :busy="swapBusy"
+        :confirm-disabled="swapConfirmDisabled || swapLoadingAssets"
+        @confirm="submitEmergencySwap"
+      >
+        <div class="p9__swap-form">
+          <p v-if="swapError" class="p9__error" role="alert">
+            <AppIcon name="alert" :size="14" />
+            {{ swapError }}
+          </p>
+
+          <div class="gf-field">
+            <label class="gf-label" for="p9-swap-spare">同型号（SPU）可用备用机</label>
+            <p v-if="swapLoadingAssets" class="gf-hint">正在检索同型号可用库存…</p>
+            <p v-else-if="!swapCandidates.length" class="p9__block" role="note">
+              <AppIcon name="alert" :size="14" />
+              当前没有同型号（SPU）的「可借用」备用机，请先协调库内调拨或走追加申请。
+            </p>
+            <select
+              v-else
+              id="p9-swap-spare"
+              v-model="swapSpareId"
+              class="gf-select"
+            >
+              <option value="" disabled>请选择备用机</option>
+              <option
+                v-for="asset in swapCandidates"
+                :key="asset.instance_id"
+                :value="asset.instance_id"
+              >
+                {{ asset.asset_code }} · SN {{ asset.serial_number }} · {{ asset.storage_location }}
+              </option>
+            </select>
+          </div>
+
+          <div class="gf-field">
+            <label class="gf-label" for="p9-swap-reason">现场故障原因</label>
+            <textarea
+              id="p9-swap-reason"
+              v-model="swapFaultReason"
+              class="gf-textarea"
+              rows="2"
+              placeholder="例如：开机报传感器读写错误，无法录制，现场更换同型号备用机"
+            />
+          </div>
+
+          <label class="p9__swap-check">
+            <input v-model="swapLeadConfirmed" type="checkbox" />
+            <span>已取得项目设备负责人（{{ leadName }}）现场确认同意换机</span>
+          </label>
+
+          <div class="gf-field">
+            <span class="gf-label">备用机出库证据（二选一）</span>
+            <fieldset class="p9__radios">
+              <legend class="gf-visually-hidden">备用机出库证据类型</legend>
+              <label class="p9__radio">
+                <input
+                  type="radio"
+                  name="p9-swap-proof"
+                  value="location"
+                  :checked="swapProofMode === 'location'"
+                  @change="swapProofMode = 'location'"
+                />
+                位置 / 交接说明
+              </label>
+              <label class="p9__radio">
+                <input
+                  type="radio"
+                  name="p9-swap-proof"
+                  value="photo"
+                  :checked="swapProofMode === 'photo'"
+                  @change="swapProofMode = 'photo'"
+                />
+                现场照片
+              </label>
+            </fieldset>
+
+            <EvidenceUploader
+              v-if="swapProofMode === 'photo'"
+              v-model="swapPhotos"
+              purpose="handover_general"
+              label="备用机出库照片"
+              hint="拍摄现场交接或备用机状态照片。"
+              :max="3"
+            />
+            <textarea
+              v-else
+              v-model="swapLocationText"
+              class="gf-textarea"
+              rows="2"
+              placeholder="例如：库房应急通道现场核对 SN 后交付负责人，故障机收入待检区 02 格"
+            />
+          </div>
+        </div>
+      </ActionDialog>
 
       <div v-if="!readOnly" class="p9__actions" :class="{ 'is-static': fieldFocused }">
         <div class="p9__actions-info">
@@ -1390,5 +1677,25 @@ async function submitCheckout(): Promise<void> {
   .p9__receipt {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.p9__swap-section {
+  border-top: var(--gf-border-width) solid var(--gf-color-hairline);
+  padding-top: var(--gf-space-lg);
+}
+
+.p9__swap-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gf-space-md);
+}
+
+.p9__swap-check {
+  display: flex;
+  align-items: center;
+  gap: var(--gf-space-sm);
+  font-size: var(--gf-text-micro);
+  color: var(--gf-color-ink);
+  cursor: pointer;
 }
 </style>

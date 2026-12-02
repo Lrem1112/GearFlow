@@ -1,7 +1,9 @@
 import type {
   AuditAction,
   CategoryCode,
+  CompatibilityStatus,
   DamageSeverity,
+  DisruptionStatus,
   HandoverKind,
   InboxKind,
   InspectionResult,
@@ -12,6 +14,7 @@ import type {
   RequestStatus,
   RequestType,
   ReservationStatus,
+  RetireKind,
   ReviewResult,
   SystemRole,
 } from './entities'
@@ -183,15 +186,49 @@ export const DAMAGE_SEVERITY_TONE: Record<DamageSeverity, Tone> = {
 export const INBOX_KIND_LABELS: Record<InboxKind, string> = {
   change_confirmation: '调配确认',
   loss_confirmation: '遗失确认',
+  reservation_disrupted: '预约受阻',
 }
 
 export const INBOX_KIND_TONE: Record<InboxKind, Tone> = {
   change_confirmation: 'warning',
   loss_confirmation: 'danger',
+  reservation_disrupted: 'danger',
+}
+
+export const DISRUPTION_STATUS_LABELS: Record<DisruptionStatus, string> = {
+  open: '受阻待协调',
+  recovered: '已复核放行',
+  cancelled: '已取消闭环',
+}
+
+export const DISRUPTION_STATUS_TONE: Record<DisruptionStatus, Tone> = {
+  open: 'danger',
+  recovered: 'success',
+  cancelled: 'neutral',
+}
+
+export const COMPATIBILITY_STATUS_LABELS: Record<CompatibilityStatus, string> = {
+  match: '兼容匹配',
+  mismatch: '规格不兼容',
+  unknown: '待人工核实',
+}
+
+export const COMPATIBILITY_STATUS_TONE: Record<CompatibilityStatus, Tone> = {
+  match: 'success',
+  mismatch: 'danger',
+  unknown: 'warning',
+}
+
+export const RETIRE_KIND_LABELS: Record<RetireKind, string> = {
+  damage_scrap: '损坏报废',
+  obsolete: '非损坏性淘汰',
 }
 
 export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
+  create_project: '新建项目',
   submit: '提交申请',
+  submit_supplement: '提交追加申请',
+  update_pending_request: '修改待审清单',
   resubmit: '重开原单',
   record_review: '核查通过',
   batch_review: '批量核查',
@@ -201,15 +238,24 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   reject: '驳回本批',
   cancel_line: '取消预约',
   checkout: '确认出库',
+  emergency_swap: '应急换机',
   receive: '确认收到',
   declare_return: '申请归还',
   initiate_early_return: '申请提前归还',
   accept_early_return: '受理提前归还',
   inspect: '提交验收',
+  amend_inspection: '修订验收资料',
   close_loss: '遗失关闭',
   mark_completed: '标记拍摄完毕',
   archive: '项目归档',
   create_asset: '添加设备',
+  update_baseline: '更新外观基准图',
+  report_internal_damage: '库内损坏登记',
+  mark_affected: '标记预约受阻',
+  review_recovery: '复核恢复预约',
+  upsert_accessory: '维护随附配件',
+  delete_accessory: '删除随附配件',
+  update_type_specs: '维护型号规格',
   create_account: '创建账号',
   update_account: '更新账号',
   reopen_draft: '转草稿修改',

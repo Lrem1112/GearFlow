@@ -339,11 +339,11 @@ const completeReason = computed(() => {
 })
 
 const editReason = computed(() => {
-  if (project.value?.project_status === 'pending_approval') {
-    return '申请已提交审批，清单不可直接编辑；如需调整，请联系设备库管理员驳回本批后重开原单。'
+  if (pendingBatch.value) {
+    return '待审批期间可点「修改清单」调整（CR-05）：修改后版本号 +1，改动行核查重置为未核查。'
   }
-  if (project.value?.project_status === 'rejected') {
-    return '本批已被驳回，原申请记录保留；可在「申请」分区重开原单：申请编号不变，明细回到待核查并重新提交审批。'
+  if (rejectedRequest.value) {
+    return '已有驳回批次，原申请记录保留；可点「修改后重提」保持原编号重开修改。'
   }
   return '该状态下不提供清单编辑入口。'
 })
@@ -358,7 +358,18 @@ const batchProgress = computed(() => {
   return `${batch.request.request_id} · 本批 ${batch.review_done}/${batch.review_total} 已核查 · 项目累计 ${projectLines.value.length} 件`
 })
 
-const activeTab = ref('overview')
+const VALID_TABS = new Set(['overview', 'requests', 'lines', 'handover', 'timeline'])
+const activeTab = ref(
+  typeof route.query.tab === 'string' && VALID_TABS.has(route.query.tab) ? route.query.tab : 'overview',
+)
+watch(
+  () => route.query.tab,
+  (tab) => {
+    if (typeof tab === 'string' && VALID_TABS.has(tab)) {
+      activeTab.value = tab
+    }
+  },
+)
 const tabs = computed(() => [
   { id: 'overview', label: '概览' },
   { id: 'requests', label: '申请', count: detail.value?.batches.length },
@@ -624,13 +635,22 @@ const pendingAction = ref<PendingAction | null>(null)
 const actionBusy = ref(false)
 const busyLineId = ref<string | null>(null)
 const reopening = ref(false)
-/** The rejected initial batch, if any: the header offers 修改后重提 for it. */
-const rejectedInitialRequest = computed(
+const pendingBatch = computed(
   () =>
-    detail.value?.batches.find(
-      (batch) =>
-        batch.request.request_status === 'rejected' && batch.request.request_type === 'initial',
-    )?.request ?? null,
+    detail.value?.batches.find((batch) => batch.request.request_status === 'pending_approval') ??
+    null,
+)
+const canAppend = computed(
+  () =>
+    isLead.value &&
+    detail.value?.project.project_status === 'active' &&
+    pendingBatch.value === null,
+)
+/** Latest rejected batch (initial or supplement): offers 修改后重提 (CR-14). */
+const rejectedRequest = computed(
+  () =>
+    detail.value?.batches.find((batch) => batch.request.request_status === 'rejected')?.request ??
+    null,
 )
 const actionNotice = ref<Notice | null>(null)
 
@@ -811,10 +831,15 @@ async function doReopen(requestId: string): Promise<void> {
   if (reopening.value) return
   reopening.value = true
   try {
+    const batch = detail.value?.batches.find((item) => item.request.request_id === requestId)
+    const targetMode = batch?.request.request_type === 'supplement' ? 'append' : 'create'
     await reopenRequestAsDraft(requestId)
     const projectId = detail.value?.project.project_id
     if (projectId) {
-      void router.push({ path: '/projects/new', query: { project: projectId, mode: 'create' } })
+      void router.push({
+        path: '/projects/new',
+        query: { project: projectId, mode: targetMode, request: requestId },
+      })
     }
   } catch (caught) {
     const error = toApiError(caught)
@@ -1275,6 +1300,18 @@ onBeforeUnmount(() => {
                     <AppIcon name="plus" :size="14" />
                     继续填报
                   </RouterLink>
+                  <RouterLink
+                    v-if="canAppend && !narrow"
+                    :to="{
+                      path: '/projects/new',
+                      query: { project: detail.project.project_id, mode: 'append' },
+                    }"
+                    class="gf-btn gf-btn--primary gf-btn--sm"
+                    data-testid="p6-append"
+                  >
+                    <AppIcon name="plus" :size="14" />
+                    追加借用
+                  </RouterLink>
                   <button
                     v-if="
                       isLead &&
@@ -1302,24 +1339,31 @@ onBeforeUnmount(() => {
                     标记拍摄完毕
                   </button>
                   <button
-                    v-if="rejectedInitialRequest && !narrow"
+                    v-if="rejectedRequest && !pendingBatch && !narrow"
                     type="button"
                     class="gf-btn gf-btn--sm"
                     :disabled="reopening"
-                    @click="doReopen(rejectedInitialRequest.request_id)"
+                    @click="doReopen(rejectedRequest.request_id)"
                   >
                     {{ reopening ? '处理中…' : '修改后重提' }}
                   </button>
-                  <button
-                    v-if="!narrow && detail.project.project_status === 'pending_approval'"
-                    type="button"
+                  <RouterLink
+                    v-if="!narrow && pendingBatch"
+                    :to="{
+                      path: '/projects/new',
+                      query: {
+                        project: detail.project.project_id,
+                        mode: 'edit',
+                        request: pendingBatch.request.request_id,
+                      },
+                    }"
                     class="gf-btn gf-btn--sm"
-                    disabled
                     :title="editReason"
                     :aria-describedby="editReasonId"
+                    data-testid="p6-edit-pending"
                   >
-                    编辑清单
-                  </button>
+                    修改清单
+                  </RouterLink>
                 </template>
                 <RouterLink
                   v-if="managerNonMember && !narrow"
