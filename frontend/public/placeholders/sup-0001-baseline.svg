@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" role="img" aria-label="SUP-0001 建档特写占位图">
+  <rect width="800" height="600" fill="#f5f2eb"/>
+  <rect x="24" y="24" width="752" height="552" fill="none" stroke="#cfc7ba" stroke-width="1"/>
+  <g fill="none" stroke="#c86a4b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(340 200) scale(5)" opacity="0.75">
+    <path d="M4 8l8-4 8 4v8l-8 4-8-4V8Z"/>
+    <path d="M4 8l8 4 8-4"/>
+    <path d="M12 12v8"/>
+  </g>
+  <text x="400" y="486" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', monospace" font-size="20" fill="#5c5852">SUP-0001 · 建档特写</text>
+  <text x="400" y="520" text-anchor="middle" font-family="'Plus Jakarta Sans', 'PingFang SC', sans-serif" font-size="15" fill="#8c877d">占位图 · 非真实器材照片</text>
+</svg>

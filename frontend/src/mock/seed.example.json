@@ -1,0 +1,1468 @@
+{
+  "meta": {
+    "label": "GearFlow a5 演示种子",
+    "demo_today": "2026-11-18",
+    "timezone": "Asia/Shanghai",
+    "revision": 1
+  },
+  "users": [
+    {
+      "user_id": "u-admin",
+      "account": "admin",
+      "display_name": "系统管理员",
+      "system_role": "system_admin",
+      "enabled": true,
+      "last_login_at": "2026-11-17T09:12:00+08:00"
+    },
+    {
+      "user_id": "u-manager-li",
+      "account": "li",
+      "display_name": "李库管",
+      "system_role": "equipment_manager",
+      "enabled": true,
+      "last_login_at": "2026-11-18T08:05:00+08:00"
+    },
+    {
+      "user_id": "u-manager-zhao",
+      "account": "zhao",
+      "display_name": "赵库管",
+      "system_role": "equipment_manager",
+      "enabled": true,
+      "last_login_at": "2026-11-17T18:40:00+08:00"
+    },
+    {
+      "user_id": "u-lead-chen",
+      "account": "chen",
+      "display_name": "陈负责",
+      "system_role": "member",
+      "enabled": true,
+      "last_login_at": "2026-11-17T20:10:00+08:00"
+    },
+    {
+      "user_id": "u-member-wu",
+      "account": "wu",
+      "display_name": "吴成员",
+      "system_role": "member",
+      "enabled": true,
+      "last_login_at": "2026-11-16T14:22:00+08:00"
+    },
+    {
+      "user_id": "u-disabled",
+      "account": "disabled",
+      "display_name": "停用账号",
+      "system_role": "member",
+      "enabled": false,
+      "last_login_at": null
+    }
+  ],
+  "projects": [
+    {
+      "project_id": "PRJ-0001",
+      "project_code": "PRJ-0001",
+      "name": "校庆宣传片",
+      "creator_id": "u-manager-li",
+      "equipment_lead_id": "u-manager-li",
+      "planned_start": "2026-11-16",
+      "planned_end": "2026-11-22",
+      "project_status": "active",
+      "description": "校庆主片，双机位 + 灯光组，含补拍批次。",
+      "created_at": "2026-11-12T16:00:00+08:00"
+    },
+    {
+      "project_id": "PRJ-0002",
+      "project_code": "PRJ-0002",
+      "name": "社团招新短片",
+      "creator_id": "u-lead-chen",
+      "equipment_lead_id": "u-lead-chen",
+      "planned_start": "2026-11-20",
+      "planned_end": "2026-11-24",
+      "project_status": "pending_approval",
+      "description": "社团招新 60 秒短片，单机位 + 领夹收音。",
+      "created_at": "2026-11-15T20:30:00+08:00"
+    },
+    {
+      "project_id": "PRJ-0003",
+      "project_code": "PRJ-0003",
+      "name": "毕业季写真",
+      "creator_id": "u-member-wu",
+      "equipment_lead_id": "u-member-wu",
+      "planned_start": "2026-12-01",
+      "planned_end": "2026-12-05",
+      "project_status": "draft",
+      "description": "毕业季人像写真，棚拍与外景各一天。",
+      "created_at": "2026-11-16T21:10:00+08:00"
+    },
+    {
+      "project_id": "PRJ-0004",
+      "project_code": "PRJ-0004",
+      "name": "运动会纪录",
+      "creator_id": "u-lead-chen",
+      "equipment_lead_id": "u-lead-chen",
+      "planned_start": "2026-11-01",
+      "planned_end": "2026-11-05",
+      "project_status": "completed",
+      "description": "校运会纪录短片，已归还验收，待归档。",
+      "created_at": "2026-10-26T10:00:00+08:00"
+    },
+    {
+      "project_id": "PRJ-0005",
+      "project_code": "PRJ-0005",
+      "name": "实验室宣传",
+      "creator_id": "u-manager-li",
+      "equipment_lead_id": "u-manager-li",
+      "planned_start": "2026-10-10",
+      "planned_end": "2026-10-12",
+      "project_status": "archived",
+      "description": "实验室宣传素材采集，已完成归档。",
+      "created_at": "2026-10-03T09:20:00+08:00"
+    },
+    {
+      "project_id": "PRJ-0006",
+      "project_code": "PRJ-0006",
+      "name": "迎新晚会",
+      "creator_id": "u-lead-chen",
+      "equipment_lead_id": "u-lead-chen",
+      "planned_start": "2026-11-25",
+      "planned_end": "2026-11-27",
+      "project_status": "rejected",
+      "description": "迎新晚会记录，因清单含待维修设备被驳回。",
+      "created_at": "2026-11-11T19:00:00+08:00"
+    }
+  ],
+  "project_members": [
+    {
+      "project_id": "PRJ-0001",
+      "user_id": "u-manager-li",
+      "member_role": "lead"
+    },
+    {
+      "project_id": "PRJ-0001",
+      "user_id": "u-member-wu",
+      "member_role": "participant"
+    },
+    {
+      "project_id": "PRJ-0002",
+      "user_id": "u-lead-chen",
+      "member_role": "lead"
+    },
+    {
+      "project_id": "PRJ-0002",
+      "user_id": "u-member-wu",
+      "member_role": "participant"
+    },
+    {
+      "project_id": "PRJ-0003",
+      "user_id": "u-member-wu",
+      "member_role": "lead"
+    },
+    {
+      "project_id": "PRJ-0004",
+      "user_id": "u-lead-chen",
+      "member_role": "lead"
+    },
+    {
+      "project_id": "PRJ-0005",
+      "user_id": "u-manager-li",
+      "member_role": "lead"
+    },
+    {
+      "project_id": "PRJ-0006",
+      "user_id": "u-lead-chen",
+      "member_role": "lead"
+    }
+  ],
+  "equipment_types": [
+    {
+      "type_id": "T-CAM-A7M4",
+      "category_code": "CAM",
+      "name": "Sony A7M4",
+      "brand": "Sony",
+      "model": "A7M4",
+      "fixed_category_attributes": {
+        "分辨率": "3300 万像素",
+        "传感器": "全画幅 CMOS",
+        "镜头卡口": "Sony E",
+        "电池型号": "NP-FZ100"
+      }
+    },
+    {
+      "type_id": "T-CAM-FX3",
+      "category_code": "CAM",
+      "name": "Sony FX3",
+      "brand": "Sony",
+      "model": "FX3",
+      "fixed_category_attributes": {
+        "分辨率": "1020 万像素",
+        "传感器": "全画幅 CMOS",
+        "镜头卡口": "Sony E",
+        "电池型号": "NP-FZ100"
+      }
+    },
+    {
+      "type_id": "T-CAM-R5",
+      "category_code": "CAM",
+      "name": "Canon R5",
+      "brand": "Canon",
+      "model": "EOS R5",
+      "fixed_category_attributes": {
+        "分辨率": "4500 万像素",
+        "传感器": "全画幅 CMOS",
+        "镜头卡口": "Canon RF"
+      }
+    },
+    {
+      "type_id": "T-LEN-2470",
+      "category_code": "LEN",
+      "name": "24-70mm F2.8 GM",
+      "brand": "Sony",
+      "model": "SEL2470GM",
+      "fixed_category_attributes": {
+        "焦距": "24-70mm",
+        "最大光圈": "f/2.8",
+        "镜头卡口": "Sony E",
+        "变焦": "是"
+      }
+    },
+    {
+      "type_id": "T-LEN-70200",
+      "category_code": "LEN",
+      "name": "70-200mm F2.8 GM",
+      "brand": "Sony",
+      "model": "SEL70200GM",
+      "fixed_category_attributes": {
+        "焦距": "70-200mm",
+        "最大光圈": "f/2.8",
+        "镜头卡口": "Sony E",
+        "变焦": "是"
+      }
+    },
+    {
+      "type_id": "T-LGT-300D",
+      "category_code": "LGT",
+      "name": "Aputure 300D",
+      "brand": "Aputure",
+      "model": "300D II",
+      "fixed_category_attributes": {
+        "功率": "300W",
+        "色温": "5500K",
+        "供电方式": "V 口电池 / AC"
+      }
+    },
+    {
+      "type_id": "T-LGT-300B",
+      "category_code": "LGT",
+      "name": "Nanlux 300B",
+      "brand": "Nanlux",
+      "model": "Evoke 300B",
+      "fixed_category_attributes": {
+        "功率": "300W",
+        "色温": "2700-6500K",
+        "供电方式": "V 口电池 / AC"
+      }
+    },
+    {
+      "type_id": "T-AUD-LAV",
+      "category_code": "AUD",
+      "name": "无线领夹麦克风",
+      "brand": "Rode",
+      "model": "Wireless GO II",
+      "fixed_category_attributes": {
+        "通道": "双通道",
+        "传输": "2.4GHz",
+        "供电": "内置锂电池"
+      }
+    },
+    {
+      "type_id": "T-SUP-TRI",
+      "category_code": "SUP",
+      "name": "碳纤维三脚架",
+      "brand": "Sachtler",
+      "model": "Flowtech 75",
+      "fixed_category_attributes": {
+        "最大承重": "8kg",
+        "最高高度": "1.70m",
+        "云台": "液压云台",
+        "自重": "2.4kg"
+      }
+    },
+    {
+      "type_id": "T-BAT-FZ100",
+      "category_code": "BAT",
+      "name": "NP-FZ100 电池",
+      "brand": "Sony",
+      "model": "NP-FZ100",
+      "fixed_category_attributes": {
+        "容量": "2280mAh",
+        "电压": "7.2V",
+        "接口": "Sony NP-FZ100"
+      }
+    },
+    {
+      "type_id": "T-DAT-SD",
+      "category_code": "DAT",
+      "name": "128GB SDXC 存储卡",
+      "brand": "SanDisk",
+      "model": "Extreme Pro",
+      "fixed_category_attributes": {
+        "容量": "128GB",
+        "速度等级": "UHS-II V90",
+        "接口": "SDXC"
+      }
+    }
+  ],
+  "equipment_instances": [
+    {
+      "instance_id": "CAM-0001",
+      "asset_code": "CAM-0001",
+      "type_id": "T-CAM-A7M4",
+      "physical_status": "in_use",
+      "storage_location": "A 柜-第 2 层-03 号格",
+      "condition": "九成新",
+      "serial_number": "SN-87654321",
+      "commissioned_at": "2025-03-12",
+      "note": "机身左上角有轻微使用痕迹"
+    },
+    {
+      "instance_id": "CAM-0002",
+      "asset_code": "CAM-0002",
+      "type_id": "T-CAM-FX3",
+      "physical_status": "available",
+      "storage_location": "A 柜-第 2 层-04 号格",
+      "condition": "九五成新",
+      "serial_number": "SN-88421007",
+      "commissioned_at": "2025-09-02",
+      "note": ""
+    },
+    {
+      "instance_id": "CAM-0003",
+      "asset_code": "CAM-0003",
+      "type_id": "T-CAM-R5",
+      "physical_status": "under_repair",
+      "storage_location": "B 柜-维修暂存区",
+      "condition": "七成新",
+      "serial_number": "SN-77120456",
+      "commissioned_at": "2024-06-18",
+      "note": "2026-11-05 验收判定严重损坏，待维修"
+    },
+    {
+      "instance_id": "LEN-0001",
+      "asset_code": "LEN-0001",
+      "type_id": "T-LEN-2470",
+      "physical_status": "in_use",
+      "storage_location": "A 柜-第 1 层-01 号格",
+      "condition": "九成新",
+      "serial_number": "SN-24070118",
+      "commissioned_at": "2025-01-20",
+      "note": ""
+    },
+    {
+      "instance_id": "LEN-0002",
+      "asset_code": "LEN-0002",
+      "type_id": "T-LEN-70200",
+      "physical_status": "awaiting_inspection",
+      "storage_location": "库房待验区-02",
+      "condition": "九成新",
+      "serial_number": "SN-24070332",
+      "commissioned_at": "2025-01-20",
+      "note": "2026-11-17 提前归还，待验收"
+    },
+    {
+      "instance_id": "LGT-0001",
+      "asset_code": "LGT-0001",
+      "type_id": "T-LGT-300D",
+      "physical_status": "available",
+      "storage_location": "C 柜-第 1 层-02 号格",
+      "condition": "九成新",
+      "serial_number": "SN-30011209",
+      "commissioned_at": "2025-02-11",
+      "note": ""
+    },
+    {
+      "instance_id": "LGT-0002",
+      "asset_code": "LGT-0002",
+      "type_id": "T-LGT-300B",
+      "physical_status": "available",
+      "storage_location": "C 柜-第 1 层-03 号格",
+      "condition": "九五成新",
+      "serial_number": "SN-30011874",
+      "commissioned_at": "2025-08-25",
+      "note": ""
+    },
+    {
+      "instance_id": "AUD-0001",
+      "asset_code": "AUD-0001",
+      "type_id": "T-AUD-LAV",
+      "physical_status": "available",
+      "storage_location": "D 柜-第 3 层-01 号格",
+      "condition": "九成新",
+      "serial_number": "SN-41022301",
+      "commissioned_at": "2025-04-09",
+      "note": ""
+    },
+    {
+      "instance_id": "SUP-0001",
+      "asset_code": "SUP-0001",
+      "type_id": "T-SUP-TRI",
+      "physical_status": "retired",
+      "storage_location": "已弃用-封存",
+      "condition": "六成新",
+      "serial_number": "SN-52008814",
+      "commissioned_at": "2024-03-01",
+      "note": "2026-11-17 遗失关闭，编号永久保留"
+    },
+    {
+      "instance_id": "BAT-0001",
+      "asset_code": "BAT-0001",
+      "type_id": "T-BAT-FZ100",
+      "physical_status": "available",
+      "storage_location": "D 柜-第 1 层-05 号格",
+      "condition": "八成新",
+      "serial_number": "SN-62014477",
+      "commissioned_at": "2025-05-16",
+      "note": ""
+    },
+    {
+      "instance_id": "BAT-0002",
+      "asset_code": "BAT-0002",
+      "type_id": "T-BAT-FZ100",
+      "physical_status": "in_use",
+      "storage_location": "外拍中（PRJ-0001）",
+      "condition": "八成新",
+      "serial_number": "SN-62014478",
+      "commissioned_at": "2025-05-16",
+      "note": "2026-11-17 负责人发起提前归还，待库房受理"
+    },
+    {
+      "instance_id": "DAT-0001",
+      "asset_code": "DAT-0001",
+      "type_id": "T-DAT-SD",
+      "physical_status": "available",
+      "storage_location": "D 柜-第 2 层-02 号格",
+      "condition": "九五成新",
+      "serial_number": "SN-72019903",
+      "commissioned_at": "2025-06-30",
+      "note": ""
+    }
+  ],
+  "borrow_requests": [
+    {
+      "request_id": "REQ-0001",
+      "project_id": "PRJ-0001",
+      "request_type": "initial",
+      "request_status": "in_progress",
+      "submitted_by": "u-manager-li",
+      "submitted_at": "2026-11-13T10:05:00+08:00",
+      "approved_by": "u-manager-zhao",
+      "decided_at": "2026-11-14T09:30:00+08:00",
+      "reject_reason": null,
+      "version": 3,
+      "note": "校庆主批次"
+    },
+    {
+      "request_id": "REQ-0002",
+      "project_id": "PRJ-0001",
+      "request_type": "supplement",
+      "request_status": "pending_approval",
+      "submitted_by": "u-manager-li",
+      "submitted_at": "2026-11-17T15:20:00+08:00",
+      "approved_by": null,
+      "decided_at": null,
+      "reject_reason": null,
+      "version": 2,
+      "note": "补拍灯光与机位"
+    },
+    {
+      "request_id": "REQ-0003",
+      "project_id": "PRJ-0001",
+      "request_type": "supplement",
+      "request_status": "cancelled",
+      "submitted_by": "u-manager-li",
+      "submitted_at": "2026-11-12T09:40:00+08:00",
+      "approved_by": null,
+      "decided_at": "2026-11-12T16:10:00+08:00",
+      "reject_reason": null,
+      "version": 1,
+      "note": "负责人取消，改用现有存储卡"
+    },
+    {
+      "request_id": "REQ-0004",
+      "project_id": "PRJ-0002",
+      "request_type": "initial",
+      "request_status": "pending_approval",
+      "submitted_by": "u-lead-chen",
+      "submitted_at": "2026-11-16T11:00:00+08:00",
+      "approved_by": null,
+      "decided_at": null,
+      "reject_reason": null,
+      "version": 1,
+      "note": "招新短片首批"
+    },
+    {
+      "request_id": "REQ-0005",
+      "project_id": "PRJ-0003",
+      "request_type": "initial",
+      "request_status": "draft",
+      "submitted_by": "u-member-wu",
+      "submitted_at": null,
+      "approved_by": null,
+      "decided_at": null,
+      "reject_reason": null,
+      "version": 1,
+      "note": "棚拍清单草稿"
+    },
+    {
+      "request_id": "REQ-0006",
+      "project_id": "PRJ-0004",
+      "request_type": "initial",
+      "request_status": "completed",
+      "submitted_by": "u-lead-chen",
+      "submitted_at": "2026-10-28T10:00:00+08:00",
+      "approved_by": "u-manager-zhao",
+      "decided_at": "2026-10-30T09:00:00+08:00",
+      "reject_reason": null,
+      "version": 2,
+      "note": "运动会双机位"
+    },
+    {
+      "request_id": "REQ-0007",
+      "project_id": "PRJ-0005",
+      "request_type": "initial",
+      "request_status": "completed",
+      "submitted_by": "u-manager-li",
+      "submitted_at": "2026-10-05T09:00:00+08:00",
+      "approved_by": "u-manager-zhao",
+      "decided_at": "2026-10-07T10:00:00+08:00",
+      "reject_reason": null,
+      "version": 1,
+      "note": "实验室采访"
+    },
+    {
+      "request_id": "REQ-0008",
+      "project_id": "PRJ-0006",
+      "request_type": "initial",
+      "request_status": "rejected",
+      "submitted_by": "u-lead-chen",
+      "submitted_at": "2026-11-12T09:00:00+08:00",
+      "approved_by": null,
+      "decided_at": "2026-11-12T10:10:00+08:00",
+      "reject_reason": "清单含待维修设备 CAM-0003，且档期与 PRJ-0001 冲突，请调整后重开原单。",
+      "version": 1,
+      "note": "迎新晚会记录"
+    }
+  ],
+  "borrow_lines": [
+    {
+      "line_id": "LINE-0001",
+      "request_id": "REQ-0001",
+      "instance_id": "CAM-0001",
+      "planned_start": "2026-11-16",
+      "planned_end": "2026-11-16",
+      "line_status": "checked_out",
+      "review_result": "passed",
+      "lead_confirmation": "not_applicable",
+      "revision": 1,
+      "previous_instance_id": null,
+      "previous_planned_start": null,
+      "previous_planned_end": null,
+      "change_reason": null,
+      "return_id": null,
+      "created_at": "2026-11-13T10:05:00+08:00"
+    },
+    {
+      "line_id": "LINE-0002",
+      "request_id": "REQ-0001",
+      "instance_id": "LEN-0001",
+      "planned_start": "2026-11-16",
+      "planned_end": "2026-11-22",
+      "line_status": "checked_out",
+      "review_result": "passed",
+      "lead_confirmation": "not_applicable",
+      "revision": 1,
+      "previous_instance_id": null,
+      "previous_planned_start": null,
+      "previous_planned_end": null,
+      "change_reason": null,
+      "return_id": null,
+      "created_at": "2026-11-13T10:05:00+08:00"
+    },
+    {
+      "line_id": "LINE-0003",
+      "request_id": "REQ-0001",
+      "instance_id": "LGT-0001",
+      "planned_start": "2026-11-18",
+      "planned_end": "2026-11-22",
+      "line_status": "ready_for_checkout",
+      "review_result": "passed",
+      "lead_confirmation": "not_applicable",
+      "revision": 1,
+      "previous_instance_id": null,
+      "previous_planned_start": null,
+      "previous_planned_end": null,
+      "change_reason": null,
+      "return_id": null,
+      "created_at": "2026-11-13T10:05:00+08:00"
+    },
+    {
+      "line_id": "LINE-0004",
+      "request_id": "REQ-0001",
+      "instance_id": "LGT-0002",
+      "planned_start": "2026-11-18",
+      "planned_end": "2026-11-22",
+      "line_status": "ready_for_checkout",
+      "review_result": "passed",
+      "lead_confirmation": "not_applicable",
+      "revision": 1,
+      "previous_instance_id": null,
+      "previous_planned_start": null,
+      "previous_planned_end": null,
+      "change_reason": null,
+      "return_id": null,
+      "created_at": "2026-11-13T10:05:00+08:00"
+    },
+    {
+      "line_id": "LINE-0005",
+      "request_id": "REQ-0001",
+      "instance_id": "BAT-0002",
+      "planned_start": "2026-11-16",
+      "planned_end": "2026-11-22",
+      "line_status": "checked_out",
+      "review_result": "passed",
+      "lead_confirmation": "not_applicable",
+      "revision": 1,
+      "previous_instance_id": null,
+      "previous_planned_start": null,
+      "previous_planned_end": null,
+      "change_reason": null,
+      "return_id": "RET-0001",
+      "created_at": "2026-11-13T10:05:00+08:00"
+    },
+    {
+      "line_id": "LINE-0006",
+      "request_id": "REQ-0001",
+      "instance_id": "LEN-0002",
+      "planned_start": "2026-11-16",
+      "planned_end": "2026-11-22",
+      "line_status": "awaiting_inspection",
+      "review_result": "passed",
+      "lead_confirmation": "not_applicable",
+      "revision": 1,
+      "previous_instance_id": null,
+      "previous_planned_start": null,
+      "previous_planned_end": null,
+      "change_reason": null,
+      "return_id": null,
+      "created_at": "2026-11-13T10:05:00+08:00"
+    },
+    {
+      "line_id": "LINE-0007",
+      "request_id": "REQ-0001",
+      "instance_id": "SUP-0001",
+      "planned_start": "2026-11-16",
+      "planned_end": "2026-11-22",
+      "line_status": "closed_lost",
+      "review_result": "passed",
+      "lead_confirmation": "not_applicable",
+      "revision": 1,
+      "previous_instance_id": null,
+      "previous_planned_start": null,
+      "previous_planned_end": null,
+      "change_reason": null,
+      "return_id": null,
+      "created_at": "2026-11-13T10:05:00+08:00"
+    },
+    {
+      "line_id": "LINE-0008",
+      "request_id": "REQ-0002",
+      "instance_id": "CAM-0002",
+      "planned_start": "2026-11-19",
+      "planned_end": "2026-11-22",
+      "line_status": "awaiting_confirmation",
+      "review_result": "unreviewed",
+      "lead_confirmation": "pending",
+      "revision": 2,
+      "previous_instance_id": "CAM-0003",
+      "previous_planned_start": null,
+      "previous_planned_end": null,
+      "change_reason": "原 CAM-0003 待维修，调配同型号备用机 CAM-0002",
+      "return_id": null,
+      "created_at": "2026-11-17T15:20:00+08:00"
+    },
+    {
+      "line_id": "LINE-0009",
+      "request_id": "REQ-0002",
+      "instance_id": "AUD-0001",
+      "planned_start": "2026-11-19",
+      "planned_end": "2026-11-22",
+      "line_status": "pending_review",
+      "review_result": "unreviewed",
+      "lead_confirmation": "not_applicable",
+      "revision": 1,
+      "previous_instance_id": null,
+      "previous_planned_start": null,
+      "previous_planned_end": null,
+      "change_reason": null,
+      "return_id": null,
+      "created_at": "2026-11-17T15:20:00+08:00"
+    },
+    {
+      "line_id": "LINE-0010",
+      "request_id": "REQ-0003",
+      "instance_id": "DAT-0001",
+      "planned_start": "2026-11-19",
+      "planned_end": "2026-11-21",
+      "line_status": "cancelled",
+      "review_result": "passed",
+      "lead_confirmation": "not_applicable",
+      "revision": 1,
+      "previous_instance_id": null,
+      "previous_planned_start": null,
+      "previous_planned_end": null,
+      "change_reason": null,
+      "return_id": null,
+      "created_at": "2026-11-12T09:40:00+08:00"
+    },
+    {
+      "line_id": "LINE-0011",
+      "request_id": "REQ-0004",
+      "instance_id": "LGT-0002",
+      "planned_start": "2026-11-20",
+      "planned_end": "2026-11-24",
+      "line_status": "pending_review",
+      "review_result": "unreviewed",
+      "lead_confirmation": "not_applicable",
+      "revision": 1,
+      "previous_instance_id": null,
+      "previous_planned_start": null,
+      "previous_planned_end": null,
+      "change_reason": null,
+      "return_id": null,
+      "created_at": "2026-11-16T11:00:00+08:00"
+    },
+    {
+      "line_id": "LINE-0012",
+      "request_id": "REQ-0004",
+      "instance_id": "CAM-0002",
+      "planned_start": "2026-11-20",
+      "planned_end": "2026-11-24",
+      "line_status": "pending_review",
+      "review_result": "unreviewed",
+      "lead_confirmation": "not_applicable",
+      "revision": 1,
+      "previous_instance_id": null,
+      "previous_planned_start": null,
+      "previous_planned_end": null,
+      "change_reason": null,
+      "return_id": null,
+      "created_at": "2026-11-16T11:00:00+08:00"
+    },
+    {
+      "line_id": "LINE-0013",
+      "request_id": "REQ-0005",
+      "instance_id": "DAT-0001",
+      "planned_start": "2026-12-01",
+      "planned_end": "2026-12-05",
+      "line_status": "pending_review",
+      "review_result": "unreviewed",
+      "lead_confirmation": "not_applicable",
+      "revision": 1,
+      "previous_instance_id": null,
+      "previous_planned_start": null,
+      "previous_planned_end": null,
+      "change_reason": null,
+      "return_id": null,
+      "created_at": "2026-11-16T21:10:00+08:00"
+    },
+    {
+      "line_id": "LINE-0014",
+      "request_id": "REQ-0005",
+      "instance_id": "AUD-0001",
+      "planned_start": "2026-12-01",
+      "planned_end": "2026-12-05",
+      "line_status": "pending_review",
+      "review_result": "unreviewed",
+      "lead_confirmation": "not_applicable",
+      "revision": 1,
+      "previous_instance_id": null,
+      "previous_planned_start": null,
+      "previous_planned_end": null,
+      "change_reason": null,
+      "return_id": null,
+      "created_at": "2026-11-16T21:10:00+08:00"
+    },
+    {
+      "line_id": "LINE-0015",
+      "request_id": "REQ-0006",
+      "instance_id": "CAM-0003",
+      "planned_start": "2026-11-01",
+      "planned_end": "2026-11-05",
+      "line_status": "inspected",
+      "review_result": "passed",
+      "lead_confirmation": "not_applicable",
+      "revision": 1,
+      "previous_instance_id": null,
+      "previous_planned_start": null,
+      "previous_planned_end": null,
+      "change_reason": null,
+      "return_id": null,
+      "created_at": "2026-10-28T10:00:00+08:00"
+    },
+    {
+      "line_id": "LINE-0016",
+      "request_id": "REQ-0006",
+      "instance_id": "BAT-0001",
+      "planned_start": "2026-11-01",
+      "planned_end": "2026-11-05",
+      "line_status": "inspected",
+      "review_result": "passed",
+      "lead_confirmation": "not_applicable",
+      "revision": 1,
+      "previous_instance_id": null,
+      "previous_planned_start": null,
+      "previous_planned_end": null,
+      "change_reason": null,
+      "return_id": null,
+      "created_at": "2026-10-28T10:00:00+08:00"
+    },
+    {
+      "line_id": "LINE-0017",
+      "request_id": "REQ-0007",
+      "instance_id": "DAT-0001",
+      "planned_start": "2026-10-10",
+      "planned_end": "2026-10-12",
+      "line_status": "inspected",
+      "review_result": "passed",
+      "lead_confirmation": "not_applicable",
+      "revision": 1,
+      "previous_instance_id": null,
+      "previous_planned_start": null,
+      "previous_planned_end": null,
+      "change_reason": null,
+      "return_id": null,
+      "created_at": "2026-10-05T09:00:00+08:00"
+    },
+    {
+      "line_id": "LINE-0018",
+      "request_id": "REQ-0008",
+      "instance_id": "CAM-0002",
+      "planned_start": "2026-11-25",
+      "planned_end": "2026-11-27",
+      "line_status": "rejected",
+      "review_result": "passed",
+      "lead_confirmation": "not_applicable",
+      "revision": 1,
+      "previous_instance_id": null,
+      "previous_planned_start": null,
+      "previous_planned_end": null,
+      "change_reason": null,
+      "return_id": null,
+      "created_at": "2026-11-12T09:00:00+08:00"
+    }
+  ],
+  "return_declarations": [
+    {
+      "return_id": "RET-0001",
+      "project_id": "PRJ-0001",
+      "submitted_by": "u-manager-li",
+      "submitted_at": "2026-11-17T14:00:00+08:00",
+      "location_description": "库房前台",
+      "evidence_ids": [
+        "EV-0004"
+      ],
+      "line_ids": [
+        "LINE-0005"
+      ],
+      "is_early": true
+    }
+  ],
+  "lead_confirmations": [],
+  "reservations": [
+    {
+      "reservation_id": "RES-0001",
+      "line_id": "LINE-0001",
+      "instance_id": "CAM-0001",
+      "start_date": "2026-11-16",
+      "end_date": "2026-11-16",
+      "reservation_status": "checked_out"
+    },
+    {
+      "reservation_id": "RES-0002",
+      "line_id": "LINE-0002",
+      "instance_id": "LEN-0001",
+      "start_date": "2026-11-16",
+      "end_date": "2026-11-22",
+      "reservation_status": "checked_out"
+    },
+    {
+      "reservation_id": "RES-0003",
+      "line_id": "LINE-0003",
+      "instance_id": "LGT-0001",
+      "start_date": "2026-11-18",
+      "end_date": "2026-11-22",
+      "reservation_status": "valid"
+    },
+    {
+      "reservation_id": "RES-0004",
+      "line_id": "LINE-0004",
+      "instance_id": "LGT-0002",
+      "start_date": "2026-11-18",
+      "end_date": "2026-11-22",
+      "reservation_status": "valid"
+    },
+    {
+      "reservation_id": "RES-0005",
+      "line_id": "LINE-0005",
+      "instance_id": "BAT-0002",
+      "start_date": "2026-11-16",
+      "end_date": "2026-11-22",
+      "reservation_status": "checked_out"
+    },
+    {
+      "reservation_id": "RES-0006",
+      "line_id": "LINE-0006",
+      "instance_id": "LEN-0002",
+      "start_date": "2026-11-16",
+      "end_date": "2026-11-22",
+      "reservation_status": "checked_out"
+    },
+    {
+      "reservation_id": "RES-0007",
+      "line_id": "LINE-0007",
+      "instance_id": "SUP-0001",
+      "start_date": "2026-11-16",
+      "end_date": "2026-11-22",
+      "reservation_status": "released"
+    },
+    {
+      "reservation_id": "RES-0008",
+      "line_id": "LINE-0015",
+      "instance_id": "CAM-0003",
+      "start_date": "2026-11-01",
+      "end_date": "2026-11-05",
+      "reservation_status": "released"
+    },
+    {
+      "reservation_id": "RES-0009",
+      "line_id": "LINE-0016",
+      "instance_id": "BAT-0001",
+      "start_date": "2026-11-01",
+      "end_date": "2026-11-05",
+      "reservation_status": "released"
+    },
+    {
+      "reservation_id": "RES-0010",
+      "line_id": "LINE-0017",
+      "instance_id": "DAT-0001",
+      "start_date": "2026-10-10",
+      "end_date": "2026-10-12",
+      "reservation_status": "released"
+    }
+  ],
+  "handover_records": [
+    {
+      "record_id": "HND-0001",
+      "line_id": "LINE-0001",
+      "kind": "checkout",
+      "operator_id": "u-manager-zhao",
+      "occurred_at": "2026-11-16T09:20:00+08:00",
+      "location_description": "A 柜-第 2 层-03 号格",
+      "evidence_id": "EV-0004",
+      "accessory_checks": [
+        {
+          "snapshot_id": "ACS-0001",
+          "line_id": "LINE-0001",
+          "accessory_id": "ACC-0001",
+          "name": "机身盖",
+          "unit": "个",
+          "expected_qty": 1,
+          "actual_qty": 1,
+          "note": ""
+        },
+        {
+          "snapshot_id": "ACS-0002",
+          "line_id": "LINE-0001",
+          "accessory_id": "ACC-0002",
+          "name": "电池",
+          "unit": "块",
+          "expected_qty": 2,
+          "actual_qty": 2,
+          "note": ""
+        }
+      ]
+    },
+    {
+      "record_id": "HND-0002",
+      "line_id": "LINE-0002",
+      "kind": "checkout",
+      "operator_id": "u-manager-zhao",
+      "occurred_at": "2026-11-16T09:22:00+08:00",
+      "location_description": "A 柜-第 1 层-01 号格",
+      "evidence_id": null,
+      "accessory_checks": [
+        {
+          "snapshot_id": "ACS-0003",
+          "line_id": "LINE-0002",
+          "accessory_id": "ACC-0003",
+          "name": "镜头前后盖",
+          "unit": "套",
+          "expected_qty": 1,
+          "actual_qty": 1,
+          "note": ""
+        },
+        {
+          "snapshot_id": "ACS-0004",
+          "line_id": "LINE-0002",
+          "accessory_id": "ACC-0004",
+          "name": "遮光罩",
+          "unit": "个",
+          "expected_qty": 1,
+          "actual_qty": 1,
+          "note": ""
+        }
+      ]
+    },
+    {
+      "record_id": "HND-0003",
+      "line_id": "LINE-0006",
+      "kind": "checkout",
+      "operator_id": "u-manager-zhao",
+      "occurred_at": "2026-11-16T09:24:00+08:00",
+      "location_description": "A 柜-第 1 层-02 号格",
+      "evidence_id": null
+    },
+    {
+      "record_id": "HND-0004",
+      "line_id": "LINE-0005",
+      "kind": "checkout",
+      "operator_id": "u-manager-zhao",
+      "occurred_at": "2026-11-16T09:25:00+08:00",
+      "location_description": "D 柜-第 1 层-05 号格",
+      "evidence_id": null
+    },
+    {
+      "record_id": "HND-0005",
+      "line_id": "LINE-0006",
+      "kind": "receive",
+      "operator_id": "u-manager-zhao",
+      "occurred_at": "2026-11-17T16:40:00+08:00",
+      "location_description": "库房前台",
+      "evidence_id": null
+    },
+    {
+      "record_id": "HND-0006",
+      "line_id": "LINE-0015",
+      "kind": "checkout",
+      "operator_id": "u-manager-zhao",
+      "occurred_at": "2026-11-01T08:40:00+08:00",
+      "location_description": "B 柜-第 1 层-01 号格",
+      "evidence_id": null
+    },
+    {
+      "record_id": "HND-0007",
+      "line_id": "LINE-0015",
+      "kind": "receive",
+      "operator_id": "u-manager-zhao",
+      "occurred_at": "2026-11-05T16:10:00+08:00",
+      "location_description": "库房验收台",
+      "evidence_id": null
+    },
+    {
+      "record_id": "HND-0008",
+      "line_id": "LINE-0016",
+      "kind": "checkout",
+      "operator_id": "u-manager-zhao",
+      "occurred_at": "2026-11-01T08:42:00+08:00",
+      "location_description": "D 柜-第 1 层-05 号格",
+      "evidence_id": null
+    },
+    {
+      "record_id": "HND-0009",
+      "line_id": "LINE-0016",
+      "kind": "receive",
+      "operator_id": "u-manager-zhao",
+      "occurred_at": "2026-11-05T16:12:00+08:00",
+      "location_description": "库房验收台",
+      "evidence_id": null
+    },
+    {
+      "record_id": "HND-0010",
+      "line_id": "LINE-0017",
+      "kind": "checkout",
+      "operator_id": "u-manager-zhao",
+      "occurred_at": "2026-10-10T09:00:00+08:00",
+      "location_description": "D 柜-第 2 层-02 号格",
+      "evidence_id": null
+    },
+    {
+      "record_id": "HND-0011",
+      "line_id": "LINE-0017",
+      "kind": "receive",
+      "operator_id": "u-manager-zhao",
+      "occurred_at": "2026-10-12T15:20:00+08:00",
+      "location_description": "库房验收台",
+      "evidence_id": null
+    }
+  ],
+  "inspection_records": [
+    {
+      "inspection_id": "INS-0001",
+      "line_id": "LINE-0015",
+      "result": "abnormal",
+      "inspector_id": "u-manager-zhao",
+      "inspected_at": "2026-11-05T17:10:00+08:00",
+      "version": 1,
+      "is_current": true,
+      "previous_inspection_id": null,
+      "note": "机身顶部磕碰，HDMI 接口松动"
+    },
+    {
+      "inspection_id": "INS-0002",
+      "line_id": "LINE-0016",
+      "result": "intact",
+      "inspector_id": "u-manager-zhao",
+      "inspected_at": "2026-11-05T17:05:00+08:00",
+      "version": 1,
+      "is_current": true,
+      "previous_inspection_id": null,
+      "note": "外观与功能正常"
+    },
+    {
+      "inspection_id": "INS-0003",
+      "line_id": "LINE-0017",
+      "result": "intact",
+      "inspector_id": "u-manager-zhao",
+      "inspected_at": "2026-10-12T16:00:00+08:00",
+      "version": 1,
+      "is_current": true,
+      "previous_inspection_id": null,
+      "note": "读写正常"
+    }
+  ],
+  "damage_records": [
+    {
+      "damage_id": "DMG-0001",
+      "inspection_id": "INS-0001",
+      "severity": "severe",
+      "description": "机身顶部磕碰凹陷，HDMI 接口松动，通电后偶发死机；镜头卡口有轻微划痕。",
+      "responsibility_kind": "user",
+      "responsible_user_id": "u-lead-chen",
+      "created_at": "2026-11-05T17:10:00+08:00"
+    }
+  ],
+  "loss_closures": [
+    {
+      "closure_id": "LOS-0001",
+      "line_id": "LINE-0007",
+      "reason": "外拍转场途中三脚架遗失，现场搜寻未果，负责人已确认。",
+      "admin_id": "u-manager-zhao",
+      "lead_id": "u-manager-li",
+      "confirmed_at": "2026-11-17T18:00:00+08:00",
+      "status": "confirmed"
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "EV-0001",
+      "purpose": "baseline",
+      "upload_status": "uploaded",
+      "object_reference": "placeholders/cam-0001-baseline.svg",
+      "target_type": "instance",
+      "target_id": "CAM-0001",
+      "uploaded_at": "2025-03-12T10:00:00+08:00"
+    },
+    {
+      "evidence_id": "EV-0002",
+      "purpose": "baseline",
+      "upload_status": "uploaded",
+      "object_reference": "placeholders/cam-0003-baseline.svg",
+      "target_type": "instance",
+      "target_id": "CAM-0003",
+      "uploaded_at": "2024-06-18T11:00:00+08:00"
+    },
+    {
+      "evidence_id": "EV-0003",
+      "purpose": "baseline",
+      "upload_status": "uploaded",
+      "object_reference": "placeholders/len-0002-baseline.svg",
+      "target_type": "instance",
+      "target_id": "LEN-0002",
+      "uploaded_at": "2025-01-20T11:00:00+08:00"
+    },
+    {
+      "evidence_id": "EV-0004",
+      "purpose": "handover_general",
+      "upload_status": "uploaded",
+      "object_reference": "placeholders/prj-0001-checkout.svg",
+      "target_type": "handover",
+      "target_id": "HND-0001",
+      "uploaded_at": "2026-11-16T09:20:00+08:00"
+    },
+    {
+      "evidence_id": "EV-0005",
+      "purpose": "damage_closeup",
+      "upload_status": "uploaded",
+      "object_reference": "placeholders/cam-0003-damage.svg",
+      "target_type": "damage",
+      "target_id": "DMG-0001",
+      "uploaded_at": "2026-11-05T17:08:00+08:00"
+    },
+    {
+      "evidence_id": "EV-0006",
+      "purpose": "baseline",
+      "upload_status": "uploaded",
+      "object_reference": "placeholders/sup-0001-baseline.svg",
+      "target_type": "instance",
+      "target_id": "SUP-0001",
+      "uploaded_at": "2024-03-01T09:30:00+08:00"
+    },
+    {
+      "evidence_id": "EV-0007",
+      "purpose": "inspection_general",
+      "upload_status": "uploaded",
+      "object_reference": "placeholders/bat-0001-return.svg",
+      "target_type": "inspection",
+      "target_id": "INS-0002",
+      "uploaded_at": "2026-11-05T17:06:00+08:00"
+    }
+  ],
+  "audit_entries": [
+    {
+      "audit_id": "AUDT-0001",
+      "actor_id": "u-manager-li",
+      "action": "submit",
+      "target_type": "request",
+      "target_id": "REQ-0001",
+      "occurred_at": "2026-11-13T10:05:00+08:00",
+      "note": "提交初始申请，7 条明细"
+    },
+    {
+      "audit_id": "AUDT-0002",
+      "actor_id": "u-manager-zhao",
+      "action": "approve",
+      "target_type": "request",
+      "target_id": "REQ-0001",
+      "occurred_at": "2026-11-14T09:30:00+08:00",
+      "note": "整单批准，生成 7 条预约"
+    },
+    {
+      "audit_id": "AUDT-0003",
+      "actor_id": "u-manager-zhao",
+      "action": "checkout",
+      "target_type": "line",
+      "target_id": "LINE-0001",
+      "occurred_at": "2026-11-16T09:20:00+08:00",
+      "note": "分批出库第 1 件"
+    },
+    {
+      "audit_id": "AUDT-0004",
+      "actor_id": "u-manager-zhao",
+      "action": "checkout",
+      "target_type": "line",
+      "target_id": "LINE-0002",
+      "occurred_at": "2026-11-16T09:22:00+08:00",
+      "note": "分批出库第 2 件"
+    },
+    {
+      "audit_id": "AUDT-0005",
+      "actor_id": "u-manager-zhao",
+      "action": "checkout",
+      "target_type": "line",
+      "target_id": "LINE-0006",
+      "occurred_at": "2026-11-16T09:24:00+08:00",
+      "note": "分批出库第 3 件"
+    },
+    {
+      "audit_id": "AUDT-0006",
+      "actor_id": "u-manager-zhao",
+      "action": "checkout",
+      "target_type": "line",
+      "target_id": "LINE-0005",
+      "occurred_at": "2026-11-16T09:25:00+08:00",
+      "note": "分批出库第 4 件"
+    },
+    {
+      "audit_id": "AUDT-0007",
+      "actor_id": "u-manager-li",
+      "action": "submit",
+      "target_type": "request",
+      "target_id": "REQ-0002",
+      "occurred_at": "2026-11-17T15:20:00+08:00",
+      "note": "提交追加申请"
+    },
+    {
+      "audit_id": "AUDT-0008",
+      "actor_id": "u-manager-zhao",
+      "action": "propose_change",
+      "target_type": "line",
+      "target_id": "LINE-0008",
+      "occurred_at": "2026-11-17T15:25:00+08:00",
+      "note": "CAM-0003 → CAM-0002，等待负责人确认"
+    },
+    {
+      "audit_id": "AUDT-0009",
+      "actor_id": "u-manager-li",
+      "action": "initiate_early_return",
+      "target_type": "line",
+      "target_id": "LINE-0006",
+      "occurred_at": "2026-11-17T09:10:00+08:00",
+      "note": "负责人发起提前归还"
+    },
+    {
+      "audit_id": "AUDT-0010",
+      "actor_id": "u-manager-zhao",
+      "action": "accept_early_return",
+      "target_type": "line",
+      "target_id": "LINE-0006",
+      "occurred_at": "2026-11-17T16:40:00+08:00",
+      "note": "受理提前归还并确认收到"
+    },
+    {
+      "audit_id": "AUDT-0011",
+      "actor_id": "u-manager-zhao",
+      "action": "close_loss",
+      "target_type": "line",
+      "target_id": "LINE-0007",
+      "occurred_at": "2026-11-17T18:00:00+08:00",
+      "note": "双方确认遗失关闭"
+    },
+    {
+      "audit_id": "AUDT-0012",
+      "actor_id": "u-manager-zhao",
+      "action": "inspect",
+      "target_type": "line",
+      "target_id": "LINE-0015",
+      "occurred_at": "2026-11-05T17:10:00+08:00",
+      "note": "异常验收，严重损坏，转待维修"
+    },
+    {
+      "audit_id": "AUDT-0013",
+      "actor_id": "u-manager-zhao",
+      "action": "reject",
+      "target_type": "request",
+      "target_id": "REQ-0008",
+      "occurred_at": "2026-11-12T10:10:00+08:00",
+      "note": "驳回：含待维修设备且档期冲突"
+    },
+    {
+      "audit_id": "AUDT-0014",
+      "actor_id": "u-lead-chen",
+      "action": "submit",
+      "target_type": "request",
+      "target_id": "REQ-0004",
+      "occurred_at": "2026-11-16T11:00:00+08:00",
+      "note": "提交初始申请"
+    },
+    {
+      "audit_id": "AUDT-0015",
+      "actor_id": "u-manager-zhao",
+      "action": "archive",
+      "target_type": "project",
+      "target_id": "PRJ-0005",
+      "occurred_at": "2026-10-13T10:00:00+08:00",
+      "note": "项目归档"
+    },
+    {
+      "audit_id": "AUDT-0016",
+      "actor_id": "u-lead-chen",
+      "action": "mark_completed",
+      "target_type": "project",
+      "target_id": "PRJ-0004",
+      "occurred_at": "2026-11-05T18:30:00+08:00",
+      "note": "负责人标记拍摄完毕"
+    },
+    {
+      "audit_id": "AUDT-0017",
+      "actor_id": "u-manager-zhao",
+      "action": "approve",
+      "target_type": "request",
+      "target_id": "REQ-0006",
+      "occurred_at": "2026-10-30T09:00:00+08:00",
+      "note": "整单批准"
+    },
+    {
+      "audit_id": "AUDT-0018",
+      "actor_id": "u-manager-zhao",
+      "action": "checkout",
+      "target_type": "line",
+      "target_id": "LINE-0015",
+      "occurred_at": "2026-11-01T08:40:00+08:00",
+      "note": "确认出库"
+    },
+    {
+      "audit_id": "AUDT-0019",
+      "actor_id": "u-manager-zhao",
+      "action": "receive",
+      "target_type": "line",
+      "target_id": "LINE-0015",
+      "occurred_at": "2026-11-05T16:10:00+08:00",
+      "note": "确认收到，转待验收"
+    },
+    {
+      "audit_id": "AUDT-0020",
+      "actor_id": "u-manager-zhao",
+      "action": "inspect",
+      "target_type": "line",
+      "target_id": "LINE-0016",
+      "occurred_at": "2026-11-05T17:05:00+08:00",
+      "note": "完好验收"
+    }
+  ],
+  "inbox_items": [
+    {
+      "inbox_id": "INB-0001",
+      "kind": "change_confirmation",
+      "project_id": "PRJ-0001",
+      "project_name": "校庆宣传片",
+      "line_id": "LINE-0008",
+      "asset_code": "CAM-0002",
+      "summary": "CAM-0002 调配待你确认",
+      "detail": "原 CAM-0003 待维修，管理员调配同型号备用机 CAM-0002，档期 2026-11-19 至 2026-11-22。",
+      "target_user_id": "u-manager-li",
+      "status": "pending",
+      "created_at": "2026-11-17T15:25:00+08:00"
+    }
+  ],
+  "accessory_items": [
+    {
+      "accessory_id": "ACC-0001",
+      "instance_id": "CAM-0001",
+      "name": "机身盖",
+      "unit": "个",
+      "expected_qty": 1
+    },
+    {
+      "accessory_id": "ACC-0002",
+      "instance_id": "CAM-0001",
+      "name": "电池",
+      "unit": "块",
+      "expected_qty": 2
+    },
+    {
+      "accessory_id": "ACC-0003",
+      "instance_id": "LEN-0001",
+      "name": "镜头前后盖",
+      "unit": "套",
+      "expected_qty": 1
+    },
+    {
+      "accessory_id": "ACC-0004",
+      "instance_id": "LEN-0001",
+      "name": "遮光罩",
+      "unit": "个",
+      "expected_qty": 1
+    },
+    {
+      "accessory_id": "ACC-0005",
+      "instance_id": "LGT-0001",
+      "name": "电源线",
+      "unit": "根",
+      "expected_qty": 1
+    },
+    {
+      "accessory_id": "ACC-0006",
+      "instance_id": "LGT-0001",
+      "name": "灯罩",
+      "unit": "个",
+      "expected_qty": 1
+    }
+  ]
+}

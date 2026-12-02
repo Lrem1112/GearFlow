@@ -1,0 +1,33 @@
+@import "./tokens.css";
+@import "tailwindcss";
+@import "./base.css";
+@import "./element.css";
+
+/* Tailwind 4 theme bridge: utilities resolve to the same CineWarm tokens. */
+@theme {
+  --color-canvas: var(--gf-color-canvas);
+  --color-surface: var(--gf-color-surface);
+  --color-surface-soft: var(--gf-color-surface-soft);
+  --color-surface-dark: var(--gf-color-surface-dark);
+  --color-surface-dark-card: var(--gf-color-surface-dark-card);
+  --color-primary: var(--gf-color-primary);
+  --color-primary-hover: var(--gf-color-primary-hover);
+  --color-primary-subtle: var(--gf-color-primary-subtle);
+  --color-ink: var(--gf-color-ink);
+  --color-ink-secondary: var(--gf-color-ink-secondary);
+  --color-ink-muted: var(--gf-color-ink-muted);
+  --color-hairline: var(--gf-color-hairline);
+  --color-hairline-strong: var(--gf-color-hairline-strong);
+  --color-success: var(--gf-color-success);
+  --color-info: var(--gf-color-info);
+  --color-warning: var(--gf-color-warning);
+  --color-danger: var(--gf-color-danger);
+  --color-neutral: var(--gf-color-neutral);
+
+  --font-sans: var(--gf-font-sans);
+  --font-mono: var(--gf-font-mono);
+
+  --radius-xs: var(--gf-radius-xs);
+  --radius-sm: var(--gf-radius-sm);
+  --radius-md: var(--gf-radius-md);
+}

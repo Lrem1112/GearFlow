@@ -1,0 +1,3 @@
+# pnpm 11 build-script approvals live here (the package.json "pnpm" field is ignored).
+allowBuilds:
+  esbuild: true

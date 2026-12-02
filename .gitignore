@@ -7,3 +7,19 @@ docs/**/flows/*.svg
 
 # 例外：课程要求原文
 !docs/构想与需求分析/作业1-要求.pdf
+
+# 前端构建产物、依赖与本地演示数据
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/dev-dist/
+frontend/artifacts/
+frontend/playwright-report/
+frontend/test-results/
+frontend/.playwright/
+frontend/src/mock/seed.json
+
+# 环境变量与密钥
+**/.env
+**/.env.*
+!**/.env.example
