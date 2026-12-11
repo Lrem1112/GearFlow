@@ -1,0 +1,25 @@
+# GearFlow 本机回环 / 内网演示专用 HTTP 配置（禁止用于公网生产）
+# 启动时通过卷挂载覆盖默认 Caddyfile：
+#   ./deploy/Caddyfile.local:/etc/caddy/Caddyfile:ro
+
+{
+	admin off
+	auto_https off
+}
+
+:80 {
+	encode zstd gzip
+
+	handle /api/* {
+		request_body {
+			max_size 10MB
+		}
+		reverse_proxy {$BACKEND_UPSTREAM:backend:8080}
+	}
+
+	handle {
+		root * /srv/gearflow
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -1,0 +1,16 @@
+.git
+.gitignore
+docs
+scripts
+**/node_modules
+frontend/dist
+frontend/.vite
+frontend/dev-dist
+frontend/artifacts
+frontend/playwright-report
+frontend/test-results
+frontend/.playwright
+frontend/src/mock/seed.json
+**/.env
+**/.env.*
+!**/.env.example
