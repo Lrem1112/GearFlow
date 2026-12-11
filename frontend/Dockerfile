@@ -14,10 +14,12 @@ COPY frontend/ ./
 RUN test -f src/mock/seed.json || cp src/mock/seed.example.json src/mock/seed.json
 
 ARG VITE_API_MODE=real
+ARG VITE_API_REAL_MODULES=
 ARG VITE_API_BASE_URL=/api
 ARG VITE_ENABLE_DEMO_TOOLS=false
 
 ENV VITE_API_MODE=${VITE_API_MODE} \
+    VITE_API_REAL_MODULES=${VITE_API_REAL_MODULES} \
     VITE_API_BASE_URL=${VITE_API_BASE_URL} \
     VITE_ENABLE_DEMO_TOOLS=${VITE_ENABLE_DEMO_TOOLS}
 

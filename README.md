@@ -5,5 +5,7 @@ GearFlow 是一个面向中小型媒体团队、校园影视社团及独立工�
 ## 仓库目录
 
 - [`docs/`](docs/README.md)：第一部分（构想与需求分析）及第二部分（设计工件）文档与图源
+- [`api/`](api/README.md)：OpenAPI 3.0.3 契约与前后端接口规约
+- [`deploy/`](deploy/README.md)：Caddy 入口配置与本地/生产部署约定
 - [`frontend/`](frontend/README.md)：Vue 3 + TypeScript 前端原型（P0–P10 十一屏，从作业 2 迁入作为 Part III 实现起点）
 - `scripts/`：架构图与设计模型渲染脚本
