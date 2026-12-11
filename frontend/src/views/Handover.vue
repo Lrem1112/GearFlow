@@ -39,8 +39,8 @@ import {
   RESERVATION_STATUS_LABELS,
 } from '@/types/labels'
 
-/* P9 · 出库与还库交接工作台（05 A.11）
- * 库管主操作、负责人整屏只读；出库区 / 还库区两个手写 Tab。
+/* P9 · 出库交接工作台（05 A.11）
+ * 库管主操作、负责人整屏只读；还库接收已并入 P4 归还验收。
  * 所有写操作走 @/api，成功后重新读取项目详情。 */
 
 interface LineEntry {
@@ -280,7 +280,9 @@ function blockerFor(entry: LineEntry): string {
 }
 
 const pickedCheckoutEntries = computed(() =>
-  checkoutEntries.value.filter((entry) => checkoutPicked.value.includes(entry.line.line_id)),
+  checkoutEntries.value.filter(
+    (entry) => checkoutPicked.value.includes(entry.line.line_id) && !blockerFor(entry),
+  ),
 )
 /** Notes without the lead's acceptance keep the line at 「待出库」 (05 Flow 3). */
 const pickedBlockedByNote = computed(() =>
@@ -324,14 +326,19 @@ const checkoutGaps = computed<string[]>(() => {
   return gaps
 })
 
-/** One checkbox per line: picking a line is the confirmation; no second tick. */
-function togglePickAll(): void {
-  const ids = checkoutEntries.value
-    .filter((entry) => !blockerFor(entry))
-    .map((entry) => entry.line.line_id)
+function groupPickableIds(group: CheckoutGroup): string[] {
+  return group.lines.filter((entry) => !blockerFor(entry)).map((entry) => entry.line.line_id)
+}
+
+function isGroupAllPicked(group: CheckoutGroup): boolean {
+  const ids = groupPickableIds(group)
+  return ids.length > 0 && ids.every((id) => checkoutPicked.value.includes(id))
+}
+
+function togglePickGroup(group: CheckoutGroup): void {
+  const ids = groupPickableIds(group)
   if (ids.length === 0) return
-  const allPicked = ids.every((id) => checkoutPicked.value.includes(id))
-  if (allPicked) {
+  if (isGroupAllPicked(group)) {
     checkoutPicked.value = checkoutPicked.value.filter((id) => !ids.includes(id))
     return
   }
@@ -339,13 +346,6 @@ function togglePickAll(): void {
     if (!checkoutPicked.value.includes(id)) checkoutPicked.value.push(id)
   }
 }
-
-const checkoutAllPicked = computed(() => {
-  const ids = checkoutEntries.value
-    .filter((entry) => !blockerFor(entry))
-    .map((entry) => entry.line.line_id)
-  return ids.length > 0 && ids.every((id) => checkoutPicked.value.includes(id))
-})
 
 /* ---------------- 写操作 ---------------- */
 
@@ -648,12 +648,12 @@ async function submitCheckout(): Promise<void> {
                     size="sm"
                   />
                   <button
-                    v-if="!readOnly"
+                    v-if="!readOnly && groupPickableIds(group).length > 0"
                     type="button"
                     class="gf-btn gf-btn--sm"
-                    @click="togglePickAll()"
+                    @click="togglePickGroup(group)"
                   >
-                    {{ checkoutAllPicked ? '取消全选' : '全选' }}
+                    {{ isGroupAllPicked(group) ? '取消全选本批' : '全选本批' }}
                   </button>
                 </div>
               </header>
@@ -964,7 +964,7 @@ async function submitCheckout(): Promise<void> {
 
       <ActionDialog
         v-model="swapOpen"
-        title="现场应急换机（UC-12）"
+        title="现场应急换机"
         :description="
           swapTarget
             ? `${swapTarget.line.asset.asset_code}（${swapTarget.line.asset.type_name}）将交回待验收并保留原预约占用至验收完成；同型号备用机将直接出库并承继剩余档期 ${ui.today} → ${swapTarget.line.planned_end}。`
@@ -1055,13 +1055,16 @@ async function submitCheckout(): Promise<void> {
               hint="拍摄现场交接或备用机状态照片。"
               :max="3"
             />
-            <textarea
-              v-else
-              v-model="swapLocationText"
-              class="gf-textarea"
-              rows="2"
-              placeholder="例如：库房应急通道现场核对 SN 后交付负责人，故障机收入待检区 02 格"
-            />
+            <template v-else>
+              <label class="gf-visually-hidden" for="p9-swap-location">备用机出库位置或交接说明</label>
+              <textarea
+                id="p9-swap-location"
+                v-model="swapLocationText"
+                class="gf-textarea"
+                rows="2"
+                placeholder="例如：库房应急通道现场核对 SN 后交付负责人，故障机收入待检区 02 格"
+              />
+            </template>
           </div>
         </div>
       </ActionDialog>
@@ -1173,10 +1176,6 @@ async function submitCheckout(): Promise<void> {
   outline-offset: 2px;
 }
 
-.p9__panel[hidden] {
-  display: none;
-}
-
 .p9__block {
   display: flex;
   align-items: center;
@@ -1220,46 +1219,6 @@ async function submitCheckout(): Promise<void> {
   border: var(--gf-border-width) solid var(--gf-color-hairline);
   border-radius: var(--gf-radius-md);
   background-color: var(--gf-color-surface);
-}
-
-/* One row per return declaration: the batch's single location lives here. */
-.p9__group-row th {
-  height: auto;
-  padding: var(--gf-space-sm) var(--gf-space-md);
-  background-color: var(--gf-color-surface-soft);
-  border-top: var(--gf-border-width) solid var(--gf-color-hairline);
-  border-bottom: var(--gf-border-width) solid var(--gf-color-hairline);
-  font-weight: var(--gf-weight-regular);
-}
-
-.p9__table tbody:first-of-type .p9__group-row th {
-  border-top: 0;
-}
-
-.p9__group-row-inner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--gf-space-sm);
-}
-
-.p9__group-row-title {
-  color: var(--gf-color-ink);
-  font-weight: var(--gf-weight-semibold);
-}
-
-.p9__group-row-count {
-  color: var(--gf-color-ink-secondary);
-  font-size: var(--gf-text-micro);
-}
-
-.p9__group-row-place {
-  padding: 1px 6px;
-  border-radius: var(--gf-radius-xs);
-  background-color: var(--gf-color-surface);
-  border: var(--gf-border-width) solid var(--gf-color-hairline);
-  color: var(--gf-color-ink-secondary);
-  font-size: var(--gf-text-badge);
 }
 
 .p9__table-region:focus-visible {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import AppIcon from '@/components/AppIcon.vue'
@@ -7,6 +7,7 @@ import Drawer from '@/components/Drawer.vue'
 import StatePanel from '@/components/StatePanel.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import EvidenceUploader from '@/components/operations/EvidenceUploader.vue'
+import { useNarrow } from '@/components/operations/useNarrow'
 import ActionDialog from '@/components/review/ActionDialog.vue'
 import ConfirmDialog from '@/components/projects/ConfirmDialog.vue'
 import HandoverTab from '@/components/projects/HandoverTab.vue'
@@ -29,7 +30,6 @@ import {
   reopenRequestAsDraft,
   toApiError,
 } from '@/api'
-import type { ApiError } from '@/api'
 import { useResource } from '@/composables/useResource'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
@@ -65,8 +65,8 @@ import {
   REQUEST_STATUS_TONE,
   REQUEST_TYPE_LABELS,
 } from '@/types/labels'
-import { DEMO_TODAY } from '@/types/entities'
 import type { StateVariant } from '@/types/ui'
+import { errorReason } from '@/utils/errorCopy'
 import { formatDateRange, formatDateTime } from '@/utils/format'
 import ConfirmDrawer from '@/views/ConfirmDrawer.vue'
 import { assetSrc } from '@/components/operations/evidence'
@@ -340,7 +340,7 @@ const completeReason = computed(() => {
 
 const editReason = computed(() => {
   if (pendingBatch.value) {
-    return '待审批期间可点「修改清单」调整（CR-05）：修改后版本号 +1，改动行核查重置为未核查。'
+    return '待审批期间可点「修改清单」调整：修改后版本号 +1，改动行核查重置为未核查。'
   }
   if (rejectedRequest.value) {
     return '已有驳回批次，原申请记录保留；可点「修改后重提」保持原编号重开修改。'
@@ -515,10 +515,15 @@ const timelineEvents = computed<TimelineEvent[]>(() => {
     }
   }
 
+  const seenReturns = new Set<string>()
   for (const line of projectLines.value) {
     const declaration = line.return_declaration
-    if (!declaration) continue
-    const received = line.line_status !== 'checked_out'
+    if (!declaration || seenReturns.has(declaration.return_id)) continue
+    seenReturns.add(declaration.return_id)
+    const linesOfReturn = projectLines.value.filter(
+      (item) => item.return_id === declaration.return_id,
+    )
+    const received = linesOfReturn.every((item) => item.line_status !== 'checked_out')
     events.push({
       id: `return-${declaration.return_id}`,
       at: declaration.submitted_at,
@@ -545,22 +550,34 @@ const timelineEvents = computed<TimelineEvent[]>(() => {
     }
     for (const inspection of asset.inspections) {
       if (!lineIds.has(inspection.line_id)) continue
-      events.push({
-        id: `inspection-${inspection.inspection_id}`,
-        at: inspection.inspected_at,
-        action: '提交验收',
-        actor: inspection.inspector_name,
-        target: lineCode.get(inspection.line_id) ?? '—',
-        result:
-          inspection.result === 'intact'
-            ? '完好，释放占用'
-            : `异常 · ${
-                inspection.damage
-                  ? DAMAGE_SEVERITY_LABELS[inspection.damage.severity]
-                  : '未定级'
-              }`,
-        tone: inspection.result === 'intact' ? 'success' : 'danger',
-      })
+      if (inspection.version > 1) {
+        events.push({
+          id: `inspection-${inspection.inspection_id}`,
+          at: inspection.amended_at ?? inspection.inspected_at,
+          action: '验收资料修订',
+          actor: inspection.amended_by ? nameOf(inspection.amended_by) : inspection.inspector_name,
+          target: lineCode.get(inspection.line_id) ?? '—',
+          result: inspection.amend_reason ?? `v${inspection.version} 追加修订`,
+          tone: 'info',
+        })
+      } else {
+        events.push({
+          id: `inspection-${inspection.inspection_id}`,
+          at: inspection.inspected_at,
+          action: '提交验收',
+          actor: inspection.inspector_name,
+          target: lineCode.get(inspection.line_id) ?? '—',
+          result:
+            inspection.result === 'intact'
+              ? '完好，释放占用'
+              : `异常 · ${
+                  inspection.damage
+                    ? DAMAGE_SEVERITY_LABELS[inspection.damage.severity]
+                    : '未定级'
+                }`,
+          tone: inspection.result === 'intact' ? 'success' : 'danger',
+        })
+      }
     }
     if (asset.loss_closure && lineIds.has(asset.loss_closure.line_id)) {
       events.push({
@@ -602,6 +619,29 @@ const handoverDrawerOpen = computed({
 const lossItem = ref<InboxItem | null>(null)
 const lossBusy = ref(false)
 
+function clearLossQuery(): void {
+  if (typeof route.query.loss !== 'string') return
+  const query: Record<string, string> = {}
+  for (const [key, value] of Object.entries(route.query)) {
+    if (key !== 'loss' && typeof value === 'string') query[key] = value
+  }
+  void router.replace({ path: '/projects', query })
+}
+
+watch(
+  () => [route.query.loss, inboxItems.value] as const,
+  ([lossKey, items]) => {
+    if (typeof lossKey !== 'string' || !lossKey) return
+    const match = items.find(
+      (item) =>
+        item.kind === 'loss_confirmation' &&
+        (item.line_id === lossKey || item.inbox_id === lossKey),
+    )
+    if (match) lossItem.value = match
+  },
+  { immediate: true },
+)
+
 async function answerLoss(decision: 'confirmed' | 'rejected'): Promise<void> {
   const item = lossItem.value
   if (!item || !item.line_id || lossBusy.value) return
@@ -616,6 +656,7 @@ async function answerLoss(decision: 'confirmed' | 'rejected'): Promise<void> {
           : '已拒绝遗失登记，明细回到「已出库」，等待库管进一步处理。',
     }
     lossItem.value = null
+    clearLossQuery()
     await refresh()
   } catch (caught) {
     const error = toApiError(caught)
@@ -627,7 +668,10 @@ async function answerLoss(decision: 'confirmed' | 'rejected'): Promise<void> {
 const lossDrawerOpen = computed({
   get: () => lossItem.value !== null,
   set: (value: boolean) => {
-    if (!value) lossItem.value = null
+    if (!value) {
+      lossItem.value = null
+      clearLossQuery()
+    }
   },
 })
 
@@ -747,6 +791,13 @@ function backToList(): void {
 }
 
 function openInboxItem(item: InboxItem): void {
+  if (item.kind === 'reservation_disrupted') {
+    void router.push({
+      path: '/projects',
+      query: { id: item.project_id, tab: 'lines' },
+    })
+    return
+  }
   if (item.kind === 'loss_confirmation' || !item.line_id) {
     lossItem.value = item
     return
@@ -761,7 +812,10 @@ function openFirstConfirmation(): void {
   if (!detail.value) return
   const projectId = detail.value.project.project_id
   const item = inboxItems.value.find(
-    (entry) => entry.project_id === projectId && entry.line_id,
+    (entry) =>
+      entry.project_id === projectId &&
+      entry.kind === 'change_confirmation' &&
+      Boolean(entry.line_id),
   )
   if (item) openInboxItem(item)
 }
@@ -790,6 +844,7 @@ async function onConfirm(): Promise<void> {
   const action = pendingAction.value
   if (!action || actionBusy.value) return
   actionBusy.value = true
+  if (action.kind === 'cancel') busyLineId.value = action.line.line_id
   try {
     if (action.kind === 'complete') {
       if (!project.value) {
@@ -802,7 +857,7 @@ async function onConfirm(): Promise<void> {
         text: '已标记拍摄完毕：项目进入「已完成」，等待设备库管理员在归还验收中归档。',
       }
     } else {
-      await cancelLine(action.line.line_id)
+      await cancelLine(action.line.line_id, action.line.revision)
       actionNotice.value = {
         tone: 'success',
         text: `已取消 ${action.line.asset.asset_code} 的未出库明细，并释放档期占用。`,
@@ -820,6 +875,7 @@ async function onConfirm(): Promise<void> {
     pendingAction.value = null
   } finally {
     actionBusy.value = false
+    busyLineId.value = null
   }
 }
 
@@ -890,7 +946,7 @@ const returnPickedLines = computed(() =>
 
 /** Before the planned end it is an early return: worth one confirmation, nothing more. */
 const returnIsEarly = computed(() =>
-  returnPickedLines.value.some((line) => line.planned_end > DEMO_TODAY),
+  returnPickedLines.value.some((line) => line.planned_end > ui.today),
 )
 
 const returnGaps = computed<string[]>(() => {
@@ -959,14 +1015,6 @@ async function submitReturn(): Promise<void> {
   }
 }
 
-/** Demo overrides carry operator-facing text; screens show a user-facing reason instead. */
-function errorReason(error: ApiError | null): string {
-  if (!error) return ''
-  if (error.code === 'DEMO_ERROR') return '服务暂时不可用，请稍后重试。'
-  if (error.code === 'DEMO_FORBIDDEN') return '当前账号无权访问该页。'
-  return error.message
-}
-
 const errorVariant = computed<StateVariant>(() => {
   const code = listError.value?.code
   return code === 'FORBIDDEN' || code === 'DEMO_FORBIDDEN' ? 'forbidden' : 'error'
@@ -1009,22 +1057,7 @@ const pageReady = computed(() => {
   return true
 })
 
-const narrow = ref(false)
-let media: MediaQueryList | null = null
-
-function syncNarrow(event: MediaQueryList | MediaQueryListEvent): void {
-  narrow.value = event.matches
-}
-
-onMounted(() => {
-  media = window.matchMedia('(max-width: 768px)')
-  narrow.value = media.matches
-  media.addEventListener('change', syncNarrow)
-})
-
-onBeforeUnmount(() => {
-  media?.removeEventListener('change', syncNarrow)
-})
+const narrow = useNarrow()
 </script>
 
 <template>
@@ -1339,7 +1372,7 @@ onBeforeUnmount(() => {
                     标记拍摄完毕
                   </button>
                   <button
-                    v-if="rejectedRequest && !pendingBatch && !narrow"
+                    v-if="rejectedRequest && !pendingBatch && detail.project.project_status !== 'archived' && !narrow"
                     type="button"
                     class="gf-btn gf-btn--sm"
                     :disabled="reopening"
@@ -1359,7 +1392,9 @@ onBeforeUnmount(() => {
                     }"
                     class="gf-btn gf-btn--sm"
                     :title="editReason"
-                    :aria-describedby="editReasonId"
+                    :aria-describedby="
+                      detail.project.project_status === 'pending_approval' ? editReasonId : undefined
+                    "
                     data-testid="p6-edit-pending"
                   >
                     修改清单
@@ -1472,7 +1507,7 @@ onBeforeUnmount(() => {
               <RequestsTab
                 v-else-if="activeTab === 'requests'"
                 :batches="detail.batches"
-                :can-edit="isLead"
+                :can-edit="isLead && detail.project.project_status !== 'archived'"
                 :narrow="narrow"
                 :reopening="reopening"
                 @view="openRequestDrawer"

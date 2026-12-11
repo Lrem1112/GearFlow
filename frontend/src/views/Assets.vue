@@ -4,6 +4,8 @@ import { RouterLink } from 'vue-router'
 
 import AppIcon from '@/components/AppIcon.vue'
 import Drawer from '@/components/Drawer.vue'
+import DeviceLifecycleDialog from '@/components/assets/DeviceLifecycleDialog.vue'
+import type { DeviceLifecycleKind } from '@/components/assets/DeviceLifecycleDialog.vue'
 import EvidenceUploader from '@/components/operations/EvidenceUploader.vue'
 import { assetSrc } from '@/components/operations/evidence'
 import StatePanel from '@/components/StatePanel.vue'
@@ -16,6 +18,7 @@ import {
   deleteAccessory,
   getAsset,
   listAssets,
+  listEquipmentTypes,
   reportInternalDamage,
   retireDevice,
   toApiError,
@@ -31,6 +34,7 @@ import type {
   AssetView,
   CategoryCode,
   CategorySpecs,
+  EquipmentType,
   Evidence,
   VideoMode,
 } from '@/types/entities'
@@ -60,15 +64,14 @@ interface ParamRow {
 
 const CATEGORY_ORDER: CategoryCode[] = ['CAM', 'LEN', 'LGT', 'AUD', 'SUP', 'BAT', 'DAT']
 
-/* 资产状态命令（a3 #22）：维修回库 / 库内损坏 / 损坏报废 / 非损坏性淘汰。 */
-type LifecycleKind = 'repair' | 'internal_damage' | 'damage_scrap' | 'obsolete'
-const lifecycle = ref<LifecycleKind | null>(null)
+/* 资产状态命令：维修回库 / 库内损坏 / 损坏报废 / 非损坏性淘汰。 */
+const lifecycle = ref<DeviceLifecycleKind | null>(null)
 const lifecycleNote = ref('')
 const obsoleteConfirmed = ref(false)
 const lifecycleBusy = ref(false)
 const lifecycleError = ref('')
 
-function openLifecycle(kind: LifecycleKind): void {
+function openLifecycle(kind: DeviceLifecycleKind): void {
   lifecycle.value = kind
   lifecycleNote.value = ''
   obsoleteConfirmed.value = false
@@ -182,11 +185,12 @@ async function submitAccessory(): Promise<void> {
 async function removeAccessory(accessoryId: string): Promise<void> {
   if (accBusy.value) return
   accBusy.value = true
+  detailActionError.value = ''
   try {
     await deleteAccessory(accessoryId)
     if (activeCode.value) await openDetail(activeCode.value)
   } catch (caught) {
-    lifecycleError.value = toApiError(caught).message
+    detailActionError.value = toApiError(caught).message
   } finally {
     accBusy.value = false
   }
@@ -306,7 +310,22 @@ async function submitSpecs(): Promise<void> {
 }
 
 const ui = useUiStore()
-const resource = useResource(listAssets)
+const equipmentTypes = ref<EquipmentType[]>([])
+const resource = useResource(async () => {
+  const [list, types] = await Promise.all([listAssets(), listEquipmentTypes()])
+  equipmentTypes.value = types
+  return list
+})
+
+const createTypeGroups = computed(() =>
+  CATEGORY_ORDER.map((code) => ({
+    code,
+    label: CATEGORY_LABELS[code],
+    types: equipmentTypes.value
+      .filter((item) => item.category_code === code)
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  })).filter((group) => group.types.length > 0),
+)
 
 const view = computed(() => resource.data.value ?? [])
 const forcedEmpty = computed(() => ui.mode === 'empty')
@@ -404,6 +423,8 @@ const filtered = computed<AssetView[]>(() => {
 
 const activeCode = ref<string | null>(null)
 const detailFull = ref<AssetDetail | null>(null)
+const detailActionError = ref('')
+let detailSeq = 0
 const detail = computed<AssetView | null>(() => {
   if (!activeCode.value) return null
   return view.value.find((asset) => asset.asset_code === activeCode.value) ?? null
@@ -452,12 +473,15 @@ const pendingReservations = computed(
 )
 
 async function openDetail(code: string): Promise<void> {
+  const seq = ++detailSeq
   activeCode.value = code
   detailFull.value = null
+  detailActionError.value = ''
   try {
-    detailFull.value = await getAsset(code)
+    const next = await getAsset(code)
+    if (seq === detailSeq) detailFull.value = next
   } catch {
-    detailFull.value = null
+    if (seq === detailSeq) detailFull.value = null
   }
 }
 
@@ -523,7 +547,7 @@ async function submitCreate(): Promise<void> {
     })
     createOpen.value = false
     await resource.load()
-    activeCode.value = created.asset_code
+    await openDetail(created.asset_code)
   } catch (caught) {
     submitError.value = toApiError(caught).message
   } finally {
@@ -898,6 +922,7 @@ async function submitCreate(): Promise<void> {
               + 添加配件
             </button>
           </div>
+          <p v-if="detailActionError" class="gf-invalid" role="alert">{{ detailActionError }}</p>
         </section>
       </div>
 
@@ -938,9 +963,9 @@ async function submitCreate(): Promise<void> {
           <label class="gf-label" for="create-type">型号</label>
           <select id="create-type" v-model="formType" class="gf-select">
             <option value="">请选择型号</option>
-            <template v-for="node in categoryTree" :key="node.code">
-              <option v-for="type in node.types" :key="type.typeId" :value="type.typeId">
-                {{ node.label }} · {{ type.name }}
+            <template v-for="group in createTypeGroups" :key="group.code">
+              <option v-for="type in group.types" :key="type.type_id" :value="type.type_id">
+                {{ group.label }} · {{ type.name }}
               </option>
             </template>
           </select>
@@ -1020,76 +1045,18 @@ async function submitCreate(): Promise<void> {
       </template>
     </Drawer>
 
-    <ActionDialog
-      :model-value="lifecycle !== null"
-      :title="
-        lifecycle === 'repair'
-          ? '登记维修完成'
-          : lifecycle === 'internal_damage'
-            ? '库内损坏登记'
-            : lifecycle === 'damage_scrap'
-              ? '确认损坏报废'
-              : '确认非损坏性淘汰'
-      "
-      :description="detail ? `${detail.asset_code} · ${detail.type_name}` : ''"
-      :confirm-label="
-        lifecycle === 'repair'
-          ? '确认维修完成'
-          : lifecycle === 'internal_damage'
-            ? '确认转待维修'
-            : lifecycle === 'damage_scrap'
-              ? '确认损坏报废'
-              : '确认永久淘汰'
-      "
-      :tone="lifecycle === 'damage_scrap' || lifecycle === 'obsolete' ? 'danger' : 'primary'"
+    <DeviceLifecycleDialog
+      v-model:kind="lifecycle"
+      v-model:note="lifecycleNote"
+      v-model:confirmed="obsoleteConfirmed"
+      :asset-code="detail?.asset_code ?? ''"
+      :type-name="detail?.type_name ?? ''"
+      :pending-reservations="pendingReservations"
       :busy="lifecycleBusy"
-      @update:model-value="lifecycle = null"
+      :error="lifecycleError"
+      input-id="p2-lifecycle-note"
       @confirm="submitLifecycle"
-    >
-      <p class="gf-hint">
-        <template v-if="lifecycle === 'repair'">
-          确认实物已回库、可正常使用后，设备转「可使用」；若有受阻预约需另行逐笔复核放行。
-        </template>
-        <template v-else-if="lifecycle === 'internal_damage'">
-          适用于在库核实损坏但无未结束出库交接的设备：登记后转「待维修」，不伪造借还记录。
-        </template>
-        <template v-else-if="lifecycle === 'obsolete'">
-          该设备仍可使用，确认非损坏性淘汰？淘汰后转「已弃用」，编号永久保留、不可复用。
-        </template>
-        <template v-else>
-          确认待维修设备无法修复后执行损坏报废，转「已弃用」，编号保留、历史不可改。
-        </template>
-      </p>
-      <p
-        v-if="lifecycle !== 'repair' && pendingReservations > 0"
-        class="gf-hint lifecycle__warn"
-      >
-        该设备还有 {{ pendingReservations }} 笔未出库的有效预约：状态变更后将自动标记为受阻并通知项目负责人协调。
-      </p>
-      <div class="gf-field">
-        <label class="gf-label" for="p2-lifecycle-note">
-          {{
-            lifecycle === 'repair'
-              ? '维修说明'
-              : lifecycle === 'internal_damage'
-                ? '损坏情况描述'
-                : '原因说明'
-          }}（必填）
-        </label>
-        <textarea
-          id="p2-lifecycle-note"
-          v-model="lifecycleNote"
-          class="gf-textarea"
-          rows="3"
-          placeholder="例如：更换 HDMI 接口后功能正常 / 盘库发现卡槽异常 / 设备老旧淘汰"
-        />
-      </div>
-      <label v-if="lifecycle === 'obsolete'" class="gf-check lifecycle__confirm">
-        <input v-model="obsoleteConfirmed" type="checkbox" />
-        <span>我已确认该在库设备非损坏性淘汰，且编号永久保留不再复用</span>
-      </label>
-      <p v-if="lifecycleError" class="gf-invalid" role="alert">{{ lifecycleError }}</p>
-    </ActionDialog>
+    />
 
     <ActionDialog
       v-model="baselineOpen"
@@ -1136,7 +1103,7 @@ async function submitCreate(): Promise<void> {
 
     <ActionDialog
       v-model="specOpen"
-      title="编辑型号结构化规格（CR-17）"
+      title="编辑型号结构化规格"
       :description="detailFull?.type ? `${detailFull.type.name}（${CATEGORY_LABELS[detailFull.type.category_code]}）` : ''"
       confirm-label="保存规格"
       :busy="specBusy"
@@ -1230,8 +1197,8 @@ async function submitCreate(): Promise<void> {
 
       <template v-else>
         <div v-for="row in specGenericFields" :key="row.key" class="gf-field">
-          <label class="gf-label">{{ row.key }}</label>
-          <input v-model="row.value" class="gf-input" />
+          <label class="gf-label" :for="`spec-generic-${row.key}`">{{ row.key }}</label>
+          <input :id="`spec-generic-${row.key}`" v-model="row.value" class="gf-input" />
         </div>
       </template>
 
@@ -1659,15 +1626,6 @@ async function submitCreate(): Promise<void> {
 
 .params__note {
   margin-top: var(--gf-space-sm);
-}
-
-.lifecycle__warn {
-  margin-top: var(--gf-space-sm);
-  padding: var(--gf-space-sm) var(--gf-space-md);
-  border-left: 3px solid var(--gf-color-warning);
-  border-radius: var(--gf-radius-xs);
-  background: var(--gf-color-warning-bg);
-  color: var(--gf-color-warning-ink);
 }
 
 .params__row dt {

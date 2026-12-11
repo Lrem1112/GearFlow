@@ -25,6 +25,7 @@ import {
   REQUEST_TYPE_LABELS,
 } from '@/types/labels'
 import type { StateVariant } from '@/types/ui'
+import { errorReason } from '@/utils/errorCopy'
 import { formatDateTime } from '@/utils/format'
 
 /**
@@ -107,14 +108,6 @@ const leadName = computed(() => {
   if (!leadId) return ''
   return detail.value?.members.find((member) => member.user_id === leadId)?.display_name ?? ''
 })
-
-/** Demo overrides carry operator-facing text; screens show a user-facing reason instead. */
-function errorReason(error: ApiError | null): string {
-  if (!error) return ''
-  if (error.code === 'DEMO_ERROR') return '服务暂时不可用，请稍后重试。'
-  if (error.code === 'DEMO_FORBIDDEN') return '当前账号无权访问该页。'
-  return error.message
-}
 
 const errorVariant = computed<StateVariant>(() => {
   const code = loadError.value?.code
@@ -218,7 +211,7 @@ async function decide(decision: LeadDecision): Promise<void> {
   submitting.value = decision
   actionError.value = null
   try {
-    await confirmChange(target.line_id, decision)
+    await confirmChange(target.line_id, decision, target.revision)
     emit('decided', {
       decision,
       lineId: target.line_id,

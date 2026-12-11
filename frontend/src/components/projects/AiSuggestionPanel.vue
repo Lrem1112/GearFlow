@@ -86,10 +86,20 @@ function isAccessory(suggestion: Suggestion): boolean {
   return suggestion.category_code === 'BAT' || suggestion.category_code === 'DAT'
 }
 
+function isCompatibilityBlocked(suggestion: Suggestion): boolean {
+  return suggestion.compatibility === 'unknown' || suggestion.compatibility === 'mismatch'
+}
+
+function isAdoptBlocked(suggestion: Suggestion): boolean {
+  return !suggestion.matched || isAccessory(suggestion) || isCompatibilityBlocked(suggestion)
+}
+
 function adoptTitle(suggestion: Suggestion): string {
   if (props.disabled) return '只读：非负责人不能采纳建议'
   if (!suggestion.matched) return '未匹配到台账型号，请在清单中手动选择'
   if (isAccessory(suggestion)) return '配件仅作防漏提示，请在清单中手动勾选'
+  if (suggestion.compatibility === 'mismatch') return '规格不兼容，禁止一键采纳，请手动核对替换'
+  if (suggestion.compatibility === 'unknown') return '兼容性未核实，禁止一键采纳，请到右侧手动确认'
   return `采纳建议：加入 ${suggestion.quantity} 个 ${suggestion.type_name} 实例`
 }
 </script>
@@ -180,6 +190,18 @@ function adoptTitle(suggestion: Suggestion): string {
                 size="sm"
               />
               <StatusBadge
+                v-else-if="suggestion.compatibility === 'mismatch'"
+                tone="danger"
+                label="规格不兼容"
+                size="sm"
+              />
+              <StatusBadge
+                v-else-if="suggestion.compatibility === 'unknown'"
+                tone="warning"
+                label="待人工核实"
+                size="sm"
+              />
+              <StatusBadge
                 v-else-if="isAccessory(suggestion)"
                 tone="neutral"
                 label="仅提示"
@@ -189,6 +211,12 @@ function adoptTitle(suggestion: Suggestion): string {
             <p class="ai__reason">{{ suggestion.reason }}</p>
             <p v-if="!suggestion.matched" class="ai__hint">
               未匹配到台账型号；请手动在清单中选择，系统不会自动替换。
+            </p>
+            <p v-else-if="suggestion.compatibility === 'mismatch'" class="ai__hint">
+              规格与所选机位不兼容，禁止一键采纳；请在右侧清单手动核对替换。
+            </p>
+            <p v-else-if="suggestion.compatibility === 'unknown'" class="ai__hint">
+              规格兼容性未核实（待人工核实），禁止一键采纳；请在右侧手动确认后勾选。
             </p>
             <p v-else-if="isAccessory(suggestion)" class="ai__hint">
               配件仅作防漏提示，不会自动生成明细行；请手动勾选。
@@ -200,7 +228,7 @@ function adoptTitle(suggestion: Suggestion): string {
               <button
                 type="button"
                 class="gf-btn gf-btn--sm"
-                :disabled="disabled || !suggestion.matched || isAccessory(suggestion)"
+                :disabled="disabled || isAdoptBlocked(suggestion)"
                 :title="adoptTitle(suggestion)"
                 @click="emit('adopt', suggestion.suggestion_id)"
               >

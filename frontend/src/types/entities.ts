@@ -105,6 +105,8 @@ export type AuditAction =
   | 'delete_accessory'
   | 'update_type_specs'
   | 'reopen_draft'
+  | 'complete_repair'
+  | 'retire_device'
   | 'create_account'
   | 'update_account'
 export type InboxKind = 'change_confirmation' | 'loss_confirmation' | 'reservation_disrupted'
@@ -574,6 +576,13 @@ export interface Suggestion {
   compatibility?: CompatibilityStatus
 }
 
+export interface SuggestResponse {
+  suggestions: Suggestion[]
+  degraded: boolean
+  degrade_reason?: string | null
+  quota_remaining?: number
+}
+
 export interface InboxItem {
   inbox_id: string
   kind: InboxKind
@@ -789,10 +798,4 @@ export interface ProjectFilter {
   /** 'lead' = I am the equipment lead; 'participant' = I am a member; 'all' = every project. */
   role?: 'lead' | 'participant' | 'all'
   include_archived?: boolean
-}
-
-/** Read-model projection used by P1 cards and P6 counters (same data source). */
-export interface InboxSummary {
-  pending: number
-  items: InboxItem[]
 }

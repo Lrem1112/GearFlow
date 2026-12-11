@@ -131,7 +131,7 @@ const note = computed(() =>
             </td>
           </tr>
           <tr v-if="batch.request.reject_reason" class="requests__reason-row">
-            <td colspan="6">驳回原因：{{ batch.request.reject_reason }}</td>
+            <td :colspan="narrow ? 4 : 6">驳回原因：{{ batch.request.reject_reason }}</td>
           </tr>
           </template>
         </tbody>
@@ -164,14 +164,6 @@ const note = computed(() =>
   color: var(--gf-color-danger);
   font-size: var(--gf-text-micro);
   white-space: normal;
-}
-
-.requests__reason {
-  margin-top: var(--gf-space-xs);
-  max-width: 34ch;
-  font-size: var(--gf-text-micro);
-  color: var(--gf-color-ink-secondary);
-  overflow-wrap: anywhere;
 }
 
 .requests__note {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import AppIcon from '@/components/AppIcon.vue'
@@ -8,6 +8,8 @@ import StatePanel from '@/components/StatePanel.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import DateRangeField from '@/components/forms/DateRangeField.vue'
 import MemberPicker from '@/components/forms/MemberPicker.vue'
+import { isImeComposing } from '@/components/operations/imeEnter'
+import { useNarrow } from '@/components/operations/useNarrow'
 import AiSuggestionPanel from '@/components/projects/AiSuggestionPanel.vue'
 import ConfirmDialog from '@/components/projects/ConfirmDialog.vue'
 import {
@@ -246,7 +248,7 @@ const readonlyReason = computed(() => {
       }」，只有活跃项目可以发起追加申请。`
     }
     if (hasOtherPending.value) {
-      return '本项目已有待审批申请（BR-30），请等待当前批次处理完毕或直接修改当前待审批单。'
+      return '本项目已有待审批申请，请等待当前批次处理完毕或直接修改当前待审批单。'
     }
     return ''
   }
@@ -329,15 +331,15 @@ const selectedCategoryCount = computed(
   () => new Set(selectedAssets.value.map((asset) => asset.category_code)).size,
 )
 
-const filterOptions = computed(() => [
-  { value: 'all' as const, label: '全部', count: assets.value.filter(inCategory).length },
-  { value: 'selected' as const, label: '仅看已选', count: selectedIds.value.length },
-  {
-    value: 'unselected' as const,
-    label: '未选设备',
-    count: assets.value.filter(inCategory).length - selectedIds.value.length,
-  },
-])
+const filterOptions = computed(() => {
+  const inCat = assets.value.filter(inCategory)
+  const selectedInCat = inCat.filter((asset) => isSelected(asset)).length
+  return [
+    { value: 'all' as const, label: '全部', count: inCat.length },
+    { value: 'selected' as const, label: '仅看已选', count: selectedInCat },
+    { value: 'unselected' as const, label: '未选设备', count: inCat.length - selectedInCat },
+  ]
+})
 
 const visibleAssets = computed(() => {
   const base = assets.value.filter(inCategory)
@@ -631,18 +633,8 @@ function markAllTouched(): void {
   touched.end = true
 }
 
-const composing = ref(false)
-
-function onCompositionStart(): void {
-  composing.value = true
-}
-
-function onCompositionEnd(): void {
-  composing.value = false
-}
-
 function onEnter(event: KeyboardEvent): void {
-  if (event.isComposing || composing.value || event.keyCode === 229) {
+  if (isImeComposing(event)) {
     event.preventDefault()
   }
 }
@@ -650,8 +642,10 @@ function onEnter(event: KeyboardEvent): void {
 const submitOpen = ref(false)
 const submitted = ref(false)
 const submittedRequestId = ref('')
+const createdProjectId = ref('')
 const submitting = ref(false)
 const submitNotice = ref<Notice | null>(null)
+let redirectTimer: ReturnType<typeof setTimeout> | null = null
 
 watch(
   () => [form.name, form.start, form.end],
@@ -734,16 +728,23 @@ async function confirmSubmit(): Promise<void> {
     let successText = ''
 
     if (isNewProject.value) {
-      const created = await createProject({
-        name: form.name,
-        planned_start: form.start,
-        planned_end: form.end,
-        description: form.description,
-        member_ids: [...memberIds.value],
-      })
-      redirectProjectId = created.project_id
+      let projectId = createdProjectId.value
+      let projectCode = createdProjectId.value
+      if (!projectId) {
+        const created = await createProject({
+          name: form.name,
+          planned_start: form.start,
+          planned_end: form.end,
+          description: form.description,
+          member_ids: [...memberIds.value],
+        })
+        projectId = created.project_id
+        projectCode = created.project_code
+        createdProjectId.value = created.project_id
+      }
+      redirectProjectId = projectId
       const result = await submitProjectApplication({
-        project_id: created.project_id,
+        project_id: projectId,
         name: form.name,
         planned_start: form.start,
         planned_end: form.end,
@@ -753,7 +754,7 @@ async function confirmSubmit(): Promise<void> {
         application_note: applicationNote(),
       })
       resultRequestId = result.request_id
-      successText = `已新建项目 ${created.project_code} 并提交 ${result.request_id}，等待审批。`
+      successText = `已新建项目 ${projectCode} 并提交 ${result.request_id}，等待审批。`
     } else if (isPendingEditMode.value && targetBatch.value && target.value) {
       const updated = await updatePendingRequest(targetBatch.value.request.request_id, {
         expected_version: targetBatch.value.request.version,
@@ -809,7 +810,9 @@ async function confirmSubmit(): Promise<void> {
       text: successText,
       next: '管理员批准前不生成有效预约；正在返回项目工作台查看状态…',
     }
-    window.setTimeout(() => {
+    if (redirectTimer !== null) clearTimeout(redirectTimer)
+    redirectTimer = setTimeout(() => {
+      redirectTimer = null
       void router.push({ path: '/projects', query: { id: redirectProjectId } })
     }, 900)
   } catch (caught) {
@@ -850,15 +853,20 @@ async function runSuggest(): Promise<void> {
   aiIgnored.value = []
   aiNotice.value = ''
   try {
-    const result = await suggest(aiInput.value)
+    const result = await suggest(aiInput.value, target.value?.project_id)
     if (token !== aiToken) return
-    aiSuggestions.value = result
-    aiState.value = result.length > 0 ? 'success' : 'empty'
+    aiSuggestions.value = result.suggestions
+    if (result.degraded && result.degrade_reason) {
+      aiNotice.value = result.degrade_reason
+    }
+    aiState.value = result.suggestions.length > 0 ? 'success' : 'empty'
   } catch (caught) {
     if (token !== aiToken) return
     const apiError = toApiError(caught)
     aiNotice.value = apiError.message
-    aiState.value = 'error'
+    if (apiError.code === 'AI_TIMEOUT') aiState.value = 'timeout'
+    else if (apiError.code === 'AI_QUOTA_EXCEEDED') aiState.value = 'quota'
+    else aiState.value = 'error'
   }
 }
 
@@ -903,6 +911,14 @@ function adoptSuggestion(id: string): void {
   if (!suggestion) return
   if (!suggestion.matched) {
     aiNotice.value = '这条建议没有匹配到台账型号；请在右侧清单手动选择。'
+    return
+  }
+  if (suggestion.compatibility === 'mismatch') {
+    aiNotice.value = '这条建议与所选机位规格不兼容，请在右侧清单手动核对替换。'
+    return
+  }
+  if (suggestion.compatibility === 'unknown') {
+    aiNotice.value = '这条建议兼容性未核实，禁止一键采纳；请在右侧清单手动确认。'
     return
   }
   if (suggestion.category_code === 'BAT' || suggestion.category_code === 'DAT') {
@@ -958,18 +974,16 @@ function manualSelect(): void {
 const initializedKey = ref('')
 
 watch(
-  () =>
-    `${auth.currentUser?.user_id ?? ''}:${payload.value?.target?.project_id ?? 'NEW'}:${mode.value}:${requestedRequestId.value}`,
-  () => {
-    const current = payload.value
-    const userId = auth.currentUser?.user_id ?? ''
+  () => [payload.value, auth.currentUser?.user_id] as const,
+  ([current, userId]) => {
     if (!current) {
       initializedKey.value = ''
       return
     }
-    const key = `${userId}:${current.target?.project_id ?? 'NEW'}:${mode.value}:${requestedRequestId.value}`
+    const key = `${userId ?? ''}:${current.target?.project_id ?? 'NEW'}:${mode.value}:${requestedRequestId.value}`
     if (initializedKey.value === key) return
     initializedKey.value = key
+    createdProjectId.value = ''
 
     if (!current.target) {
       form.name = ''
@@ -1019,6 +1033,8 @@ watch(
 watch(
   () => [route.query.project, route.query.mode, route.query.request],
   () => {
+    initializedKey.value = ''
+    createdProjectId.value = ''
     void load()
   },
 )
@@ -1029,6 +1045,8 @@ watch(
     aiToken += 1
     aiState.value = 'idle'
     aiNotice.value = ''
+    initializedKey.value = ''
+    createdProjectId.value = ''
     void load()
   },
 )
@@ -1056,21 +1074,10 @@ function retryAll(): void {
   void load()
 }
 
-const narrow = ref(false)
-let media: MediaQueryList | null = null
-
-function syncNarrow(event: MediaQueryList | MediaQueryListEvent): void {
-  narrow.value = event.matches
-}
-
-onMounted(() => {
-  media = window.matchMedia('(max-width: 768px)')
-  narrow.value = media.matches
-  media.addEventListener('change', syncNarrow)
-})
+const narrow = useNarrow()
 
 onBeforeUnmount(() => {
-  media?.removeEventListener('change', syncNarrow)
+  if (redirectTimer !== null) clearTimeout(redirectTimer)
 })
 </script>
 
@@ -1135,8 +1142,6 @@ onBeforeUnmount(() => {
       class="apply__form-wrap"
       novalidate
       @submit.prevent="onSubmit"
-      @compositionstart="onCompositionStart"
-      @compositionend="onCompositionEnd"
       @keydown.enter="onEnter"
     >
       <header class="apply__bar">
@@ -1542,68 +1547,8 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-.apply__head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gf-space-sm);
-}
-
-.apply__title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--gf-space-sm);
-}
-
 .apply__back-icon {
   transform: rotate(180deg);
-}
-
-.apply__lede {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--gf-space-md);
-  color: var(--gf-color-ink-secondary);
-}
-
-/* "负责人 吴成员" is one label-value block: it moves to the next line whole
-   instead of splitting the name ("吴成" / "员"). */
-.apply__lede-nowrap {
-  white-space: nowrap;
-}
-
-.apply__date-hint {
-  margin-top: var(--gf-space-sm);
-}
-
-.apply__banner {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--gf-space-sm);
-  padding: var(--gf-space-sm) var(--gf-space-md);
-  border-radius: var(--gf-radius-sm);
-  font-size: var(--gf-text-micro);
-}
-
-.apply__banner.is-warning {
-  background-color: var(--gf-color-warning-bg);
-  color: var(--gf-color-warning-ink);
-}
-
-.apply__body {
-  display: grid;
-  grid-template-columns: minmax(360px, 440px) minmax(0, 1fr);
-  gap: var(--gf-space-xl);
-  align-items: start;
-}
-
-.apply__left,
-.apply__right {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gf-space-lg);
-  min-width: 0;
 }
 
 .panel {
@@ -1729,59 +1674,6 @@ onBeforeUnmount(() => {
   background-color: var(--gf-color-danger-bg);
 }
 
-.devices__conflict {
-  display: block;
-  margin-top: var(--gf-space-xs);
-  font-size: var(--gf-text-badge);
-  color: var(--gf-color-danger);
-  overflow-wrap: anywhere;
-}
-
-.submit {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gf-space-md);
-  flex-wrap: wrap;
-  margin-top: var(--gf-space-md);
-  padding-top: var(--gf-space-md);
-  border-top: var(--gf-border-width) solid var(--gf-color-hairline);
-}
-
-.submit__reason {
-  max-width: 56ch;
-  font-size: var(--gf-text-micro);
-  color: var(--gf-color-ink-secondary);
-}
-
-.submit__notice {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--gf-space-sm);
-  margin-top: var(--gf-space-md);
-  padding: var(--gf-space-md);
-  border-radius: var(--gf-radius-sm);
-  background-color: var(--gf-color-success-bg);
-  color: var(--gf-color-success-ink);
-}
-
-.submit__notice.is-danger {
-  background-color: var(--gf-color-danger-bg);
-  color: var(--gf-color-danger);
-}
-
-.submit__notice-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gf-space-xs);
-  min-width: 0;
-}
-
-.submit__notice-next {
-  font-size: var(--gf-text-micro);
-  color: var(--gf-color-ink-secondary);
-}
-
 .apply__guide {
   display: flex;
   flex-direction: column;
@@ -1843,20 +1735,8 @@ onBeforeUnmount(() => {
   min-height: 220px;
 }
 
-@media (max-width: 1279px) {
-  .apply__body {
-    grid-template-columns: minmax(320px, 380px) minmax(0, 1fr);
-  }
-}
-
 @media (min-width: 1024px) and (max-width: 1279px) {
   .apply__grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 1023px) {
-  .apply__body {
     grid-template-columns: minmax(0, 1fr);
   }
 }

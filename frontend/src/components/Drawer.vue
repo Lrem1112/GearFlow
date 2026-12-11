@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import type { CSSProperties } from 'vue'
 
 import AppIcon from './AppIcon.vue'
+import { useModalDialog } from '@/composables/useModalDialog'
 
 const props = withDefaults(
   defineProps<{
@@ -23,76 +24,19 @@ const emit = defineEmits<{
 
 const dialogRef = ref<HTMLDialogElement | null>(null)
 const panelRef = ref<HTMLElement | null>(null)
-let pointerDownOutside = false
 
 const panelStyle = computed<CSSProperties>(
   () => ({ '--gf-drawer-width': props.width }) as CSSProperties,
 )
 
-function lockMain(locked: boolean): void {
-  const main = document.getElementById('main')
-  if (!main) return
-  main.classList.toggle('is-locked', locked)
-}
-
-function open(): void {
-  const dialog = dialogRef.value
-  if (!dialog || dialog.open) return
-  dialog.showModal()
-  lockMain(true)
-}
-
-function close(): void {
-  const dialog = dialogRef.value
-  if (!dialog || !dialog.open) return
-  dialog.close()
-}
-
-function requestClose(): void {
-  emit('update:modelValue', false)
-  emit('close')
-}
-
-function isOutsidePanel(event: PointerEvent): boolean {
-  const panel = panelRef.value
-  if (!panel) return false
-  const rect = panel.getBoundingClientRect()
-  return (
-    event.clientX < rect.left ||
-    event.clientX > rect.right ||
-    event.clientY < rect.top ||
-    event.clientY > rect.bottom
-  )
-}
-
-// Both pointerdown and pointerup must land outside: a drag that starts inside never closes.
-function onPointerDown(event: PointerEvent): void {
-  pointerDownOutside = isOutsidePanel(event)
-}
-
-function onPointerUp(event: PointerEvent): void {
-  const shouldClose = pointerDownOutside && isOutsidePanel(event)
-  pointerDownOutside = false
-  if (shouldClose) requestClose()
-}
-
-function onNativeClose(): void {
-  lockMain(false)
-  if (props.modelValue) emit('update:modelValue', false)
-}
-
-watch(
-  () => props.modelValue,
-  (value) => {
-    if (value) void nextTick(open)
-    else close()
+const { requestClose, onPointerDown, onPointerUp, onCancel, onNativeClose } = useModalDialog({
+  dialogRef,
+  panelRef,
+  isOpen: () => props.modelValue,
+  onRequestClose: () => {
+    emit('update:modelValue', false)
+    emit('close')
   },
-  { immediate: true },
-)
-
-onBeforeUnmount(() => {
-  lockMain(false)
-  close()
 })
 </script>
 
@@ -104,6 +48,7 @@ onBeforeUnmount(() => {
     :aria-label="title"
     @pointerdown="onPointerDown"
     @pointerup="onPointerUp"
+    @cancel="onCancel"
     @close="onNativeClose"
   >
     <section ref="panelRef" class="gf-drawer__panel" data-testid="drawer" :style="panelStyle">

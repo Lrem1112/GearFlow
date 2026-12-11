@@ -259,4 +259,6 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   create_account: '创建账号',
   update_account: '更新账号',
   reopen_draft: '转草稿修改',
+  complete_repair: '维修回库',
+  retire_device: '设备弃用',
 }

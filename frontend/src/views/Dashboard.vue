@@ -32,7 +32,7 @@ import {
   REQUEST_TYPE_LABELS,
 } from '@/types/labels'
 import type { Tone } from '@/types/labels'
-import { formatDateRangeCompact } from '@/utils/format'
+import { formatDateRangeCompact, formatDateTime } from '@/utils/format'
 
 interface PendingRow {
   project: Project
@@ -304,11 +304,6 @@ const checkoutGroups = computed<CheckoutGroup[]>(() => {
   return groups
 })
 
-function stamp(iso: string | null): string {
-  if (!iso) return '—'
-  return iso.replace('T', ' ').slice(0, 16)
-}
-
 function startLabel(row: NearRow): string {
   if (row.daysToStart === 0) return '今日开机'
   if (row.daysToStart > 0) return String(row.daysToStart) + ' 天后开机'
@@ -579,7 +574,7 @@ function startLabel(row: NearRow): string {
                 </span>
               </div>
               <div class="drill__line drill__line--meta">
-                <span>提交 {{ stamp(row.batch.request.submitted_at) }}</span>
+                <span>提交 {{ formatDateTime(row.batch.request.submitted_at) }}</span>
                 <span class="drill__spacer" />
                 <StatusBadge
                   :tone="row.batch.gate.ok ? 'success' : 'warning'"

@@ -12,6 +12,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import type { SystemRole, User } from '@/types/entities'
 import { SYSTEM_ROLE_LABELS } from '@/types/labels'
+import { formatDateTime } from '@/utils/format'
 
 const ROLE_ORDER: SystemRole[] = ['system_admin', 'equipment_manager', 'member']
 
@@ -36,7 +37,7 @@ const disabledCount = computed(() => view.value.length - enabledCount.value)
 
 function lastLoginLabel(value: string | null): string {
   if (!value) return '从未登录'
-  return value.replace('T', ' ').slice(0, 16)
+  return formatDateTime(value)
 }
 
 function isSelf(user: User): boolean {

@@ -7,12 +7,12 @@ import Drawer from './Drawer.vue'
 import StatePanel from './StatePanel.vue'
 import StatusBadge from './StatusBadge.vue'
 import { listInbox } from '@/api'
-import type { ApiError } from '@/api'
 import { useResource } from '@/composables/useResource'
 import { useUiStore } from '@/stores/ui'
 import type { InboxItem } from '@/types/entities'
 import { INBOX_KIND_LABELS, INBOX_KIND_TONE } from '@/types/labels'
 import type { StateVariant } from '@/types/ui'
+import { errorReason } from '@/utils/errorCopy'
 import { formatDateTime } from '@/utils/format'
 
 const props = defineProps<{ modelValue: boolean }>()
@@ -48,14 +48,6 @@ const description = computed(() => {
   return `待你确认的调配、遗失与受阻预约提醒 · ${items.value.length} 条`
 })
 
-/** Demo overrides carry operator-facing text; screens show a user-facing reason instead. */
-function errorReason(error: ApiError | null): string {
-  if (!error) return ''
-  if (error.code === 'DEMO_ERROR') return '服务暂时不可用，请稍后重试。'
-  if (error.code === 'DEMO_FORBIDDEN') return '当前账号无权访问该页。'
-  return error.message
-}
-
 const errorVariant = computed<StateVariant>(() =>
   error.value?.code === 'FORBIDDEN' || error.value?.code === 'DEMO_FORBIDDEN' ? 'forbidden' : 'error',
 )
@@ -73,6 +65,13 @@ function goConfirm(item: InboxItem): void {
   open.value = false
   if (item.kind === 'reservation_disrupted') {
     void router.push({ path: '/projects', query: { id: item.project_id, tab: 'lines' } })
+    return
+  }
+  if (item.kind === 'loss_confirmation') {
+    void router.push({
+      path: '/projects',
+      query: { id: item.project_id, loss: item.line_id ?? item.inbox_id },
+    })
     return
   }
   const query: Record<string, string> = { id: item.project_id }

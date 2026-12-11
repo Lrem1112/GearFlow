@@ -12,6 +12,7 @@ import {
   REVIEW_RESULT_LABELS,
   REVIEW_RESULT_TONE,
 } from '@/types/labels'
+import { formatDateRangeCompact } from '@/utils/format'
 
 const props = defineProps<{
   batches: Batch[]
@@ -24,13 +25,7 @@ const emit = defineEmits<{
   (event: 'cancel', line: BorrowLineView): void
 }>()
 
-const cancellableStatuses = ['pending_review', 'ready_for_checkout']
-
-/** Same-year ranges drop the repeated year so the date column never wraps. */
-function compactRange(start: string, end: string): string {
-  if (start.slice(0, 4) === end.slice(0, 4)) return start + ' → ' + end.slice(5)
-  return start + ' → ' + end
-}
+const cancellableStatuses = ['pending_review', 'awaiting_confirmation', 'ready_for_checkout']
 
 function requestStatusOf(line: BorrowLineView): RequestStatus | null {
   return props.batches.find((batch) => batch.request.request_id === line.request_id)?.request
@@ -117,7 +112,7 @@ function cancelDisabledReason(line: BorrowLineView): string {
             </td>
             <td>
               <span class="gf-num lines__dates">
-                {{ compactRange(line.planned_start, line.planned_end) }}
+                {{ formatDateRangeCompact(line.planned_start, line.planned_end) }}
               </span>
             </td>
             <td class="col-review">
@@ -231,10 +226,6 @@ function cancelDisabledReason(line: BorrowLineView): string {
   gap: var(--gf-space-xs);
 }
 
-.lines__state {
-  display: inline-flex;
-}
-
 .lines__status-cell {
   display: flex;
   flex-wrap: wrap;
@@ -269,10 +260,6 @@ function cancelDisabledReason(line: BorrowLineView): string {
   .col-model,
   .col-review {
     display: none;
-  }
-
-  .lines__touch {
-    min-height: var(--gf-control-height-touch);
   }
 
   .lines__group th {

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 
 import AppIcon from '../AppIcon.vue'
+import { useModalDialog } from '@/composables/useModalDialog'
 import type { User } from '@/types/entities'
 
 /**
@@ -27,7 +28,6 @@ const draft = ref<string[]>([])
 const query = ref('')
 const dialogRef = ref<HTMLDialogElement | null>(null)
 const panelRef = ref<HTMLElement | null>(null)
-let pointerDownOutside = false
 
 const candidates = computed(() =>
   props.options.filter((user) => user.enabled && user.user_id !== props.excludeId),
@@ -71,49 +71,16 @@ function remove(id: string): void {
   )
 }
 
-function lockMain(locked: boolean): void {
-  const main = document.getElementById('main')
-  if (!main) return
-  main.classList.toggle('is-locked', locked)
-}
-
-function isOutsidePanel(event: PointerEvent): boolean {
-  const panel = panelRef.value
-  if (!panel) return false
-  const rect = panel.getBoundingClientRect()
-  return (
-    event.clientX < rect.left ||
-    event.clientX > rect.right ||
-    event.clientY < rect.top ||
-    event.clientY > rect.bottom
-  )
-}
-
-function onPointerDown(event: PointerEvent): void {
-  pointerDownOutside = isOutsidePanel(event)
-}
-
-function onPointerUp(event: PointerEvent): void {
-  const shouldClose = pointerDownOutside && isOutsidePanel(event)
-  pointerDownOutside = false
-  if (shouldClose) open.value = false
-}
-
-function onNativeClose(): void {
-  lockMain(false)
-  if (open.value) open.value = false
-}
-
-watch(open, (value) => {
-  const dialog = dialogRef.value
-  if (!dialog) return
-  if (value && !dialog.open) {
-    dialog.showModal()
-    lockMain(true)
-    void nextTick(() => dialog.querySelector<HTMLElement>('input')?.focus())
-  } else if (!value && dialog.open) {
-    dialog.close()
-  }
+const { onPointerDown, onPointerUp, onCancel, onNativeClose } = useModalDialog({
+  dialogRef,
+  panelRef,
+  isOpen: () => open.value,
+  onRequestClose: () => {
+    open.value = false
+  },
+  onAfterOpen: () => {
+    void nextTick(() => dialogRef.value?.querySelector<HTMLElement>('input')?.focus())
+  },
 })
 </script>
 
@@ -149,6 +116,7 @@ watch(open, (value) => {
       aria-label="选择小组成员"
       @pointerdown="onPointerDown"
       @pointerup="onPointerUp"
+      @cancel="onCancel"
       @close="onNativeClose"
     >
       <section ref="panelRef" class="members__panel">

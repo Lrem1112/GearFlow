@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { nextTick, ref } from 'vue'
 
 import AppIcon from '@/components/AppIcon.vue'
+import { useModalDialog } from '@/composables/useModalDialog'
 
 const props = withDefaults(
   defineProps<{
@@ -35,77 +36,19 @@ const emit = defineEmits<{
 const dialogRef = ref<HTMLDialogElement | null>(null)
 const panelRef = ref<HTMLElement | null>(null)
 const cancelRef = ref<HTMLButtonElement | null>(null)
-let pointerDownOutside = false
 
-function lockMain(locked: boolean): void {
-  const main = document.getElementById('main')
-  if (!main) return
-  main.classList.toggle('is-locked', locked)
-}
-
-function show(): void {
-  const dialog = dialogRef.value
-  if (!dialog || dialog.open) return
-  dialog.showModal()
-  lockMain(true)
-  void nextTick(() => cancelRef.value?.focus())
-}
-
-function close(): void {
-  const dialog = dialogRef.value
-  if (!dialog || !dialog.open) return
-  dialog.close()
-}
-
-function requestClose(): void {
-  emit('update:open', false)
-  emit('cancel')
-}
-
-function onCancel(event: Event): void {
-  event.preventDefault()
-  requestClose()
-}
-
-function onNativeClose(): void {
-  lockMain(false)
-  if (props.open) emit('update:open', false)
-}
-
-function isOutsidePanel(event: PointerEvent): boolean {
-  const panel = panelRef.value
-  if (!panel) return false
-  const rect = panel.getBoundingClientRect()
-  return (
-    event.clientX < rect.left ||
-    event.clientX > rect.right ||
-    event.clientY < rect.top ||
-    event.clientY > rect.bottom
-  )
-}
-
-function onPointerDown(event: PointerEvent): void {
-  pointerDownOutside = isOutsidePanel(event)
-}
-
-function onPointerUp(event: PointerEvent): void {
-  const shouldClose = pointerDownOutside && isOutsidePanel(event)
-  pointerDownOutside = false
-  if (shouldClose) requestClose()
-}
-
-watch(
-  () => props.open,
-  (value) => {
-    if (value) void nextTick(show)
-    else close()
+const { requestClose, onPointerDown, onPointerUp, onCancel, onNativeClose } = useModalDialog({
+  dialogRef,
+  panelRef,
+  isOpen: () => props.open,
+  busy: () => props.busy,
+  onRequestClose: () => {
+    emit('update:open', false)
+    emit('cancel')
   },
-  { immediate: true },
-)
-
-onBeforeUnmount(() => {
-  lockMain(false)
-  close()
+  onAfterOpen: () => {
+    void nextTick(() => cancelRef.value?.focus())
+  },
 })
 </script>
 

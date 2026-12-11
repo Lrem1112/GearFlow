@@ -2,6 +2,10 @@ import type {
   AccessoryCheckSnapshot,
   AccessoryInput,
   AccessoryItem,
+  AdminOverview,
+  AdminTodoItem,
+  AdminTodoKind,
+  AdminTodoPage,
   AmendInspectionInput,
   AssetDetail,
   AssetView,
@@ -50,13 +54,13 @@ import type {
   SubmitProjectApplicationResult,
   SubmitSupplementInput,
   Suggestion,
+  SuggestResponse,
   UpdateAccountInput,
   UpdatePendingRequestInput,
   UploadEvidenceInput,
   User,
   VideoMode,
 } from '../types/entities'
-import { DEMO_TODAY } from '../types/entities'
 import type { SeedData } from '../mock/types'
 import { useAuthStore } from '../stores/auth'
 import { useDataStore } from '../stores/data'
@@ -99,7 +103,7 @@ function sleep(ms: number = MOCK_LATENCY_MS): Promise<void> {
 function demoNow(): string {
   const now = new Date()
   const pad = (value: number): string => String(value).padStart(2, '0')
-  return `${DEMO_TODAY}T${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}+08:00`
+  return `${currentDemoDate()}T${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}+08:00`
 }
 
 function nextId(prefix: string, ids: string[]): string {
@@ -853,7 +857,7 @@ function maybeCompleteRequest(s: SeedData, request: BorrowRequest): void {
  * Auth
  * ------------------------------------------------------------------ */
 
-export async function login(accountId: string): Promise<User> {
+export async function login(accountId: string, _password?: string): Promise<User> {
   await sleep()
   const s = store()
   const needle = accountId.trim().toLowerCase()
@@ -868,6 +872,14 @@ export async function login(accountId: string): Promise<User> {
 
 export async function logout(): Promise<void> {
   await sleep()
+}
+
+export async function getMe(): Promise<User> {
+  return read(() => ({ ...actor() }))
+}
+
+export async function getCsrf(): Promise<void> {
+  await sleep(20)
 }
 
 /** Extension: P0 demo picker and P10 account list; no business mutation. */
@@ -978,11 +990,12 @@ export async function submitProjectApplication(
     if (name.length < 2 || name.length > 40) {
       throw new ApiError('FORM_INVALID', '项目名需为 2–40 个字')
     }
+    const today = currentDemoDate()
     if (!isValidIsoDate(input.planned_start) || !isValidIsoDate(input.planned_end)) {
       throw new ApiError('FORM_INVALID', '档期格式必须为 YYYY-MM-DD')
     }
-    if (input.planned_start < DEMO_TODAY) {
-      throw new ApiError('FORM_INVALID', '开始日期不能早于今天（' + DEMO_TODAY + '）')
+    if (input.planned_start < today) {
+      throw new ApiError('FORM_INVALID', '开始日期不能早于今天（' + today + '）')
     }
     if (input.planned_end < input.planned_start) {
       throw new ApiError('FORM_INVALID', '结束日期不能早于开始日期')
@@ -1447,6 +1460,13 @@ export async function updatePendingRequest(
       }
     }
 
+    // Compute maxLine BEFORE removing active lines so newly allocated IDs never collide or reuse deleted IDs.
+    let maxLine = 0
+    for (const line of s.borrow_lines) {
+      const match = /(\d+)$/.exec(line.line_id)
+      if (match && match[1]) maxLine = Math.max(maxLine, Number(match[1]))
+    }
+
     // Remove previous non-cancelled lines of this pending request and write updated set.
     for (let index = s.borrow_lines.length - 1; index >= 0; index -= 1) {
       const line = s.borrow_lines[index]
@@ -1455,11 +1475,6 @@ export async function updatePendingRequest(
       }
     }
 
-    let maxLine = 0
-    for (const line of s.borrow_lines) {
-      const match = /(\d+)$/.exec(line.line_id)
-      if (match && match[1]) maxLine = Math.max(maxLine, Number(match[1]))
-    }
     const now = demoNow()
     input.instance_ids.forEach((instanceId, index) => {
       const prev = oldByInstance.get(instanceId)
@@ -1511,7 +1526,7 @@ export async function updatePendingRequest(
   })
 }
 
-export async function recordReview(lineId: string): Promise<void> {
+export async function recordReview(lineId: string, expectedRevision?: number): Promise<void> {
   return write(() => {
     const user = requireManager()
     const s = store()
@@ -1520,7 +1535,16 @@ export async function recordReview(lineId: string): Promise<void> {
     const project = findProject(s, request.project_id)
     requireNonLeadManager(project, user)
     if (request.request_status !== 'pending_approval') {
-      throw new ApiError('BATCH_STATE_INVALID', '只有待审批批次可以核查')
+      throw new ApiError('BATCH_STATE_INVALID', '只有待审批批次可以核查', {
+        currentVersion: request.version,
+        latestState: buildBatch(s, request),
+      })
+    }
+    if (expectedRevision !== undefined && line.revision !== expectedRevision) {
+      throw new ApiError('CONFLICT_VERSION', '该明细已被修改，请刷新最新核查状态后再试', {
+        currentVersion: line.revision,
+        latestState: lineView(s, line),
+      })
     }
     if (line.line_status === 'awaiting_confirmation') {
       throw new ApiError('GATE_CONFIRMATION_PENDING', '该明细等待负责人确认，暂不能核查')
@@ -1529,12 +1553,19 @@ export async function recordReview(lineId: string): Promise<void> {
       throw new ApiError('LINE_STATE_INVALID', '该明细已核查通过')
     }
     line.review_result = 'passed'
-    appendAudit(s, user.user_id, 'record_review', 'line', line.line_id, `${line.instance_id} 核查通过`)
+    appendAudit(
+      s,
+      user.user_id,
+      'record_review',
+      'line',
+      line.line_id,
+      `${findInstance(s, line.instance_id).asset_code} 核查通过`,
+    )
   })
 }
 
 /** Extension: P3 「取消核查」; only the review flag is reset. */
-export async function clearReview(lineId: string): Promise<void> {
+export async function clearReview(lineId: string, expectedRevision?: number): Promise<void> {
   return write(() => {
     const user = requireManager()
     const s = store()
@@ -1543,14 +1574,33 @@ export async function clearReview(lineId: string): Promise<void> {
     const project = findProject(s, request.project_id)
     requireNonLeadManager(project, user)
     if (request.request_status !== 'pending_approval') {
-      throw new ApiError('BATCH_STATE_INVALID', '只有待审批批次可以取消核查')
+      throw new ApiError('BATCH_STATE_INVALID', '只有待审批批次可以取消核查', {
+        currentVersion: request.version,
+        latestState: buildBatch(s, request),
+      })
+    }
+    if (expectedRevision !== undefined && line.revision !== expectedRevision) {
+      throw new ApiError('CONFLICT_VERSION', '该明细已被修改，请刷新后再试', {
+        currentVersion: line.revision,
+        latestState: lineView(s, line),
+      })
     }
     line.review_result = 'unreviewed'
-    appendAudit(s, user.user_id, 'record_review', 'line', line.line_id, `${line.instance_id} 取消核查`)
+    appendAudit(
+      s,
+      user.user_id,
+      'record_review',
+      'line',
+      line.line_id,
+      `${findInstance(s, line.instance_id).asset_code} 取消核查`,
+    )
   })
 }
 
-export async function batchReview(batchId: string): Promise<{ affected: number }> {
+export async function batchReview(
+  batchId: string,
+  expectedVersion?: number,
+): Promise<{ affected: number }> {
   return write(() => {
     const user = requireManager()
     const s = store()
@@ -1558,14 +1608,23 @@ export async function batchReview(batchId: string): Promise<{ affected: number }
     const project = findProject(s, request.project_id)
     requireNonLeadManager(project, user)
     if (request.request_status !== 'pending_approval') {
-      throw new ApiError('BATCH_STATE_INVALID', '只有待审批批次可以批量核查')
+      throw new ApiError('BATCH_STATE_INVALID', '只有待审批批次可以批量核查', {
+        currentVersion: request.version,
+        latestState: buildBatch(s, request),
+      })
+    }
+    if (expectedVersion !== undefined && request.version !== expectedVersion) {
+      throw new ApiError('CONFLICT_VERSION', '清单版本已变化，请刷新后再批量核查', {
+        currentVersion: request.version,
+        latestState: buildBatch(s, request),
+      })
     }
     const targets = s.borrow_lines.filter(
       (line) =>
         line.request_id === batchId &&
         line.line_status !== 'cancelled' &&
         line.review_result === 'unreviewed' &&
-        line.lead_confirmation === 'not_applicable',
+        (line.lead_confirmation === 'not_applicable' || line.lead_confirmation === 'accepted'),
     )
     for (const line of targets) line.review_result = 'passed'
     appendAudit(
@@ -1580,7 +1639,7 @@ export async function batchReview(batchId: string): Promise<{ affected: number }
   })
 }
 
-export async function approveBatch(batchId: string, version: number): Promise<void> {
+export async function approveBatch(batchId: string, version: number): Promise<Batch> {
   return write(() => {
     const user = requireManager()
     const s = store()
@@ -1591,6 +1650,10 @@ export async function approveBatch(batchId: string, version: number): Promise<vo
       throw new ApiError(
         'BATCH_STATE_INVALID',
         `该申请当前为「${REQUEST_STATUS_LABELS[request.request_status]}」，不能批准`,
+        {
+          currentVersion: request.version,
+          latestState: buildBatch(s, request),
+        },
       )
     }
     if (request.version !== version) {
@@ -1648,10 +1711,15 @@ export async function approveBatch(batchId: string, version: number): Promise<vo
       request.request_id,
       '整单批准，写入有效预约',
     )
+    return buildBatch(s, request)
   })
 }
 
-export async function rejectBatch(batchId: string, reason: string): Promise<void> {
+export async function rejectBatch(
+  batchId: string,
+  reason: string,
+  expectedVersion?: number,
+): Promise<Batch> {
   return write(() => {
     const user = requireManager()
     const s = store()
@@ -1659,7 +1727,16 @@ export async function rejectBatch(batchId: string, reason: string): Promise<void
     const project = findProject(s, request.project_id)
     requireNonLeadManager(project, user)
     if (request.request_status !== 'pending_approval') {
-      throw new ApiError('BATCH_STATE_INVALID', '只有待审批批次可以驳回')
+      throw new ApiError('BATCH_STATE_INVALID', '只有待审批批次可以驳回', {
+        currentVersion: request.version,
+        latestState: buildBatch(s, request),
+      })
+    }
+    if (expectedVersion !== undefined && request.version !== expectedVersion) {
+      throw new ApiError('CONFLICT_VERSION', '清单版本已变化，请刷新后再驳回', {
+        currentVersion: request.version,
+        latestState: buildBatch(s, request),
+      })
     }
     if (!reason.trim()) {
       throw new ApiError('REASON_REQUIRED', '驳回必须填写理由')
@@ -1668,16 +1745,37 @@ export async function rejectBatch(batchId: string, reason: string): Promise<void
     request.reject_reason = reason.trim()
     request.decided_at = demoNow()
     request.version += 1
+    if (request.request_type === 'initial') {
+      project.project_status = 'rejected'
+    }
+    const lineIds = new Set<string>()
     for (const line of s.borrow_lines.filter(
       (item) => item.request_id === batchId && item.line_status !== 'cancelled',
     )) {
       line.line_status = 'rejected'
+      lineIds.add(line.line_id)
+    }
+    for (const item of s.inbox_items) {
+      if (
+        item.line_id &&
+        lineIds.has(item.line_id) &&
+        item.kind === 'change_confirmation' &&
+        item.status === 'pending'
+      ) {
+        item.status = 'handled'
+      }
     }
     appendAudit(s, user.user_id, 'reject', 'request', request.request_id, reason.trim())
+    return buildBatch(s, request)
   })
 }
 
-export async function requestChange(lineId: string, newInstanceId: string): Promise<void> {
+export async function requestChange(
+  lineId: string,
+  newInstanceId: string,
+  expectedRevision?: number,
+  reason?: string,
+): Promise<BorrowLineView> {
   return write(() => {
     const user = requireManager()
     const s = store()
@@ -1686,11 +1784,21 @@ export async function requestChange(lineId: string, newInstanceId: string): Prom
     const project = projectOfRequest(s, line.request_id)
     requireNonLeadManager(project, user)
     if (request.request_status !== 'pending_approval') {
-      throw new ApiError('BATCH_STATE_INVALID', '只有待审批批次可以调配实例')
+      throw new ApiError('BATCH_STATE_INVALID', '只有待审批批次可以调配实例', {
+        currentVersion: request.version,
+        latestState: buildBatch(s, request),
+      })
+    }
+    if (expectedRevision !== undefined && line.revision !== expectedRevision) {
+      throw new ApiError('CONFLICT_VERSION', '该明细已被修改，请刷新后再调配', {
+        currentVersion: line.revision,
+        latestState: lineView(s, line),
+      })
     }
     if (line.instance_id === newInstanceId) {
       throw new ApiError('LINE_STATE_INVALID', '新实例与当前实例相同')
     }
+    const fromInstance = findInstance(s, line.instance_id)
     const instance = findInstance(s, newInstanceId)
     if (instance.physical_status !== 'available') {
       throw new ApiError(
@@ -1698,22 +1806,25 @@ export async function requestChange(lineId: string, newInstanceId: string): Prom
         `${instance.asset_code} 当前为「${PHYSICAL_STATUS_LABELS[instance.physical_status]}」，暂不可借用`,
       )
     }
-    const fromCode = line.instance_id
-    line.previous_instance_id = fromCode
+    const fromId = line.instance_id
+    const fromCode = fromInstance.asset_code
+    const nextCode = instance.asset_code
+    line.previous_instance_id = fromId
     line.instance_id = newInstanceId
     line.revision += 1
     line.review_result = 'unreviewed'
     line.lead_confirmation = 'pending'
     line.line_status = 'awaiting_confirmation'
-    line.change_reason = `原 ${fromCode} 不可用，管理员调配 ${newInstanceId}`
+    line.change_reason = reason?.trim() || `原 ${fromCode} 不可用，管理员调配 ${nextCode}`
     request.version += 1
 
     const existing = s.inbox_items.find(
       (item) => item.line_id === line.line_id && item.status === 'pending',
     )
     if (existing) {
-      existing.summary = `${newInstanceId} 调配待你确认`
-      existing.detail = `原 ${fromCode} 调配为 ${newInstanceId}，档期 ${line.planned_start} 至 ${line.planned_end}。`
+      existing.asset_code = nextCode
+      existing.summary = `${nextCode} 调配待你确认`
+      existing.detail = `原 ${fromCode} 调配为 ${nextCode}，档期 ${line.planned_start} 至 ${line.planned_end}。`
       existing.created_at = demoNow()
     } else {
       s.inbox_items.push({
@@ -1725,9 +1836,9 @@ export async function requestChange(lineId: string, newInstanceId: string): Prom
         project_id: project.project_id,
         project_name: project.name,
         line_id: line.line_id,
-        asset_code: newInstanceId,
-        summary: `${newInstanceId} 调配待你确认`,
-        detail: `原 ${fromCode} 调配为 ${newInstanceId}，档期 ${line.planned_start} 至 ${line.planned_end}。`,
+        asset_code: nextCode,
+        summary: `${nextCode} 调配待你确认`,
+        detail: `原 ${fromCode} 调配为 ${nextCode}，档期 ${line.planned_start} 至 ${line.planned_end}。`,
         target_user_id: project.equipment_lead_id,
         status: 'pending',
         created_at: demoNow(),
@@ -1739,14 +1850,17 @@ export async function requestChange(lineId: string, newInstanceId: string): Prom
       'propose_change',
       'line',
       line.line_id,
-      `${fromCode} → ${newInstanceId}，等待负责人确认`,
+      `${fromCode} → ${nextCode}，等待负责人确认`,
     )
+    return lineView(s, line)
   })
 }
 
 export async function confirmChange(
   confirmationId: string,
   decision: LeadDecision,
+  expectedRevision?: number,
+  note?: string,
 ): Promise<void> {
   return write(() => {
     const user = actor()
@@ -1765,7 +1879,16 @@ export async function confirmChange(
     const project = projectOfRequest(s, line.request_id)
     requireProjectLead(project, user)
     if (request.request_status !== 'pending_approval') {
-      throw new ApiError('BATCH_STATE_INVALID', '该申请已不在待审批状态')
+      throw new ApiError('BATCH_STATE_INVALID', '该申请已不在待审批状态', {
+        currentVersion: request.version,
+        latestState: buildBatch(s, request),
+      })
+    }
+    if (expectedRevision !== undefined && line.revision !== expectedRevision) {
+      throw new ApiError('CONFLICT_VERSION', '调配记录已变化，请刷新后再确认', {
+        currentVersion: line.revision,
+        latestState: lineView(s, line),
+      })
     }
     if (line.lead_confirmation !== 'pending') {
       throw new ApiError('LINE_STATE_INVALID', '该变更已处理或无需确认')
@@ -1780,7 +1903,7 @@ export async function confirmChange(
       decision,
       confirmed_by: user.user_id,
       confirmed_at: demoNow(),
-      note: decision === 'accepted' ? '负责人接受调配' : '负责人拒绝调配',
+      note: note?.trim() || (decision === 'accepted' ? '负责人接受调配' : '负责人拒绝调配'),
     }
     s.lead_confirmations.push(record)
     line.lead_confirmation = decision
@@ -1801,7 +1924,7 @@ export async function confirmChange(
   })
 }
 
-export async function cancelLine(lineId: string): Promise<void> {
+export async function cancelLine(lineId: string, expectedRevision?: number): Promise<void> {
   return write(() => {
     const user = actor()
     const s = store()
@@ -1810,6 +1933,12 @@ export async function cancelLine(lineId: string): Promise<void> {
     const project = projectOfRequest(s, line.request_id)
     if (user.system_role !== 'equipment_manager' && project.equipment_lead_id !== user.user_id) {
       throw new ApiError('FORBIDDEN', '仅设备库管理员或本项目负责人可以取消预约明细')
+    }
+    if (expectedRevision !== undefined && line.revision !== expectedRevision) {
+      throw new ApiError('CONFLICT_VERSION', '该明细已被修改，请刷新后再试', {
+        currentVersion: line.revision,
+        latestState: lineView(s, line),
+      })
     }
     if (line.line_status === 'checked_out' || line.line_status === 'awaiting_inspection') {
       throw new ApiError('LINE_STATE_INVALID', '已出库的设备不能取消，请走归还或遗失流程')
@@ -1820,9 +1949,21 @@ export async function cancelLine(lineId: string): Promise<void> {
     if (request.request_status === 'draft') {
       throw new ApiError('BATCH_STATE_INVALID', '草稿清单请在立项填报页调整，这里不办理取消')
     }
+    if (request.request_status === 'pending_approval') {
+      request.version += 1
+    }
     line.line_status = 'cancelled'
     releaseReservation(s, line.line_id)
     closeDisruptionOnCancel(s, line.line_id, user.user_id)
+    for (const item of s.inbox_items) {
+      if (
+        item.line_id === line.line_id &&
+        item.kind === 'change_confirmation' &&
+        item.status === 'pending'
+      ) {
+        item.status = 'handled'
+      }
+    }
     maybeCompleteRequest(s, request)
     if (
       request.request_status === 'cancelled' &&
@@ -1957,27 +2098,31 @@ export async function checkout(lineIds: string[], proof: CheckoutProof): Promise
         )
       }
       if (line.line_status !== 'ready_for_checkout') {
+        const code = findInstance(s, line.instance_id).asset_code
         throw new ApiError(
           'LINE_STATE_INVALID',
-          `${line.instance_id} 当前为「${LINE_STATUS_LABELS[line.line_status]}」，不能出库`,
+          `${code} 当前为「${LINE_STATUS_LABELS[line.line_status]}」，不能出库`,
         )
       }
       if (openDisruptionForLine(s, line.line_id)) {
+        const code = findInstance(s, line.instance_id).asset_code
         throw new ApiError(
           'RESERVATION_DISRUPTED',
-          `${line.instance_id} 原预约处于受阻状态，需维修完成后复核放行或取消换机`,
+          `${code} 原预约处于受阻状态，需维修完成后复核放行或取消换机`,
         )
       }
       if (today < line.planned_start) {
+        const code = findInstance(s, line.instance_id).asset_code
         throw new ApiError(
           'OUT_OF_BOOKING_WINDOW',
-          `${line.instance_id} 预约开始日为 ${line.planned_start}，未到取机日期，禁止提前出库`,
+          `${code} 预约开始日为 ${line.planned_start}，未到取机日期，禁止提前出库`,
         )
       }
       if (today > line.planned_end) {
+        const code = findInstance(s, line.instance_id).asset_code
         throw new ApiError(
           'OUT_OF_BOOKING_WINDOW',
-          `${line.instance_id} 已超过预约结束日 ${line.planned_end}，逾期不可出库，请取消后重新申请`,
+          `${code} 已超过预约结束日 ${line.planned_end}，逾期不可出库，请取消后重新申请`,
         )
       }
       const instance = findInstance(s, line.instance_id)
@@ -2068,45 +2213,70 @@ export async function receive(lineIds: string[], input: ReceiveInput = {}): Prom
     const user = requireManager()
     const s = store()
     if (lineIds.length === 0) throw new ApiError('LINE_STATE_INVALID', '请至少勾选一件设备')
-    const evidenceIds = input.evidence_ids ?? []
+    const evidenceIds = [...new Set(input.evidence_ids ?? [])]
     const locationDescription = input.location_description?.trim() || null
-    const lines = lineIds.map((lineId) => findLine(s, lineId))
-    for (const line of lines) {
-      if (line.line_status !== 'checked_out') {
-        throw new ApiError('LINE_STATE_INVALID', `${line.instance_id} 当前不是已出库状态`)
+    for (const id of evidenceIds) {
+      const evidence = findEvidence(s, id)
+      if (evidence.upload_status !== 'uploaded') {
+        throw new ApiError('GATE_EVIDENCE_REQUIRED', '照片还没有上传成功，请重新上传')
       }
     }
-    for (const line of lines) {
+
+    const lines = lineIds.map((lineId) => findLine(s, lineId))
+    // Validate all lines and evidence atomically before mutating any state.
+    const prepared = lines.map((line) => {
       const instance = findInstance(s, line.instance_id)
-      // The lead's declaration already carries the batch location/photo; the
-      // warehouse only confirms receipt instead of re-typing it.
+      if (line.line_status !== 'checked_out') {
+        throw new ApiError('LINE_STATE_INVALID', `${instance.asset_code} 当前不是已出库状态`)
+      }
       const declaration = line.return_id
         ? s.return_declarations.find((item) => item.return_id === line.return_id)
         : null
       const lineLocation = locationDescription ?? declaration?.location_description ?? null
       const lineEvidence =
-        evidenceIds.length > 0 ? evidenceIds : (declaration?.evidence_ids ?? [])
+        evidenceIds.length > 0 ? evidenceIds : [...new Set(declaration?.evidence_ids ?? [])]
       if (!lineLocation && lineEvidence.length === 0) {
         throw new ApiError(
           'GATE_EVIDENCE_REQUIRED',
           `${instance.asset_code} 缺少归还地点或照片：签收前请补一个归还地点`,
         )
       }
+      for (const id of lineEvidence) {
+        const evidence = findEvidence(s, id)
+        if (evidence.upload_status !== 'uploaded') {
+          throw new ApiError('GATE_EVIDENCE_REQUIRED', '存在未上传成功的归还照片，请重新上传')
+        }
+      }
+      return { line, instance, lineLocation, lineEvidence }
+    })
+
+    const occurredAt = demoNow()
+    let anchorRecordId: string | null = null
+    for (const { line, instance, lineLocation, lineEvidence } of prepared) {
       line.line_status = 'awaiting_inspection'
       instance.physical_status = 'awaiting_inspection'
+      const recordId = nextId(
+        'HND',
+        s.handover_records.map((item) => item.record_id),
+      )
+      if (!anchorRecordId) anchorRecordId = recordId
       s.handover_records.push({
-        record_id: nextId(
-          'HND',
-          s.handover_records.map((item) => item.record_id),
-        ),
+        record_id: recordId,
         line_id: line.line_id,
         kind: 'receive',
         operator_id: user.user_id,
-        occurred_at: demoNow(),
+        occurred_at: occurredAt,
         location_description: lineLocation,
         evidence_id: lineEvidence[0] ?? null,
         evidence_ids: lineEvidence,
       })
+      for (const id of lineEvidence) {
+        const evidence = findEvidence(s, id)
+        if (!evidence.target_type) {
+          evidence.target_type = 'handover'
+          evidence.target_id = recordId
+        }
+      }
       appendAudit(s, user.user_id, 'receive', 'line', line.line_id, '确认收到，转待验收')
     }
   })
@@ -2119,7 +2289,7 @@ export async function recordReturnEvidence(
   return write(() => {
     const user = requireManager()
     const s = store()
-    const evidenceIds = input.evidence_ids ?? []
+    const evidenceIds = [...new Set(input.evidence_ids ?? [])]
     const location = input.location_description?.trim() || null
     if (evidenceIds.length === 0 && !location) {
       throw new ApiError('FORM_INVALID', '请上传照片或填写位置描述')
@@ -2130,18 +2300,26 @@ export async function recordReturnEvidence(
         throw new ApiError('GATE_EVIDENCE_REQUIRED', '照片还没有上传成功，请重新上传')
       }
     }
-    let touched = 0
-    for (const lineId of lineIds) {
-      const record = s.handover_records.find(
-        (item) => item.line_id === lineId && item.kind === 'receive',
+    const matchedRecords = lineIds
+      .map((lineId) =>
+        s.handover_records.find((item) => item.line_id === lineId && item.kind === 'receive'),
       )
-      if (!record) continue
+      .filter((record): record is HandoverRecord => Boolean(record))
+    if (matchedRecords.length === 0) throw new ApiError('NOT_FOUND', '没有可补录的归还交接记录')
+
+    for (const record of matchedRecords) {
       record.evidence_ids = evidenceIds
       record.evidence_id = evidenceIds[0] ?? null
       record.location_description = location
-      touched += 1
     }
-    if (touched === 0) throw new ApiError('NOT_FOUND', '没有可补录的归还交接记录')
+    const anchor = matchedRecords[0]
+    if (anchor) {
+      for (const evidenceId of evidenceIds) {
+        const evidence = findEvidence(s, evidenceId)
+        evidence.target_type = 'handover'
+        evidence.target_id = anchor.record_id
+      }
+    }
     appendAudit(s, user.user_id, 'receive', 'line', lineIds[0] ?? '', '补录本批归还留证')
   })
 }
@@ -2393,7 +2571,7 @@ export async function completeRepair(instanceId: string, note: string): Promise<
     }
     instance.physical_status = "available"
     instance.condition = note.trim() || instance.condition
-    appendAudit(s, user.user_id, "inspect", "asset", instanceId, "维修完成，转可使用")
+    appendAudit(s, user.user_id, "complete_repair", "asset", instanceId, "维修完成，转可使用")
   })
 }
 
@@ -2437,7 +2615,7 @@ export async function retireDevice(
     appendAudit(
       s,
       user.user_id,
-      'archive',
+      'retire_device',
       'asset',
       instanceId,
       `${RETIRE_KIND_LABELS[input.kind]}：${reason}`,
@@ -2531,15 +2709,18 @@ export async function markProjectCompleted(projectId: string): Promise<void> {
 export async function resubmitRequest(
   requestId: string,
   input?: ResubmitRequestInput,
-): Promise<void> {
+): Promise<Batch> {
   return write(() => {
     const user = actor()
     const s = store()
     const request = findRequest(s, requestId)
     const project = findProject(s, request.project_id)
     requireProjectLead(project, user)
-    if (request.request_status !== 'rejected') {
-      throw new ApiError('BATCH_STATE_INVALID', '只有已驳回的申请可以重开原单')
+    if (request.request_status !== 'rejected' && request.request_status !== 'draft') {
+      throw new ApiError('BATCH_STATE_INVALID', '只有已驳回或转草稿的申请可以重开原单', {
+        currentVersion: request.version,
+        latestState: buildBatch(s, request),
+      })
     }
     if (project.project_status === 'archived') {
       throw new ApiError('PROJECT_STATE_INVALID', '项目已归档，不能重开申请')
@@ -2572,16 +2753,17 @@ export async function resubmitRequest(
     validateLineSelection(s, instanceIds, start, end, request.request_id)
 
     if (input?.instance_ids) {
+      // Compute maxLine BEFORE removing active lines so newly allocated IDs never collide or reuse deleted IDs.
+      let maxLine = 0
+      for (const line of s.borrow_lines) {
+        const match = /(\d+)$/.exec(line.line_id)
+        if (match && match[1]) maxLine = Math.max(maxLine, Number(match[1]))
+      }
       for (let index = s.borrow_lines.length - 1; index >= 0; index -= 1) {
         const line = s.borrow_lines[index]
         if (line && line.request_id === requestId && line.line_status !== 'cancelled') {
           s.borrow_lines.splice(index, 1)
         }
-      }
-      let maxLine = 0
-      for (const line of s.borrow_lines) {
-        const match = /(\d+)$/.exec(line.line_id)
-        if (match && match[1]) maxLine = Math.max(maxLine, Number(match[1]))
       }
       const now = demoNow()
       instanceIds.forEach((instanceId, index) => {
@@ -2605,6 +2787,8 @@ export async function resubmitRequest(
       })
     } else {
       for (const line of activeLines) {
+        line.planned_start = start
+        line.planned_end = end
         line.line_status = 'pending_review'
         line.review_result = 'unreviewed'
         line.lead_confirmation = 'not_applicable'
@@ -2619,9 +2803,12 @@ export async function resubmitRequest(
     request.reject_reason = null
     request.version += 1
     if (request.request_type === 'initial') {
+      project.planned_start = start
+      project.planned_end = end
       project.project_status = 'pending_approval'
     }
     appendAudit(s, user.user_id, 'resubmit', 'request', request.request_id, '重开原单，明细重置为待核查')
+    return buildBatch(s, request)
   })
 }
 
@@ -2695,17 +2882,20 @@ export async function createAsset(input: CreateAssetInput): Promise<EquipmentIns
       throw new ApiError('GATE_EVIDENCE_REQUIRED', '照片还没有上传成功，请重新上传')
     }
     const instance: EquipmentInstance = {
-      instance_id: nextId('INS', s.equipment_instances.map((item) => item.instance_id)),
+      instance_id: assetCode,
       asset_code: assetCode,
       type_id: type.type_id,
       physical_status: 'available',
       storage_location: storage,
       condition: input.condition.trim() || '九成新',
       serial_number: input.serial_number.trim(),
-      commissioned_at: DEMO_TODAY,
+      commissioned_at: currentDemoDate(),
       note: input.note.trim(),
     }
     s.equipment_instances.push(instance)
+    evidence.purpose = 'baseline'
+    evidence.target_type = 'instance'
+    evidence.target_id = instance.instance_id
     appendAudit(
       s,
       user.user_id,
@@ -2714,7 +2904,7 @@ export async function createAsset(input: CreateAssetInput): Promise<EquipmentIns
       instance.instance_id,
       '添加新设备 ' + assetCode,
     )
-    return instance
+    return { ...instance }
   })
 }
 
@@ -2728,83 +2918,87 @@ export async function listAssets(): Promise<AssetView[]> {
   })
 }
 
+function buildAssetDetail(s: SeedData, instance: EquipmentInstance): AssetDetail {
+  const type = s.equipment_types.find((item) => item.type_id === instance.type_id)
+  if (!type) throw new ApiError('NOT_FOUND', `设备类型 ${instance.type_id} 不存在`)
+  const lineIds = s.borrow_lines
+    .filter((line) => line.instance_id === instance.instance_id)
+    .map((line) => line.line_id)
+  return {
+    asset: assetView(s, instance.instance_id),
+    type,
+    reservations: s.reservations
+      .filter((item) => item.instance_id === instance.instance_id)
+      .sort((a, b) => b.start_date.localeCompare(a.start_date)),
+    handovers: s.handover_records
+      .filter((item) => lineIds.includes(item.line_id))
+      .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))
+      .map((item) => ({ ...item, operator_name: userName(s, item.operator_id) })),
+    inspections: s.inspection_records
+      .filter((item) => lineIds.includes(item.line_id))
+      .sort((a, b) => {
+        const byTime = b.inspected_at.localeCompare(a.inspected_at)
+        if (byTime !== 0) return byTime
+        return b.version - a.version
+      })
+      .map((item) => ({
+        ...item,
+        inspector_name: userName(s, item.inspector_id),
+        amended_by_name: item.amended_by ? userName(s, item.amended_by) : null,
+        damage:
+          s.damage_records.find((damage) => damage.inspection_id === item.inspection_id) ?? null,
+      })),
+    loss_closure:
+      s.loss_closures.find((closure) => lineIds.includes(closure.line_id)) ?? null,
+    evidence: s.evidence
+      .filter(
+        (item) =>
+          (item.target_type === 'instance' && item.target_id === instance.instance_id) ||
+          (item.target_type === 'handover' &&
+            s.handover_records.some(
+              (record) => record.record_id === item.target_id && lineIds.includes(record.line_id),
+            )) ||
+          (item.target_type === 'damage' &&
+            (item.target_id === instance.instance_id ||
+              s.damage_records.some(
+                (damage) =>
+                  damage.damage_id === item.target_id &&
+                  s.inspection_records.some(
+                    (inspection) =>
+                      inspection.inspection_id === damage.inspection_id &&
+                      lineIds.includes(inspection.line_id),
+                  ),
+              ))) ||
+          // Intact-return and amended photos bind straight to the inspection record.
+          (item.target_type === 'inspection' &&
+            s.inspection_records.some(
+              (inspection) =>
+                inspection.inspection_id === item.target_id &&
+                lineIds.includes(inspection.line_id),
+            )),
+      )
+      .sort((a, b) => b.uploaded_at.localeCompare(a.uploaded_at)),
+    audit: s.audit_entries
+      .filter(
+        (item) =>
+          item.target_id === instance.instance_id ||
+          (item.target_type === 'line' && lineIds.includes(item.target_id)),
+      )
+      .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at)),
+    accessories: s.accessory_items.filter((item) => item.instance_id === instance.instance_id),
+    disruptions: ensureDisruptions(s)
+      .filter((item) => item.instance_id === instance.instance_id)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at)),
+  }
+}
+
 export async function getAsset(code: string): Promise<AssetDetail> {
   return read(() => {
     actor()
     const s = store()
     const instance = s.equipment_instances.find((item) => item.asset_code === code)
     if (!instance) throw new ApiError('NOT_FOUND', `设备 ${code} 不存在`)
-    const type = s.equipment_types.find((item) => item.type_id === instance.type_id)
-    if (!type) throw new ApiError('NOT_FOUND', `设备类型 ${instance.type_id} 不存在`)
-    const lineIds = s.borrow_lines
-      .filter((line) => line.instance_id === instance.instance_id)
-      .map((line) => line.line_id)
-    return {
-      asset: assetView(s, instance.instance_id),
-      type,
-      reservations: s.reservations
-        .filter((item) => item.instance_id === instance.instance_id)
-        .sort((a, b) => b.start_date.localeCompare(a.start_date)),
-      handovers: s.handover_records
-        .filter((item) => lineIds.includes(item.line_id))
-        .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))
-        .map((item) => ({ ...item, operator_name: userName(s, item.operator_id) })),
-      inspections: s.inspection_records
-        .filter((item) => lineIds.includes(item.line_id))
-        .sort((a, b) => {
-          const byTime = b.inspected_at.localeCompare(a.inspected_at)
-          if (byTime !== 0) return byTime
-          return b.version - a.version
-        })
-        .map((item) => ({
-          ...item,
-          inspector_name: userName(s, item.inspector_id),
-          amended_by_name: item.amended_by ? userName(s, item.amended_by) : null,
-          damage:
-            s.damage_records.find((damage) => damage.inspection_id === item.inspection_id) ?? null,
-        })),
-      loss_closure:
-        s.loss_closures.find((closure) => lineIds.includes(closure.line_id)) ?? null,
-      evidence: s.evidence
-        .filter(
-          (item) =>
-            (item.target_type === 'instance' && item.target_id === instance.instance_id) ||
-            (item.target_type === 'handover' &&
-              s.handover_records.some(
-                (record) => record.record_id === item.target_id && lineIds.includes(record.line_id),
-              )) ||
-            (item.target_type === 'damage' &&
-              (item.target_id === instance.instance_id ||
-                s.damage_records.some(
-                  (damage) =>
-                    damage.damage_id === item.target_id &&
-                    s.inspection_records.some(
-                      (inspection) =>
-                        inspection.inspection_id === damage.inspection_id &&
-                        lineIds.includes(inspection.line_id),
-                    ),
-                ))) ||
-            // Intact-return and amended photos bind straight to the inspection record.
-            (item.target_type === 'inspection' &&
-              s.inspection_records.some(
-                (inspection) =>
-                  inspection.inspection_id === item.target_id &&
-                  lineIds.includes(inspection.line_id),
-              )),
-        )
-        .sort((a, b) => b.uploaded_at.localeCompare(a.uploaded_at)),
-      audit: s.audit_entries
-        .filter(
-          (item) =>
-            item.target_id === instance.instance_id ||
-            (item.target_type === 'line' && lineIds.includes(item.target_id)),
-        )
-        .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at)),
-      accessories: s.accessory_items.filter((item) => item.instance_id === instance.instance_id),
-      disruptions: ensureDisruptions(s)
-        .filter((item) => item.instance_id === instance.instance_id)
-        .sort((a, b) => b.created_at.localeCompare(a.created_at)),
-    }
+    return buildAssetDetail(s, instance)
   })
 }
 
@@ -2844,12 +3038,17 @@ export async function uploadEvidence(input: UploadEvidenceInput): Promise<Eviden
   })
 }
 
-export async function suggest(description: string): Promise<Suggestion[]> {
+export async function suggest(
+  description: string,
+  _projectId?: string,
+): Promise<SuggestResponse> {
   return read(() => {
     actor()
     const s = store()
     const text = description.trim().toLowerCase()
-    if (text.length < 4) return []
+    if (text.length < 4) {
+      return { suggestions: [], degraded: false, degrade_reason: null, quota_remaining: 20 }
+    }
 
     const picks: Array<{ typeId: string; quantity: number; reason: string }> = []
     picks.push({ typeId: 'T-CAM-A7M4', quantity: 1, reason: '主机位：全画幅机身，适配多数拍摄场景' })
@@ -2872,7 +3071,7 @@ export async function suggest(description: string): Promise<Suggestion[]> {
     picks.push({ typeId: 'T-BAT-FZ100', quantity: 2, reason: '防漏配件：按机身数量配双电' })
     picks.push({ typeId: 'T-DAT-SD', quantity: 2, reason: '防漏配件：128GB V90 存储卡' })
 
-    return picks.map((pick, index) => {
+    const suggestions: Suggestion[] = picks.map((pick, index) => {
       const type = s.equipment_types.find((item) => item.type_id === pick.typeId)
       return {
         suggestion_id: `SUG-${String(index + 1).padStart(2, '0')}`,
@@ -2882,8 +3081,10 @@ export async function suggest(description: string): Promise<Suggestion[]> {
         quantity: pick.quantity,
         reason: pick.reason,
         matched: Boolean(type),
+        compatibility: type ? 'match' : 'unknown',
       }
     })
+    return { suggestions, degraded: false, degrade_reason: null, quota_remaining: 20 }
   })
 }
 
@@ -2990,7 +3191,7 @@ export async function updateAccount(
 export async function updateAssetBaseline(
   instanceId: string,
   evidenceId: string,
-): Promise<void> {
+): Promise<AssetDetail> {
   return write(() => {
     const user = requireManager()
     const s = store()
@@ -3010,13 +3211,14 @@ export async function updateAssetBaseline(
       instance.instance_id,
       `更新外观基准图（${evidence.evidence_id}）`,
     )
+    return buildAssetDetail(s, instance)
   })
 }
 
 export async function reportInternalDamage(
   instanceId: string,
   input: ReportInternalDamageInput,
-): Promise<void> {
+): Promise<AssetDetail> {
   return write(() => {
     const user = requireManager()
     const s = store()
@@ -3048,6 +3250,7 @@ export async function reportInternalDamage(
       instance.instance_id,
       `库内损坏登记：${reason}`,
     )
+    return buildAssetDetail(s, instance)
   })
 }
 
@@ -3489,18 +3692,26 @@ export async function emergencySwap(input: EmergencySwapInput): Promise<Emergenc
       )
     }
 
+    const receiveEvidenceIds = [...new Set(input.receive_proof?.evidence_ids ?? [])]
+    const receiveEvidence = receiveEvidenceIds.map((id) => findEvidence(s, id))
+    for (const item of receiveEvidence) {
+      if (item.upload_status !== 'uploaded') {
+        throw new ApiError('GATE_EVIDENCE_REQUIRED', '故障机交回照片尚未上传成功')
+      }
+    }
+
     const occurredAt = demoNow()
     // 1. Receive faulty device into awaiting_inspection (keeps faulty reservation until inspect).
     faultyLine.line_status = 'awaiting_inspection'
     faultyInstance.physical_status = 'awaiting_inspection'
     const receiveLocation =
       input.receive_proof?.location_description?.trim() || '现场应急换机交回待检区'
-    const receiveEvidenceIds = input.receive_proof?.evidence_ids ?? []
+    const receiveRecordId = nextId(
+      'HND',
+      s.handover_records.map((item) => item.record_id),
+    )
     s.handover_records.push({
-      record_id: nextId(
-        'HND',
-        s.handover_records.map((item) => item.record_id),
-      ),
+      record_id: receiveRecordId,
       line_id: faultyLine.line_id,
       kind: 'receive',
       operator_id: user.user_id,
@@ -3510,6 +3721,10 @@ export async function emergencySwap(input: EmergencySwapInput): Promise<Emergenc
       evidence_ids: receiveEvidenceIds,
       note: `现场故障应急换机接收：${input.fault_reason.trim()}`,
     })
+    for (const item of receiveEvidence) {
+      item.target_type = 'handover'
+      item.target_id = receiveRecordId
+    }
 
     // 2. Create spare line, reservation, and checkout handover inheriting remaining period.
     const spareLineId = nextId(
@@ -3703,6 +3918,106 @@ export async function reviewDisruptionRecovery(
       `${instance.asset_code} 受阻复核放行`,
     )
     return { ...disruption }
+  })
+}
+
+export async function getAdminOverview(): Promise<AdminOverview> {
+  return read(() => {
+    requireManager()
+    const s = store()
+    const today = currentDemoDate()
+    const pendingReqs = s.borrow_requests.filter((r) => r.request_status === 'pending_approval')
+    const checkoutLines = s.borrow_lines.filter(
+      (l) => l.line_status === 'ready_for_checkout' && l.planned_start === today,
+    )
+    const inspectionLines = s.borrow_lines.filter((l) => l.line_status === 'awaiting_inspection')
+    const overdueLines = s.borrow_lines.filter(
+      (l) => l.line_status === 'checked_out' && l.planned_end < today,
+    )
+    const projectOf = (requestId: string): string =>
+      s.borrow_requests.find((r) => r.request_id === requestId)?.project_id ?? ''
+    return {
+      pending_approval_projects: new Set(pendingReqs.map((r) => r.project_id)).size,
+      pending_approval_requests: pendingReqs.length,
+      checkout_today_projects: new Set(checkoutLines.map((l) => projectOf(l.request_id))).size,
+      checkout_today_lines: checkoutLines.length,
+      awaiting_inspection_projects: new Set(inspectionLines.map((l) => projectOf(l.request_id)))
+        .size,
+      awaiting_inspection_lines: inspectionLines.length,
+      overdue_return_projects: new Set(overdueLines.map((l) => projectOf(l.request_id))).size,
+      overdue_return_lines: overdueLines.length,
+      open_disruptions: ensureDisruptions(s).filter((d) => d.status === 'open').length,
+      computed_at: demoNow(),
+    }
+  })
+}
+
+export async function listAdminTodos(
+  kind: AdminTodoKind,
+  cursor?: string,
+  limit = 20,
+): Promise<AdminTodoPage> {
+  return read(() => {
+    requireManager()
+    const s = store()
+    const today = currentDemoDate()
+    const items: AdminTodoItem[] = []
+    if (kind === 'pending_approval') {
+      for (const req of s.borrow_requests.filter((r) => r.request_status === 'pending_approval')) {
+        const project = findProject(s, req.project_id)
+        const count = s.borrow_lines.filter(
+          (l) => l.request_id === req.request_id && l.line_status !== 'cancelled',
+        ).length
+        items.push({
+          project_id: project.project_id,
+          project_code: project.project_code,
+          project_name: project.name,
+          lead_name: userName(s, project.equipment_lead_id),
+          item_count: count,
+          request_id: req.request_id,
+          request_type: req.request_type,
+          request_version: req.version,
+          earliest_date: project.planned_start,
+        })
+      }
+    } else {
+      const grouped = new Map<string, { count: number; earliest: string }>()
+      for (const line of s.borrow_lines) {
+        const match =
+          (kind === 'checkout_today' &&
+            line.line_status === 'ready_for_checkout' &&
+            line.planned_start === today) ||
+          (kind === 'awaiting_inspection' && line.line_status === 'awaiting_inspection') ||
+          (kind === 'overdue_return' &&
+            line.line_status === 'checked_out' &&
+            line.planned_end < today)
+        if (!match) continue
+        const req = findRequest(s, line.request_id)
+        const current = grouped.get(req.project_id)
+        const dateKey = kind === 'overdue_return' ? line.planned_end : line.planned_start
+        if (current) {
+          current.count += 1
+          if (dateKey < current.earliest) current.earliest = dateKey
+        } else {
+          grouped.set(req.project_id, { count: 1, earliest: dateKey })
+        }
+      }
+      for (const [projectId, info] of grouped) {
+        const project = findProject(s, projectId)
+        items.push({
+          project_id: project.project_id,
+          project_code: project.project_code,
+          project_name: project.name,
+          lead_name: userName(s, project.equipment_lead_id),
+          item_count: info.count,
+          earliest_date: info.earliest,
+        })
+      }
+    }
+    const offset = cursor ? Math.max(0, Number.parseInt(cursor, 10) || 0) : 0
+    const slice = items.slice(offset, offset + limit)
+    const nextCursor = offset + limit < items.length ? String(offset + limit) : null
+    return { kind, items: slice, next_cursor: nextCursor, computed_at: demoNow() }
   })
 }
 
