@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import AppIcon from '@/components/AppIcon.vue'
@@ -8,23 +8,30 @@ import StatePanel from '@/components/StatePanel.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import DateRangeField from '@/components/forms/DateRangeField.vue'
 import MemberPicker from '@/components/forms/MemberPicker.vue'
+import { isImeComposing } from '@/components/operations/imeEnter'
+import { useNarrow } from '@/components/operations/useNarrow'
 import AiSuggestionPanel from '@/components/projects/AiSuggestionPanel.vue'
 import ConfirmDialog from '@/components/projects/ConfirmDialog.vue'
 import {
   ApiError,
+  createProject,
   getProject,
   listAccounts,
   listAssets,
   listProjects,
+  resubmitRequest,
   submitProjectApplication,
+  submitSupplementRequest,
   suggest,
   toApiError,
+  updatePendingRequest,
 } from '@/api'
 import { useResource } from '@/composables/useResource'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import type {
   AssetView,
+  Batch,
   GateItem,
   LineStatus,
   Project,
@@ -39,6 +46,7 @@ import {
   PROJECT_STATUS_LABELS,
 } from '@/types/labels'
 import type { StateVariant } from '@/types/ui'
+import { isConflictError } from '@/utils/errorCopy'
 import { formatDateRange, isIsoDate } from '@/utils/format'
 
 type AiState = 'idle' | 'loading' | 'success' | 'empty' | 'error' | 'timeout' | 'quota'
@@ -102,9 +110,15 @@ const router = useRouter()
 const mode = computed(() =>
   typeof route.query.mode === 'string' && route.query.mode ? route.query.mode : 'create',
 )
+const requestedRequestId = computed(() =>
+  typeof route.query.request === 'string' ? route.query.request : '',
+)
 
 async function fetchApply(): Promise<ApplyPayload> {
   const currentUser = auth.currentUser
+  if (currentUser?.system_role === 'system_admin') {
+    throw new ApiError('FORBIDDEN', '系统管理员仅管理账号与角色，不能发起立项或借用申请')
+  }
   const projects = await listProjects({ role: 'all' })
   const requested = typeof route.query.project === 'string' ? route.query.project : ''
 
@@ -112,7 +126,7 @@ async function fetchApply(): Promise<ApplyPayload> {
   if (requested) {
     target = projects.find((project) => project.project_id === requested) ?? null
     if (!target) throw new ApiError('NOT_FOUND', `项目 ${requested} 不存在`)
-  } else {
+  } else if (mode.value !== 'new') {
     target =
       projects.find(
         (project) =>
@@ -121,22 +135,18 @@ async function fetchApply(): Promise<ApplyPayload> {
       ) ?? null
   }
 
-  if (!target) {
-    return { target: null, detail: null, assets: [], details: [], accounts: [] }
-  }
-
   const otherIds = projects
     .filter((project) => project.project_id !== target?.project_id)
     .map((project) => project.project_id)
   const othersPromise = Promise.allSettled(otherIds.map((id) => getProject(id)))
 
   const [detail, assets, accounts] = await Promise.all([
-    getProject(target.project_id),
+    target ? getProject(target.project_id) : Promise.resolve(null),
     listAssets(),
     listAccounts(),
   ])
   const otherResults = await othersPromise
-  const details: ProjectDetail[] = [detail]
+  const details: ProjectDetail[] = detail ? [detail] : []
   for (const result of otherResults) {
     if (result.status === 'fulfilled') details.push(result.value)
   }
@@ -153,29 +163,100 @@ const {
   load,
   ready,
 } = useResource(fetchApply, {
-  emptyWhen: (value) => value.target === null,
+  emptyWhen: (value) => value.assets.length === 0 && value.target === null && mode.value !== 'new',
 })
 
 const target = computed<Project | null>(() => payload.value?.target ?? null)
+const detail = computed<ProjectDetail | null>(() => payload.value?.detail ?? null)
 const assets = computed<AssetView[]>(() => payload.value?.assets ?? [])
 const otherDetails = computed<ProjectDetail[]>(() => payload.value?.details ?? [])
 const accounts = computed<User[]>(() => payload.value?.accounts ?? [])
+const isNewProject = computed(() => target.value === null && !auth.isAdmin)
+
+const targetBatch = computed<Batch | null>(() => {
+  const batches = detail.value?.batches ?? []
+  if (requestedRequestId.value) {
+    return batches.find((batch) => batch.request.request_id === requestedRequestId.value) ?? null
+  }
+  if (mode.value === 'edit') {
+    return batches.find((batch) => batch.request.request_status === 'pending_approval') ?? null
+  }
+  if (mode.value === 'append') {
+    return (
+      batches.find(
+        (batch) =>
+          batch.request.request_type === 'supplement' && batch.request.request_status === 'draft',
+      ) ?? null
+    )
+  }
+  return batches.find((batch) => batch.request.request_status === 'draft') ?? null
+})
+
+const hasOtherPending = computed(() =>
+  Boolean(
+    detail.value?.batches.some(
+      (batch) =>
+        batch.request.request_status === 'pending_approval' &&
+        batch.request.request_id !== targetBatch.value?.request.request_id,
+    ),
+  ),
+)
+
+const isAppendMode = computed(() => !isNewProject.value && mode.value === 'append')
+const isPendingEditMode = computed(
+  () =>
+    !isNewProject.value &&
+    mode.value === 'edit' &&
+    targetBatch.value?.request.request_status === 'pending_approval',
+)
 
 const leadName = computed(() => {
+  if (isNewProject.value) return auth.currentUser?.display_name ?? '—'
   const leadId = target.value?.equipment_lead_id
   if (!leadId) return '—'
   return accounts.value.find((user) => user.user_id === leadId)?.display_name ?? leadId
 })
 
-const isLead = computed(() => target.value?.equipment_lead_id === auth.currentUser?.user_id)
-const isDraftTarget = computed(() => target.value?.project_status === 'draft')
-const isReadonly = computed(
-  () => !isLead.value || mode.value !== 'create' || !isDraftTarget.value,
+const isLead = computed(() =>
+  isNewProject.value
+    ? !auth.isAdmin
+    : target.value?.equipment_lead_id === auth.currentUser?.user_id,
 )
+const isDraftTarget = computed(() => target.value?.project_status === 'draft')
+const isReadonly = computed(() => {
+  if (auth.isAdmin) return true
+  if (isNewProject.value) return false
+  if (!isLead.value) return true
+  if (isAppendMode.value) {
+    return target.value?.project_status !== 'active' || hasOtherPending.value
+  }
+  if (mode.value === 'edit') {
+    return !isPendingEditMode.value
+  }
+  return mode.value !== 'create' || !isDraftTarget.value
+})
+const isMetaReadonly = computed(() => isReadonly.value || isAppendMode.value || isPendingEditMode.value)
 
 const readonlyReason = computed(() => {
+  if (isNewProject.value && !auth.isAdmin) return ''
   if (!isLead.value) {
     return '你不是本项目设备负责人：本页仅供查看，需要调整清单请联系负责人。'
+  }
+  if (isAppendMode.value) {
+    if (target.value?.project_status !== 'active') {
+      return `项目当前为「${
+        target.value ? PROJECT_STATUS_LABELS[target.value.project_status] : '—'
+      }」，只有活跃项目可以发起追加申请。`
+    }
+    if (hasOtherPending.value) {
+      return '本项目已有待审批申请，请等待当前批次处理完毕或直接修改当前待审批单。'
+    }
+    return ''
+  }
+  if (mode.value === 'edit') {
+    return isPendingEditMode.value
+      ? ''
+      : '当前批次已不在待审批状态，不能按待审单直接修改。'
   }
   if (mode.value !== 'create') {
     return '当前为查看状态，提交已关闭；需要新建立项申请时，请从项目工作台进入填报页。'
@@ -251,15 +332,15 @@ const selectedCategoryCount = computed(
   () => new Set(selectedAssets.value.map((asset) => asset.category_code)).size,
 )
 
-const filterOptions = computed(() => [
-  { value: 'all' as const, label: '全部', count: assets.value.filter(inCategory).length },
-  { value: 'selected' as const, label: '仅看已选', count: selectedIds.value.length },
-  {
-    value: 'unselected' as const,
-    label: '未选设备',
-    count: assets.value.filter(inCategory).length - selectedIds.value.length,
-  },
-])
+const filterOptions = computed(() => {
+  const inCat = assets.value.filter(inCategory)
+  const selectedInCat = inCat.filter((asset) => isSelected(asset)).length
+  return [
+    { value: 'all' as const, label: '全部', count: inCat.length },
+    { value: 'selected' as const, label: '仅看已选', count: selectedInCat },
+    { value: 'unselected' as const, label: '未选设备', count: inCat.length - selectedInCat },
+  ]
+})
 
 const visibleAssets = computed(() => {
   const base = assets.value.filter(inCategory)
@@ -315,6 +396,7 @@ const conflictHits = computed<ConflictHit[]>(() => {
 
   for (const projectDetail of otherDetails.value) {
     for (const batch of projectDetail.batches) {
+      if (batch.request.request_id === targetBatch.value?.request.request_id) continue
       if (['draft', 'cancelled', 'rejected'].includes(batch.request.request_status)) continue
       for (const line of batch.lines) {
         if (!selected.has(line.instance_id)) continue
@@ -386,6 +468,73 @@ function conflictTitle(asset: AssetView): string {
 const unavailableSelected = computed(() =>
   selectedAssets.value.filter((asset) => asset.physical_status !== 'available'),
 )
+
+interface CompatibilityHint {
+  id: string
+  tone: 'danger' | 'warning'
+  text: string
+}
+
+const compatibilityHints = computed<CompatibilityHint[]>(() => {
+  const hints: CompatibilityHint[] = []
+  const cameras = selectedAssets.value.filter((asset) => asset.category_code === 'CAM')
+  const lenses = selectedAssets.value.filter((asset) => asset.category_code === 'LEN')
+  const batteries = selectedAssets.value.filter((asset) => asset.category_code === 'BAT')
+
+  for (const cam of cameras) {
+    const camSpecs = cam.structured_specs
+    if (!camSpecs || camSpecs.kind !== 'CAM') {
+      hints.push({
+        id: `cam-unknown-${cam.instance_id}`,
+        tone: 'warning',
+        text: `${cam.asset_code}（${cam.type_name}）缺少结构化能力规格，请人工核查帧率与卡口。`,
+      })
+      continue
+    }
+    if (!camSpecs.video_modes_complete) {
+      hints.push({
+        id: `cam-modes-${cam.instance_id}`,
+        tone: 'warning',
+        text: `${cam.asset_code}（${cam.type_name}）视频模式列表未确认完整，高帧率需求请人工核对。`,
+      })
+    }
+    for (const len of lenses) {
+      const lenSpecs = len.structured_specs
+      const lenMount = lenSpecs?.kind === 'LEN' ? lenSpecs.mount : null
+      if (!camSpecs.lens_mount || !lenMount) {
+        hints.push({
+          id: `len-unknown-${cam.instance_id}-${len.instance_id}`,
+          tone: 'warning',
+          text: `${cam.asset_code} 与 ${len.asset_code} 存在未录入完整的卡口参数，请人工确认是否可直连。`,
+        })
+      } else if (camSpecs.lens_mount.toUpperCase() !== lenMount.toUpperCase()) {
+        hints.push({
+          id: `len-mismatch-${cam.instance_id}-${len.instance_id}`,
+          tone: 'danger',
+          text: `卡口不兼容：${cam.asset_code} 为 ${camSpecs.lens_mount} 卡口，${len.asset_code} 为 ${lenMount} 卡口（不可直连，需自备转接环）。`,
+        })
+      }
+    }
+    for (const bat of batteries) {
+      const batSpecs = bat.structured_specs
+      const batModel = batSpecs?.kind === 'BAT' ? batSpecs.battery_model : null
+      if (!camSpecs.battery_model || !batModel) {
+        hints.push({
+          id: `bat-unknown-${cam.instance_id}-${bat.instance_id}`,
+          tone: 'warning',
+          text: `${cam.asset_code} 或 ${bat.asset_code} 的电池型号规格未录入完整，请人工核对。`,
+        })
+      } else if (camSpecs.battery_model.toUpperCase() !== batModel.toUpperCase()) {
+        hints.push({
+          id: `bat-mismatch-${cam.instance_id}-${bat.instance_id}`,
+          tone: 'danger',
+          text: `电池不兼容：${cam.asset_code} 需 ${camSpecs.battery_model}，${bat.asset_code} 为 ${batModel}。`,
+        })
+      }
+    }
+  }
+  return hints
+})
 
 const gateItems = computed<GateItem[]>(() => [
   {
@@ -485,18 +634,8 @@ function markAllTouched(): void {
   touched.end = true
 }
 
-const composing = ref(false)
-
-function onCompositionStart(): void {
-  composing.value = true
-}
-
-function onCompositionEnd(): void {
-  composing.value = false
-}
-
 function onEnter(event: KeyboardEvent): void {
-  if (event.isComposing || composing.value || event.keyCode === 229) {
+  if (isImeComposing(event)) {
     event.preventDefault()
   }
 }
@@ -504,8 +643,10 @@ function onEnter(event: KeyboardEvent): void {
 const submitOpen = ref(false)
 const submitted = ref(false)
 const submittedRequestId = ref('')
+const createdProjectId = ref('')
 const submitting = ref(false)
 const submitNotice = ref<Notice | null>(null)
+let redirectTimer: ReturnType<typeof setTimeout> | null = null
 
 watch(
   () => [form.name, form.start, form.end],
@@ -517,9 +658,7 @@ watch(
 const canSubmit = computed(
   () =>
     Boolean(
-      isLead.value &&
-        mode.value === 'create' &&
-        isDraftTarget.value &&
+      !isReadonly.value &&
         formValid.value &&
         gatesOk.value &&
         !submitted.value &&
@@ -530,20 +669,16 @@ const canSubmit = computed(
 const submitLabel = computed(() => {
   if (submitting.value) return '提交中…'
   if (submitted.value) return '已提交，等待审批'
+  if (isPendingEditMode.value) return '保存修改并重置核查'
+  if (isAppendMode.value) return '提交追加申请'
   return '提交审批'
 })
 
 const submitReason = computed(() => {
-  if (!isLead.value) return '你不是本项目负责人：提交已关闭，可在项目工作台查看进度。'
-  if (mode.value !== 'create') return '当前为查看状态，提交已关闭。'
-  if (!isDraftTarget.value) {
-    return `项目当前为「${
-      target.value ? PROJECT_STATUS_LABELS[target.value.project_status] : '—'
-    }」，只有草稿项目可以提交；可在项目工作台跟踪进度。`
-  }
+  if (readonlyReason.value) return readonlyReason.value
   if (submitting.value) return '正在提交并校验全量档期冲突，请稍候…'
   if (submitted.value) {
-    return `${submittedRequestId.value || '本申请'} 已提交，项目转为「待审批」；管理员批准前不生成有效预约。`
+    return `${submittedRequestId.value || '本申请'} 已提交，等待设备库管理员审批。`
   }
   if (!formValid.value) return `请先修正表单：${firstError.value}`
   if (!gatesOk.value) return `还有 ${failedGates.value} 项提交条件未满足；按上方清单逐条修正。`
@@ -584,32 +719,102 @@ function onSubmit(): void {
 }
 
 async function confirmSubmit(): Promise<void> {
-  if (submitting.value || !target.value) return
+  if (submitting.value || isReadonly.value) return
   submitOpen.value = false
   submitting.value = true
   submitNotice.value = null
-  const projectId = target.value.project_id
   try {
-    const result = await submitProjectApplication({
-      project_id: projectId,
-      request_id: submittedRequestId.value || undefined,
-      name: form.name,
-      planned_start: form.start,
-      planned_end: form.end,
-      description: form.description,
-      instance_ids: [...selectedIds.value],
-      member_ids: [...memberIds.value],
-      application_note: applicationNote(),
-    })
+    let redirectProjectId = target.value?.project_id ?? ''
+    let resultRequestId = ''
+    let successText = ''
+
+    if (isNewProject.value) {
+      let projectId = createdProjectId.value
+      let projectCode = createdProjectId.value
+      if (!projectId) {
+        const created = await createProject({
+          name: form.name,
+          planned_start: form.start,
+          planned_end: form.end,
+          description: form.description,
+          member_ids: [...memberIds.value],
+        })
+        projectId = created.project_id
+        projectCode = created.project_code
+        createdProjectId.value = created.project_id
+      }
+      redirectProjectId = projectId
+      const result = await submitProjectApplication({
+        project_id: projectId,
+        name: form.name,
+        planned_start: form.start,
+        planned_end: form.end,
+        description: form.description,
+        instance_ids: [...selectedIds.value],
+        member_ids: [...memberIds.value],
+        application_note: applicationNote(),
+      })
+      resultRequestId = result.request_id
+      successText = `已新建项目 ${projectCode} 并提交 ${result.request_id}，等待审批。`
+    } else if (isPendingEditMode.value && targetBatch.value && target.value) {
+      const updated = await updatePendingRequest(targetBatch.value.request.request_id, {
+        expected_version: targetBatch.value.request.version,
+        planned_start: form.start,
+        planned_end: form.end,
+        instance_ids: [...selectedIds.value],
+        application_note: applicationNote(),
+      })
+      resultRequestId = updated.request.request_id
+      successText = `已保存 ${resultRequestId} 修改（v${updated.request.version}），受影响明细已重置为待核查。`
+    } else if (isAppendMode.value && target.value) {
+      if (targetBatch.value && targetBatch.value.request.request_status === 'draft') {
+        await resubmitRequest(targetBatch.value.request.request_id, {
+          expected_version: targetBatch.value.request.version,
+          planned_start: form.start,
+          planned_end: form.end,
+          instance_ids: [...selectedIds.value],
+          application_note: applicationNote(),
+        })
+        resultRequestId = targetBatch.value.request.request_id
+        successText = `已按原编号 ${resultRequestId} 重新提交追加申请，项目保持「活跃」。`
+      } else {
+        const result = await submitSupplementRequest({
+          project_id: target.value.project_id,
+          planned_start: form.start,
+          planned_end: form.end,
+          instance_ids: [...selectedIds.value],
+          application_note: applicationNote(),
+        })
+        resultRequestId = result.request_id
+        successText = `已提交追加申请 ${result.request_id}，项目保持「活跃」，等待管理员审批。`
+      }
+    } else if (target.value) {
+      const result = await submitProjectApplication({
+        project_id: target.value.project_id,
+        request_id: targetBatch.value?.request.request_id || submittedRequestId.value || undefined,
+        name: form.name,
+        planned_start: form.start,
+        planned_end: form.end,
+        description: form.description,
+        instance_ids: [...selectedIds.value],
+        member_ids: [...memberIds.value],
+        application_note: applicationNote(),
+      })
+      resultRequestId = result.request_id
+      successText = `已提交 ${result.request_id}，项目转为「待审批」。`
+    }
+
     submitted.value = true
-    submittedRequestId.value = result.request_id
+    submittedRequestId.value = resultRequestId
     submitNotice.value = {
       tone: 'success',
-      text: `已提交 ${result.request_id}，项目转为「待审批」。`,
+      text: successText,
       next: '管理员批准前不生成有效预约；正在返回项目工作台查看状态…',
     }
-    window.setTimeout(() => {
-      void router.push({ path: '/projects', query: { id: projectId } })
+    if (redirectTimer !== null) clearTimeout(redirectTimer)
+    redirectTimer = setTimeout(() => {
+      redirectTimer = null
+      void router.push({ path: '/projects', query: { id: redirectProjectId } })
     }, 900)
   } catch (caught) {
     const apiError = toApiError(caught)
@@ -617,6 +822,10 @@ async function confirmSubmit(): Promise<void> {
       tone: 'danger',
       text: apiError.message,
       next: submitNext(apiError.code),
+    }
+    if (isConflictError(apiError)) {
+      initializedKey.value = ''
+      void load()
     }
   } finally {
     submitting.value = false
@@ -649,15 +858,20 @@ async function runSuggest(): Promise<void> {
   aiIgnored.value = []
   aiNotice.value = ''
   try {
-    const result = await suggest(aiInput.value)
+    const result = await suggest(aiInput.value, target.value?.project_id)
     if (token !== aiToken) return
-    aiSuggestions.value = result
-    aiState.value = result.length > 0 ? 'success' : 'empty'
+    aiSuggestions.value = result.suggestions
+    if (result.degraded && result.degrade_reason) {
+      aiNotice.value = result.degrade_reason
+    }
+    aiState.value = result.suggestions.length > 0 ? 'success' : 'empty'
   } catch (caught) {
     if (token !== aiToken) return
     const apiError = toApiError(caught)
     aiNotice.value = apiError.message
-    aiState.value = 'error'
+    if (apiError.code === 'AI_TIMEOUT') aiState.value = 'timeout'
+    else if (apiError.code === 'AI_QUOTA_EXCEEDED') aiState.value = 'quota'
+    else aiState.value = 'error'
   }
 }
 
@@ -702,6 +916,14 @@ function adoptSuggestion(id: string): void {
   if (!suggestion) return
   if (!suggestion.matched) {
     aiNotice.value = '这条建议没有匹配到台账型号；请在右侧清单手动选择。'
+    return
+  }
+  if (suggestion.compatibility === 'mismatch') {
+    aiNotice.value = '这条建议与所选机位规格不兼容，请在右侧清单手动核对替换。'
+    return
+  }
+  if (suggestion.compatibility === 'unknown') {
+    aiNotice.value = '这条建议兼容性未核实，禁止一键采纳；请在右侧清单手动确认。'
     return
   }
   if (suggestion.category_code === 'BAT' || suggestion.category_code === 'DAT') {
@@ -757,40 +979,55 @@ function manualSelect(): void {
 const initializedKey = ref('')
 
 watch(
-  () => `${auth.currentUser?.user_id ?? ''}:${payload.value?.target?.project_id ?? ''}`,
-  () => {
-    const current = payload.value
-    const userId = auth.currentUser?.user_id ?? ''
-    if (!current?.target) {
+  () => [payload.value, auth.currentUser?.user_id] as const,
+  ([current, userId]) => {
+    if (!current) {
       initializedKey.value = ''
       return
     }
-    const key = `${userId}:${current.target.project_id}`
+    const key = `${userId ?? ''}:${current.target?.project_id ?? 'NEW'}:${mode.value}:${requestedRequestId.value}`
     if (initializedKey.value === key) return
     initializedKey.value = key
-    form.name = current.target.name
-    form.start = current.target.planned_start
-    form.end = current.target.planned_end
-    form.subject = ''
-    form.scene = ''
-    form.description = current.target.description
-    memberIds.value = (current.detail?.members ?? [])
-      .filter((member) => member.member_role === 'participant')
-      .map((member) => member.user_id)
-    const draftLines =
-      current.detail?.batches.find((batch) => batch.request.request_status === 'draft')
-        ?.lines ?? []
-    const validIds = new Set(current.assets.map((asset) => asset.instance_id))
-    selectedIds.value = draftLines
-      .map((line) => line.instance_id)
-      .filter((id) => validIds.has(id))
+    createdProjectId.value = ''
+
+    if (!current.target) {
+      form.name = ''
+      form.start = today.value
+      form.end = addDays(today.value, 2)
+      form.subject = ''
+      form.scene = ''
+      form.description = ''
+      memberIds.value = []
+      selectedIds.value = []
+    } else {
+      const batch = targetBatch.value
+      const activeBatchLines =
+        batch?.lines.filter((line) => line.line_status !== 'cancelled') ?? []
+      form.name = current.target.name
+      form.start = isAppendMode.value
+        ? (activeBatchLines[0]?.planned_start ?? today.value)
+        : (activeBatchLines[0]?.planned_start ?? current.target.planned_start)
+      form.end = isAppendMode.value
+        ? (activeBatchLines[0]?.planned_end ?? current.target.planned_end)
+        : (activeBatchLines[0]?.planned_end ?? current.target.planned_end)
+      form.subject = ''
+      form.scene = ''
+      form.description = current.target.description
+      memberIds.value = (current.detail?.members ?? [])
+        .filter((member) => member.member_role === 'participant')
+        .map((member) => member.user_id)
+      const validIds = new Set(current.assets.map((asset) => asset.instance_id))
+      selectedIds.value = activeBatchLines
+        .map((line) => line.instance_id)
+        .filter((id) => validIds.has(id))
+    }
+
     filter.value = 'all'
     aiState.value = 'idle'
     aiSuggestions.value = []
     aiAdopted.value = []
     aiIgnored.value = []
     aiNotice.value = ''
-    // 进入页面时若开发开关已停在某个非成功态，AI 卡片直接对齐该状态。
     if (ui.aiDemoState !== 'success') applyDemo(ui.aiDemoState)
     submitNotice.value = null
     submitted.value = false
@@ -799,8 +1036,10 @@ watch(
 )
 
 watch(
-  () => route.query.project,
+  () => [route.query.project, route.query.mode, route.query.request],
   () => {
+    initializedKey.value = ''
+    createdProjectId.value = ''
     void load()
   },
 )
@@ -811,6 +1050,8 @@ watch(
     aiToken += 1
     aiState.value = 'idle'
     aiNotice.value = ''
+    initializedKey.value = ''
+    createdProjectId.value = ''
     void load()
   },
 )
@@ -838,21 +1079,10 @@ function retryAll(): void {
   void load()
 }
 
-const narrow = ref(false)
-let media: MediaQueryList | null = null
-
-function syncNarrow(event: MediaQueryList | MediaQueryListEvent): void {
-  narrow.value = event.matches
-}
-
-onMounted(() => {
-  media = window.matchMedia('(max-width: 768px)')
-  narrow.value = media.matches
-  media.addEventListener('change', syncNarrow)
-})
+const narrow = useNarrow()
 
 onBeforeUnmount(() => {
-  media?.removeEventListener('change', syncNarrow)
+  if (redirectTimer !== null) clearTimeout(redirectTimer)
 })
 </script>
 
@@ -913,12 +1143,10 @@ onBeforeUnmount(() => {
     </section>
 
     <form
-      v-else-if="payload && target"
+      v-else-if="payload && (target || isNewProject)"
       class="apply__form-wrap"
       novalidate
       @submit.prevent="onSubmit"
-      @compositionstart="onCompositionStart"
-      @compositionend="onCompositionEnd"
       @keydown.enter="onEnter"
     >
       <header class="apply__bar">
@@ -927,11 +1155,42 @@ onBeforeUnmount(() => {
             <AppIcon name="chevron-right" :size="14" class="apply__back-icon" />
             项目工作台
           </RouterLink>
-          <h1 class="gf-display apply__name">立项与设备填报</h1>
-          <span class="gf-code-chip">{{ target.project_code }}</span>
-          <StatusBadge tone="neutral" label="草稿" size="sm" />
+          <h1 class="gf-display apply__name">
+            {{
+              isNewProject
+                ? '新建项目与设备填报'
+                : isPendingEditMode
+                  ? '修改待审批清单'
+                  : isAppendMode
+                    ? '追加借用申请'
+                    : '立项与设备填报'
+            }}
+          </h1>
+          <span v-if="target" class="gf-code-chip">{{ target.project_code }}</span>
+          <span v-if="targetBatch" class="gf-code-chip">{{ targetBatch.request.request_id }}</span>
+          <StatusBadge
+            :tone="isPendingEditMode ? 'warning' : isAppendMode ? 'info' : 'neutral'"
+            :label="
+              isNewProject
+                ? '新建草稿'
+                : isPendingEditMode
+                  ? `待审批 v${targetBatch?.request.version ?? 1}`
+                  : isAppendMode
+                    ? '追加'
+                    : '草稿'
+            "
+            size="sm"
+          />
         </div>
         <div class="apply__bar-actions">
+          <RouterLink
+            v-if="!isNewProject && !auth.isAdmin"
+            :to="{ path: '/projects/new', query: { mode: 'new' } }"
+            class="gf-btn gf-btn--quiet gf-btn--sm"
+          >
+            <AppIcon name="plus" :size="14" />
+            新建空白项目
+          </RouterLink>
           <button type="button" class="gf-btn" :disabled="isReadonly" @click="aiOpen = true">
             AI 建议
             <span v-if="aiSuggestions.length" class="apply__ai-count gf-num">{{ aiSuggestions.length }}</span>
@@ -981,7 +1240,7 @@ onBeforeUnmount(() => {
                   :class="{ 'is-invalid': showError('name') }"
                   type="text"
                   autocomplete="off"
-                  :disabled="isReadonly"
+                  :disabled="isMetaReadonly"
                   :aria-invalid="showError('name')"
                   :aria-describedby="showError('name') ? 'apply-name-error' : undefined"
                   @blur="touched.name = true"
@@ -1022,8 +1281,8 @@ onBeforeUnmount(() => {
                 <MemberPicker
                   v-model="memberIds"
                   :options="accounts"
-                  :exclude-id="target.equipment_lead_id"
-                  :disabled="isReadonly"
+                  :exclude-id="target?.equipment_lead_id ?? auth.currentUser?.user_id ?? ''"
+                  :disabled="isMetaReadonly"
                 />
               </div>
             </div>
@@ -1064,7 +1323,7 @@ onBeforeUnmount(() => {
                   class="gf-textarea"
                   rows="4"
                   placeholder="机位、光线、需要补光的场景等"
-                  :disabled="isReadonly"
+                  :disabled="isMetaReadonly"
                 />
               </div>
             </div>
@@ -1211,6 +1470,18 @@ onBeforeUnmount(() => {
             当前档期无可用实例，试试改期或换型号。
           </p>
 
+          <ul v-if="compatibilityHints.length > 0" class="apply__compat" aria-label="SPU 规格兼容性提示">
+            <li
+              v-for="hint in compatibilityHints"
+              :key="hint.id"
+              class="apply__compat-item"
+              :class="'is-' + hint.tone"
+            >
+              <AppIcon name="alert" :size="14" />
+              <span>{{ hint.text }}</span>
+            </li>
+          </ul>
+
           <ul class="apply__gates" aria-label="提交条件">
             <li
               v-for="item in gateItems"
@@ -1251,9 +1522,21 @@ onBeforeUnmount(() => {
 
     <ConfirmDialog
       v-model:open="submitOpen"
-      title="提交立项申请"
+      :title="
+        isPendingEditMode
+          ? '确认保存待审清单修改'
+          : isAppendMode
+            ? '提交追加借用申请'
+            : '提交立项申请'
+      "
       :description="`${form.name || '未命名项目'} · ${dateLabel}`"
-      :impact="`已选 ${selectedIds.length} 个实例（${selectedCategoryCount} 类），四项提交条件已满足。提交后申请与项目转为「待审批」，档期暂不占用；管理员批准后才写入有效预约。`"
+      :impact="
+        isPendingEditMode
+          ? `已选 ${selectedIds.length} 个实例（${selectedCategoryCount} 类）。保存后申请版本号递增，变动或新增明细的核查将重置为「未核查」。`
+          : isAppendMode
+            ? `已选 ${selectedIds.length} 个实例（${selectedCategoryCount} 类）。追加申请进入「待审批」，项目保持「活跃」，管理员批准后生成预约。`
+            : `已选 ${selectedIds.length} 个实例（${selectedCategoryCount} 类），四项提交条件已满足。提交后申请与项目转为「待审批」，档期暂不占用；管理员批准后才写入有效预约。`
+      "
       confirm-label="确认提交"
       cancel-label="返回修改"
       @confirm="confirmSubmit"
@@ -1269,68 +1552,8 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-.apply__head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gf-space-sm);
-}
-
-.apply__title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--gf-space-sm);
-}
-
 .apply__back-icon {
   transform: rotate(180deg);
-}
-
-.apply__lede {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--gf-space-md);
-  color: var(--gf-color-ink-secondary);
-}
-
-/* "负责人 吴成员" is one label-value block: it moves to the next line whole
-   instead of splitting the name ("吴成" / "员"). */
-.apply__lede-nowrap {
-  white-space: nowrap;
-}
-
-.apply__date-hint {
-  margin-top: var(--gf-space-sm);
-}
-
-.apply__banner {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--gf-space-sm);
-  padding: var(--gf-space-sm) var(--gf-space-md);
-  border-radius: var(--gf-radius-sm);
-  font-size: var(--gf-text-micro);
-}
-
-.apply__banner.is-warning {
-  background-color: var(--gf-color-warning-bg);
-  color: var(--gf-color-warning-ink);
-}
-
-.apply__body {
-  display: grid;
-  grid-template-columns: minmax(360px, 440px) minmax(0, 1fr);
-  gap: var(--gf-space-xl);
-  align-items: start;
-}
-
-.apply__left,
-.apply__right {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gf-space-lg);
-  min-width: 0;
 }
 
 .panel {
@@ -1456,59 +1679,6 @@ onBeforeUnmount(() => {
   background-color: var(--gf-color-danger-bg);
 }
 
-.devices__conflict {
-  display: block;
-  margin-top: var(--gf-space-xs);
-  font-size: var(--gf-text-badge);
-  color: var(--gf-color-danger);
-  overflow-wrap: anywhere;
-}
-
-.submit {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gf-space-md);
-  flex-wrap: wrap;
-  margin-top: var(--gf-space-md);
-  padding-top: var(--gf-space-md);
-  border-top: var(--gf-border-width) solid var(--gf-color-hairline);
-}
-
-.submit__reason {
-  max-width: 56ch;
-  font-size: var(--gf-text-micro);
-  color: var(--gf-color-ink-secondary);
-}
-
-.submit__notice {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--gf-space-sm);
-  margin-top: var(--gf-space-md);
-  padding: var(--gf-space-md);
-  border-radius: var(--gf-radius-sm);
-  background-color: var(--gf-color-success-bg);
-  color: var(--gf-color-success-ink);
-}
-
-.submit__notice.is-danger {
-  background-color: var(--gf-color-danger-bg);
-  color: var(--gf-color-danger);
-}
-
-.submit__notice-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gf-space-xs);
-  min-width: 0;
-}
-
-.submit__notice-next {
-  font-size: var(--gf-text-micro);
-  color: var(--gf-color-ink-secondary);
-}
-
 .apply__guide {
   display: flex;
   flex-direction: column;
@@ -1570,20 +1740,8 @@ onBeforeUnmount(() => {
   min-height: 220px;
 }
 
-@media (max-width: 1279px) {
-  .apply__body {
-    grid-template-columns: minmax(320px, 380px) minmax(0, 1fr);
-  }
-}
-
 @media (min-width: 1024px) and (max-width: 1279px) {
   .apply__grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 1023px) {
-  .apply__body {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -1802,6 +1960,34 @@ onBeforeUnmount(() => {
   border-radius: var(--gf-radius-sm);
   background-color: var(--gf-color-surface-soft);
   color: var(--gf-color-ink-secondary);
+}
+
+.apply__compat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gf-space-xs);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.apply__compat-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gf-space-xs);
+  padding: 6px 10px;
+  border-radius: var(--gf-radius-sm);
+  font-size: var(--gf-text-micro);
+}
+
+.apply__compat-item.is-warning {
+  background-color: var(--gf-color-warning-bg);
+  color: var(--gf-color-warning-ink);
+}
+
+.apply__compat-item.is-danger {
+  background-color: var(--gf-color-danger-bg);
+  color: var(--gf-color-danger);
 }
 
 @media (min-width: 1024px) {

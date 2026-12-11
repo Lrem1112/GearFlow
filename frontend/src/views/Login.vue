@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import AppIcon from '@/components/AppIcon.vue'
-import { login, toApiError } from '@/api'
+import { isModuleReal, login, toApiError } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 
 interface LoginError {
@@ -33,6 +33,10 @@ function describeError(code: string, message: string): LoginError {
       return { code, message: '账号或密码不正确', next: '检查账号与密码后重试。' }
     case 'EMPTY_ACCOUNT':
       return { code, message: '请输入账号', next: '填写账号后重试。' }
+    case 'EMPTY_PASSWORD':
+      return { code, message: '请输入密码', next: '填写密码后重试。' }
+    case 'CSRF_INVALID':
+      return { code, message: '安全校验已过期', next: '请重新点击登录。' }
     default:
       return { code, message, next: '重试一次；若仍失败，请刷新页面。' }
   }
@@ -46,9 +50,13 @@ async function submit(): Promise<void> {
     error.value = describeError('EMPTY_ACCOUNT', '请输入账号')
     return
   }
+  if (isModuleReal('auth') && !password.value) {
+    error.value = describeError('EMPTY_PASSWORD', '请输入密码')
+    return
+  }
   submitting.value = true
   try {
-    const user = await login(value)
+    const user = await login(value, password.value)
     auth.setSession(user)
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
     const target = redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : auth.defaultRoute

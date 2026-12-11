@@ -5,7 +5,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import AppIcon from './AppIcon.vue'
 import Drawer from './Drawer.vue'
 import InboxDrawer from './InboxDrawer.vue'
-import { listInbox } from '@/api'
+import { isModuleReal, listInbox } from '@/api'
 import { useDemoSession } from '@/composables/useDemoSession'
 import { useResource } from '@/composables/useResource'
 import { useAuthStore } from '@/stores/auth'
@@ -155,8 +155,22 @@ const inboxSignature = computed(() =>
 )
 
 watch(inboxSignature, () => {
-  void loadInbox()
+  if (!isModuleReal('inbox')) void loadInbox()
 })
+
+watch(
+  () => route.fullPath,
+  () => {
+    if (isModuleReal('inbox')) void loadInbox()
+  },
+)
+
+watch(
+  () => ui.inboxOpen,
+  (open, previous) => {
+    if (previous && !open && isModuleReal('inbox')) void loadInbox()
+  },
+)
 
 const inboxOpen = computed({
   get: () => ui.inboxOpen,

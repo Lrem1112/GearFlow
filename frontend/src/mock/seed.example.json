@@ -178,11 +178,26 @@
       "name": "Sony A7M4",
       "brand": "Sony",
       "model": "A7M4",
+      "spec_schema_version": 1,
+      "spec_revision": 1,
       "fixed_category_attributes": {
         "分辨率": "3300 万像素",
+        "最高帧率": "4K 60fps / 1080p 120fps",
         "传感器": "全画幅 CMOS",
         "镜头卡口": "Sony E",
         "电池型号": "NP-FZ100"
+      },
+      "structured_specs": {
+        "kind": "CAM",
+        "lens_mount": "E",
+        "battery_model": "NP-FZ100",
+        "video_modes": [
+          { "width_px": 3840, "height_px": 2160, "fps": 60 },
+          { "width_px": 1920, "height_px": 1080, "fps": 120 }
+        ],
+        "video_modes_complete": true,
+        "max_resolution": "3300 万像素",
+        "sensor_format": "全画幅 CMOS"
       }
     },
     {
@@ -191,11 +206,26 @@
       "name": "Sony FX3",
       "brand": "Sony",
       "model": "FX3",
+      "spec_schema_version": 1,
+      "spec_revision": 1,
       "fixed_category_attributes": {
         "分辨率": "1020 万像素",
+        "最高帧率": "4K 120fps",
         "传感器": "全画幅 CMOS",
         "镜头卡口": "Sony E",
         "电池型号": "NP-FZ100"
+      },
+      "structured_specs": {
+        "kind": "CAM",
+        "lens_mount": "E",
+        "battery_model": "NP-FZ100",
+        "video_modes": [
+          { "width_px": 3840, "height_px": 2160, "fps": 120 },
+          { "width_px": 1920, "height_px": 1080, "fps": 240 }
+        ],
+        "video_modes_complete": true,
+        "max_resolution": "1020 万像素",
+        "sensor_format": "全画幅 CMOS"
       }
     },
     {
@@ -204,10 +234,23 @@
       "name": "Canon R5",
       "brand": "Canon",
       "model": "EOS R5",
+      "spec_schema_version": 1,
+      "spec_revision": 1,
       "fixed_category_attributes": {
         "分辨率": "4500 万像素",
         "传感器": "全画幅 CMOS",
         "镜头卡口": "Canon RF"
+      },
+      "structured_specs": {
+        "kind": "CAM",
+        "lens_mount": "RF",
+        "battery_model": null,
+        "video_modes": [
+          { "width_px": 3840, "height_px": 2160, "fps": 120 }
+        ],
+        "video_modes_complete": false,
+        "max_resolution": "4500 万像素",
+        "sensor_format": "全画幅 CMOS"
       }
     },
     {
@@ -216,11 +259,20 @@
       "name": "24-70mm F2.8 GM",
       "brand": "Sony",
       "model": "SEL2470GM",
+      "spec_schema_version": 1,
+      "spec_revision": 1,
       "fixed_category_attributes": {
         "焦距": "24-70mm",
         "最大光圈": "f/2.8",
         "镜头卡口": "Sony E",
         "变焦": "是"
+      },
+      "structured_specs": {
+        "kind": "LEN",
+        "mount": "E",
+        "focal_length": "24-70mm",
+        "max_aperture": "f/2.8",
+        "is_zoom": true
       }
     },
     {
@@ -229,11 +281,20 @@
       "name": "70-200mm F2.8 GM",
       "brand": "Sony",
       "model": "SEL70200GM",
+      "spec_schema_version": 1,
+      "spec_revision": 1,
       "fixed_category_attributes": {
         "焦距": "70-200mm",
         "最大光圈": "f/2.8",
         "镜头卡口": "Sony E",
         "变焦": "是"
+      },
+      "structured_specs": {
+        "kind": "LEN",
+        "mount": "E",
+        "focal_length": "70-200mm",
+        "max_aperture": "f/2.8",
+        "is_zoom": true
       }
     },
     {
@@ -242,10 +303,16 @@
       "name": "Aputure 300D",
       "brand": "Aputure",
       "model": "300D II",
+      "spec_schema_version": 1,
+      "spec_revision": 1,
       "fixed_category_attributes": {
         "功率": "300W",
         "色温": "5500K",
         "供电方式": "V 口电池 / AC"
+      },
+      "structured_specs": {
+        "kind": "LGT",
+        "fields": { "功率": "300W", "色温": "5500K", "供电方式": "V 口电池 / AC" }
       }
     },
     {
@@ -254,10 +321,16 @@
       "name": "Nanlux 300B",
       "brand": "Nanlux",
       "model": "Evoke 300B",
+      "spec_schema_version": 1,
+      "spec_revision": 1,
       "fixed_category_attributes": {
         "功率": "300W",
         "色温": "2700-6500K",
         "供电方式": "V 口电池 / AC"
+      },
+      "structured_specs": {
+        "kind": "LGT",
+        "fields": { "功率": "300W", "色温": "2700-6500K", "供电方式": "V 口电池 / AC" }
       }
     },
     {
@@ -266,10 +339,16 @@
       "name": "无线领夹麦克风",
       "brand": "Rode",
       "model": "Wireless GO II",
+      "spec_schema_version": 1,
+      "spec_revision": 1,
       "fixed_category_attributes": {
         "通道": "双通道",
         "传输": "2.4GHz",
         "供电": "内置锂电池"
+      },
+      "structured_specs": {
+        "kind": "AUD",
+        "fields": { "通道": "双通道", "传输": "2.4GHz", "供电": "内置锂电池" }
       }
     },
     {
@@ -278,11 +357,17 @@
       "name": "碳纤维三脚架",
       "brand": "Sachtler",
       "model": "Flowtech 75",
+      "spec_schema_version": 1,
+      "spec_revision": 1,
       "fixed_category_attributes": {
         "最大承重": "8kg",
         "最高高度": "1.70m",
         "云台": "液压云台",
         "自重": "2.4kg"
+      },
+      "structured_specs": {
+        "kind": "SUP",
+        "fields": { "最大承重_kg": 8, "最高高度_m": 1.7, "云台": "液压云台", "自重_kg": 2.4 }
       }
     },
     {
@@ -291,10 +376,18 @@
       "name": "NP-FZ100 电池",
       "brand": "Sony",
       "model": "NP-FZ100",
+      "spec_schema_version": 1,
+      "spec_revision": 1,
       "fixed_category_attributes": {
         "容量": "2280mAh",
         "电压": "7.2V",
         "接口": "Sony NP-FZ100"
+      },
+      "structured_specs": {
+        "kind": "BAT",
+        "battery_model": "NP-FZ100",
+        "capacity_mah": 2280,
+        "voltage_v": 7.2
       }
     },
     {
@@ -303,10 +396,16 @@
       "name": "128GB SDXC 存储卡",
       "brand": "SanDisk",
       "model": "Extreme Pro",
+      "spec_schema_version": 1,
+      "spec_revision": 1,
       "fixed_category_attributes": {
         "容量": "128GB",
         "速度等级": "UHS-II V90",
         "接口": "SDXC"
+      },
+      "structured_specs": {
+        "kind": "DAT",
+        "fields": { "容量": "128GB", "速度等级": "UHS-II V90", "接口": "SDXC" }
       }
     }
   ],
@@ -1464,5 +1563,7 @@
       "unit": "个",
       "expected_qty": 1
     }
-  ]
+  ],
+  "reservation_disruptions": [],
+  "emergency_swaps": []
 }

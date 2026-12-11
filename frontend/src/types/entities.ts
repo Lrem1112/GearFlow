@@ -73,7 +73,10 @@ export type EvidencePurpose =
 export type EvidenceUploadStatus = 'uploaded' | 'failed'
 export type EvidenceTargetType = 'instance' | 'handover' | 'damage' | 'inspection'
 export type AuditAction =
+  | 'create_project'
   | 'submit'
+  | 'submit_supplement'
+  | 'update_pending_request'
   | 'resubmit'
   | 'record_review'
   | 'batch_review'
@@ -83,20 +86,45 @@ export type AuditAction =
   | 'reject'
   | 'cancel_line'
   | 'checkout'
+  | 'emergency_swap'
   | 'receive'
   | 'declare_return'
   | 'initiate_early_return'
   | 'accept_early_return'
   | 'inspect'
+  | 'amend_inspection'
   | 'close_loss'
   | 'mark_completed'
   | 'archive'
   | 'create_asset'
+  | 'update_baseline'
+  | 'report_internal_damage'
+  | 'mark_affected'
+  | 'review_recovery'
+  | 'upsert_accessory'
+  | 'delete_accessory'
+  | 'update_type_specs'
   | 'reopen_draft'
+  | 'complete_repair'
+  | 'retire_device'
   | 'create_account'
   | 'update_account'
-export type InboxKind = 'change_confirmation' | 'loss_confirmation'
+export type InboxKind = 'change_confirmation' | 'loss_confirmation' | 'reservation_disrupted'
 export type InboxStatus = 'pending' | 'handled'
+export type DisruptionStatus = 'open' | 'recovered' | 'cancelled'
+export type DisruptionTriggerType =
+  | 'damage_inspection'
+  | 'internal_damage'
+  | 'scrap'
+  | 'retire'
+  | 'loss'
+export type CompatibilityStatus = 'match' | 'mismatch' | 'unknown'
+export type RetireKind = 'damage_scrap' | 'obsolete'
+export type AdminTodoKind =
+  | 'pending_approval'
+  | 'checkout_today'
+  | 'awaiting_inspection'
+  | 'overdue_return'
 
 /* ------------------------------------------------------------------ *
  * 15 domain classes
@@ -132,6 +160,52 @@ export interface ProjectMember {
   member_role: ProjectMemberRole
 }
 
+export interface VideoMode {
+  width_px: number
+  height_px: number
+  fps: number
+}
+
+export interface CameraSpecs {
+  kind: 'CAM'
+  lens_mount: string | null
+  battery_model: string | null
+  video_modes: VideoMode[]
+  video_modes_complete: boolean
+  max_resolution?: string | null
+  sensor_format?: string | null
+}
+
+export interface LensSpecs {
+  kind: 'LEN'
+  mount: string | null
+  focal_length?: string | null
+  max_aperture?: string | null
+  is_zoom?: boolean | null
+}
+
+export interface BatterySpecs {
+  kind: 'BAT'
+  battery_model: string | null
+  capacity_mah?: number | null
+  voltage_v?: number | null
+}
+
+export interface GenericCategorySpecs {
+  kind: 'LGT' | 'AUD' | 'SUP' | 'DAT'
+  fields: Record<string, string | number | boolean | null>
+}
+
+export type CategorySpecs = CameraSpecs | LensSpecs | BatterySpecs | GenericCategorySpecs
+
+export interface CompatibilityResult {
+  status: CompatibilityStatus
+  rule_id: string
+  compared_fields: string[]
+  reason: string
+  spec_revision: number
+}
+
 export interface EquipmentType {
   type_id: string
   category_code: CategoryCode
@@ -140,6 +214,10 @@ export interface EquipmentType {
   model: string
   /** Fixed category attributes (SRS §5.6.1); rendered by P2 only. */
   fixed_category_attributes: Record<string, string>
+  /** Structured SPU capability specs (CR-17 / ISSUE-21). */
+  structured_specs?: CategorySpecs | null
+  spec_schema_version?: number
+  spec_revision?: number
 }
 
 export interface EquipmentInstance {
@@ -288,6 +366,42 @@ export interface InspectionRecord {
   note: string
   /** Accessories short at return time; independent of `result` so damage + missing can co-exist. */
   missing_items: MissingItem[]
+  /** ISSUE-06 amendment metadata; never alters `result` or `severity`. */
+  amended_at?: string | null
+  amended_by?: string | null
+  amend_reason?: string | null
+  supplement_evidence_ids?: string[]
+}
+
+export interface ReservationDisruption {
+  disruption_id: string
+  reservation_id: string
+  line_id: string
+  instance_id: string
+  project_id: string
+  project_code: string
+  project_name: string
+  planned_start: string
+  planned_end: string
+  trigger_event_type: DisruptionTriggerType
+  reason: string
+  status: DisruptionStatus
+  created_at: string
+  resolved_by: string | null
+  resolved_at: string | null
+  resolution_note: string | null
+}
+
+export interface EmergencySwapRecord {
+  swap_id: string
+  project_id: string
+  faulty_line_id: string
+  faulty_instance_id: string
+  spare_line_id: string
+  spare_instance_id: string
+  operator_id: string
+  fault_reason: string
+  occurred_at: string
 }
 
 export interface DamageRecord {
@@ -342,6 +456,8 @@ export interface AssetView extends EquipmentInstance {
   type_name: string
   category_code: CategoryCode
   fixed_category_attributes: Record<string, string>
+  structured_specs?: CategorySpecs | null
+  spec_revision?: number
 }
 
 export interface ProjectMemberView extends ProjectMember {
@@ -408,6 +524,8 @@ export interface BorrowLineView extends BorrowLine {
   return_declaration: ReturnDeclarationView | null
   /** projection: attached accessories of this instance (a3 #19), empty when none. */
   accessories: AccessoryItem[]
+  /** projection: open/resolved reservation disruption record (ISSUE-17). */
+  disruption: ReservationDisruption | null
 }
 
 export interface Batch {
@@ -435,13 +553,15 @@ export interface AssetDetail {
   reservations: Reservation[]
   handovers: Array<HandoverRecord & { operator_name: string }>
   inspections: Array<
-    InspectionRecord & { inspector_name: string; damage: DamageRecord | null }
+    InspectionRecord & { inspector_name: string; amended_by_name?: string | null; damage: DamageRecord | null }
   >
   loss_closure: LossClosure | null
   evidence: Evidence[]
   audit: AuditEntry[]
   /** Attached accessories of this instance (a3 #19). */
   accessories: AccessoryItem[]
+  /** Reservation disruptions linked to this instance (ISSUE-17). */
+  disruptions: ReservationDisruption[]
 }
 
 export interface Suggestion {
@@ -453,6 +573,14 @@ export interface Suggestion {
   reason: string
   /** False when the type is missing from the catalogue (BR-27: never silently substitute). */
   matched: boolean
+  compatibility?: CompatibilityStatus
+}
+
+export interface SuggestResponse {
+  suggestions: Suggestion[]
+  degraded: boolean
+  degrade_reason?: string | null
+  quota_remaining?: number
 }
 
 export interface InboxItem {
@@ -481,7 +609,117 @@ export interface CheckoutProof {
 
 export interface UploadEvidenceInput {
   purpose: EvidencePurpose
-  object_reference: string
+  object_reference?: string
+  file?: File
+}
+
+export interface CreateProjectInput {
+  name: string
+  planned_start: string
+  planned_end: string
+  description: string
+  member_ids?: string[]
+  equipment_lead_id?: string
+}
+
+export interface SubmitSupplementInput {
+  project_id: string
+  planned_start: string
+  planned_end: string
+  instance_ids: string[]
+  application_note?: string
+}
+
+export interface UpdatePendingRequestInput {
+  expected_version: number
+  planned_start?: string
+  planned_end?: string
+  instance_ids: string[]
+  application_note?: string
+}
+
+export interface ResubmitRequestInput {
+  expected_version?: number
+  planned_start?: string
+  planned_end?: string
+  instance_ids?: string[]
+  application_note?: string
+}
+
+export interface AmendInspectionInput {
+  expected_version: number
+  reason: string
+  note?: string
+  description?: string
+  responsibility_kind?: ResponsibilityKind
+  responsible_user_id?: string | null
+  supplement_evidence_ids?: string[]
+}
+
+export interface ReportInternalDamageInput {
+  expected_version?: number
+  reason: string
+  evidence_ids?: string[]
+}
+
+export interface RetireDeviceInput {
+  kind: RetireKind
+  reason: string
+  expected_version?: number
+}
+
+export interface AccessoryInput {
+  name: string
+  unit: string
+  expected_qty: number
+}
+
+export interface EmergencySwapInput {
+  faulty_line_id: string
+  spare_instance_id: string
+  fault_reason: string
+  lead_confirmed: boolean
+  receive_proof?: ReceiveInput
+  checkout_proof: CheckoutProof
+}
+
+export interface EmergencySwapResult {
+  swap_id: string
+  faulty_line_id: string
+  spare_line_id: string
+  spare_reservation_id: string
+}
+
+export interface AdminOverview {
+  pending_approval_projects: number
+  pending_approval_requests: number
+  checkout_today_projects: number
+  checkout_today_lines: number
+  awaiting_inspection_projects: number
+  awaiting_inspection_lines: number
+  overdue_return_projects: number
+  overdue_return_lines: number
+  open_disruptions: number
+  computed_at: string
+}
+
+export interface AdminTodoItem {
+  project_id: string
+  project_code: string
+  project_name: string
+  lead_name: string
+  item_count: number
+  request_id?: string
+  request_type?: RequestType
+  request_version?: number
+  earliest_date?: string
+}
+
+export interface AdminTodoPage {
+  kind: AdminTodoKind
+  items: AdminTodoItem[]
+  next_cursor: string | null
+  computed_at: string
 }
 
 export interface DamageInput {
@@ -529,11 +767,13 @@ export interface CreateAccountInput {
   account: string
   display_name: string
   system_role: SystemRole
+  password: string
 }
 
 /** P10 edit-account command; `enabled: false` is refused for the signed-in account. */
-export interface UpdateAccountInput extends CreateAccountInput {
+export interface UpdateAccountInput extends Omit<CreateAccountInput, 'password'> {
   enabled: boolean
+  password?: string
 }
 
 /** P2 add-device command. */
@@ -544,7 +784,7 @@ export interface CreateAssetInput {
   condition: string
   serial_number: string
   note: string
-  evidence_id: string | null
+  evidence_id: string
 }
 
 export interface SubmitProjectApplicationResult {
@@ -560,10 +800,4 @@ export interface ProjectFilter {
   /** 'lead' = I am the equipment lead; 'participant' = I am a member; 'all' = every project. */
   role?: 'lead' | 'participant' | 'all'
   include_archived?: boolean
-}
-
-/** Read-model projection used by P1 cards and P6 counters (same data source). */
-export interface InboxSummary {
-  pending: number
-  items: InboxItem[]
 }

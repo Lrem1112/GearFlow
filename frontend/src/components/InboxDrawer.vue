@@ -7,12 +7,12 @@ import Drawer from './Drawer.vue'
 import StatePanel from './StatePanel.vue'
 import StatusBadge from './StatusBadge.vue'
 import { listInbox } from '@/api'
-import type { ApiError } from '@/api'
 import { useResource } from '@/composables/useResource'
 import { useUiStore } from '@/stores/ui'
 import type { InboxItem } from '@/types/entities'
 import { INBOX_KIND_LABELS, INBOX_KIND_TONE } from '@/types/labels'
 import type { StateVariant } from '@/types/ui'
+import { errorReason } from '@/utils/errorCopy'
 import { formatDateTime } from '@/utils/format'
 
 const props = defineProps<{ modelValue: boolean }>()
@@ -45,16 +45,8 @@ const groups = computed(() => {
 
 const description = computed(() => {
   if (pending.value) return '正在读取待确认事项…'
-  return `待你确认的调配与遗失事项 · ${items.value.length} 条`
+  return `待你确认的调配、遗失与受阻预约提醒 · ${items.value.length} 条`
 })
-
-/** Demo overrides carry operator-facing text; screens show a user-facing reason instead. */
-function errorReason(error: ApiError | null): string {
-  if (!error) return ''
-  if (error.code === 'DEMO_ERROR') return '服务暂时不可用，请稍后重试。'
-  if (error.code === 'DEMO_FORBIDDEN') return '当前账号无权访问该页。'
-  return error.message
-}
 
 const errorVariant = computed<StateVariant>(() =>
   error.value?.code === 'FORBIDDEN' || error.value?.code === 'DEMO_FORBIDDEN' ? 'forbidden' : 'error',
@@ -71,6 +63,17 @@ watch(
 
 function goConfirm(item: InboxItem): void {
   open.value = false
+  if (item.kind === 'reservation_disrupted') {
+    void router.push({ path: '/projects', query: { id: item.project_id, tab: 'lines' } })
+    return
+  }
+  if (item.kind === 'loss_confirmation') {
+    void router.push({
+      path: '/projects',
+      query: { id: item.project_id, loss: item.line_id ?? item.inbox_id },
+    })
+    return
+  }
   const query: Record<string, string> = { id: item.project_id }
   if (item.line_id) query.confirm = item.line_id
   void router.push({ path: '/projects', query })
@@ -105,7 +108,7 @@ function goProjects(): void {
       v-else-if="showEmpty"
       variant="empty"
       title="没有待你确认的事项"
-      reason="调配 / 增补确认与遗失关闭确认都会出现在这里。"
+      reason="调配 / 增补确认、遗失关闭确认与受阻预约提醒都会出现在这里。"
       next="去项目工作台查看申请进度。"
       :show-retry="false"
     />
@@ -127,7 +130,7 @@ function goProjects(): void {
             <div class="inbox__actions">
               <span v-if="item.asset_code" class="gf-code-chip">{{ item.asset_code }}</span>
               <button type="button" class="gf-btn gf-btn--sm gf-btn--primary" @click="goConfirm(item)">
-                去确认
+                {{ item.kind === 'reservation_disrupted' ? '去查看' : '去确认' }}
                 <AppIcon name="arrow-right" :size="14" />
               </button>
             </div>
@@ -137,7 +140,7 @@ function goProjects(): void {
     </div>
 
     <template #footer>
-      <span class="gf-hint">待你确认的调配与遗失事项都会汇总在这里</span>
+      <span class="gf-hint">待你确认的调配、遗失与受阻预约提醒都会汇总在这里</span>
       <button type="button" class="gf-btn gf-btn--sm" @click="goProjects">项目工作台</button>
     </template>
   </Drawer>

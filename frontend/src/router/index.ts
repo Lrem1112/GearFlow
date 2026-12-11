@@ -138,8 +138,11 @@ const router = createRouter({
   scrollBehavior: () => ({ top: 0 }),
 })
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   const auth = useAuthStore(pinia)
+  if (!auth.hydrated) {
+    await auth.bootstrapSession()
+  }
   if (to.meta.public) return true
   if (!auth.isAuthenticated) {
     return to.fullPath === '/'

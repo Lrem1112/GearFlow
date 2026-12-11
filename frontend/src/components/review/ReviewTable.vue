@@ -33,6 +33,7 @@ const props = defineProps<{
   pendingId: string | null
   busyLineId: string | null
   actionsDisabled?: boolean
+  avoidance?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -53,6 +54,9 @@ function groupId(batch: Batch): string {
 }
 
 function reviewBlockedReason(line: BorrowLineView): string {
+  if (props.avoidance) {
+    return '你是本项目设备负责人，不能核查或调配本项目'
+  }
   if (line.lead_confirmation === 'pending') {
     return '该明细等待负责人确认调配，确认后回到「待核查」再核查'
   }
@@ -60,6 +64,9 @@ function reviewBlockedReason(line: BorrowLineView): string {
 }
 
 function reallocateBlockedReason(line: BorrowLineView): string {
+  if (props.avoidance) {
+    return '你是本项目设备负责人，不能核查或调配本项目'
+  }
   if (line.lead_confirmation === 'pending') {
     return '该明细已提出调配，等待负责人确认；确认或拒绝后可再次调配'
   }
@@ -69,6 +76,7 @@ function reallocateBlockedReason(line: BorrowLineView): string {
 /** Disabled controls explain themselves: the row reason wins, loading comes second. */
 function disabledTitle(reason: string): string | undefined {
   if (reason) return reason
+  if (props.avoidance) return '你是本项目设备负责人，不能核查或调配本项目'
   return props.actionsDisabled ? '清单加载中，暂不可操作' : undefined
 }
 
@@ -181,6 +189,7 @@ function canCancel(batch: Batch, line: BorrowLineView): boolean {
                   type="button"
                   class="gf-btn gf-btn--sm gf-btn--quiet"
                   :disabled="actionsDisabled || busyLineId === line.line_id"
+                  :title="disabledTitle('')"
                   :aria-label="'取消核查 ' + line.asset.asset_code"
                   @click="emit('clear', line)"
                 >

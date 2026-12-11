@@ -5,7 +5,10 @@ import seedJson from '../mock/seed.json'
 import type { SeedData } from '../mock/types'
 
 function cloneSeed(): SeedData {
-  return JSON.parse(JSON.stringify(seedJson)) as SeedData
+  const parsed = JSON.parse(JSON.stringify(seedJson)) as SeedData
+  if (!parsed.reservation_disruptions) parsed.reservation_disruptions = []
+  if (!parsed.emergency_swaps) parsed.emergency_swaps = []
+  return parsed
 }
 
 /**
@@ -14,7 +17,6 @@ function cloneSeed(): SeedData {
  */
 export const useDataStore = defineStore('data', () => {
   const state = ref<SeedData>(cloneSeed())
-  const revision = ref(1)
 
   const users = computed(() => state.value.users)
   const projects = computed(() => state.value.projects)
@@ -36,16 +38,10 @@ export const useDataStore = defineStore('data', () => {
 
   function reset(): void {
     state.value = cloneSeed()
-    revision.value += 1
-  }
-
-  function touch(): void {
-    revision.value += 1
   }
 
   return {
     state,
-    revision,
     users,
     projects,
     projectMembers,
@@ -64,6 +60,5 @@ export const useDataStore = defineStore('data', () => {
     inboxItems,
     demoToday,
     reset,
-    touch,
   }
 })

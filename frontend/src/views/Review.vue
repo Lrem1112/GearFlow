@@ -31,7 +31,6 @@ import type {
   Batch,
   BorrowLineView,
   ProjectDetail,
-  RequestStatus,
 } from '@/types/entities'
 import {
   PROJECT_STATUS_LABELS,
@@ -42,6 +41,7 @@ import {
 } from '@/types/labels'
 import type { Tone } from '@/types/labels'
 import type { StateVariant } from '@/types/ui'
+import { errorReason, isConflictError } from '@/utils/errorCopy'
 import { formatDateRangeCompact, formatDateTime } from '@/utils/format'
 
 interface Feedback {
@@ -54,17 +54,6 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const ui = useUiStore()
-
-/** Batch order from 05 §1.3: 待审批 → 执行中 → 已批准 → 已驳回 → 已完成 → 已取消 (草稿 last). */
-const REQUEST_ORDER: Record<RequestStatus, number> = {
-  pending_approval: 0,
-  in_progress: 1,
-  approved: 2,
-  rejected: 3,
-  completed: 4,
-  cancelled: 5,
-  draft: 6,
-}
 
 const projectId = computed(() =>
   typeof route.query.project === 'string' ? route.query.project : '',
@@ -97,15 +86,7 @@ watch(projectId, (next, previous) => {
   void resource.load()
 })
 
-const batches = computed<Batch[]>(() => {
-  const list = [...(detail.value?.batches ?? [])]
-  return list.sort((a, b) => {
-    const byStatus =
-      REQUEST_ORDER[a.request.request_status] - REQUEST_ORDER[b.request.request_status]
-    if (byStatus !== 0) return byStatus
-    return (b.request.submitted_at ?? '').localeCompare(a.request.submitted_at ?? '')
-  })
-})
+const batches = computed<Batch[]>(() => detail.value?.batches ?? [])
 
 const pendingBatch = computed<Batch | null>(
   () => batches.value.find((batch) => batch.request.request_status === 'pending_approval') ?? null,
@@ -167,13 +148,16 @@ const canApprove = computed(
 const batchReviewTargets = computed<BorrowLineView[]>(
   () =>
     pendingBatch.value?.lines.filter(
-      (line) => line.review_result === 'unreviewed' && line.lead_confirmation === 'not_applicable',
+      (line) =>
+        line.line_status !== 'cancelled' &&
+        line.review_result === 'unreviewed' &&
+        (line.lead_confirmation === 'not_applicable' || line.lead_confirmation === 'accepted'),
     ) ?? [],
 )
 const batchReviewDisabledReason = computed(() => {
   if (!pendingBatch.value) return '当前没有待审批次'
   if (batchReviewTargets.value.length === 0) {
-    return '本批没有「核查结果 = 未核查」且「负责人确认 = 不适用」的明细行'
+    return '本批没有「核查结果 = 未核查」且无需待确认的明细行'
   }
   return ''
 })
@@ -252,14 +236,6 @@ const errorNext = computed(() => {
   return '重试一次；若仍失败，请稍后再试或联系系统管理员。'
 })
 
-/** Demo overrides carry operator-facing text; screens show a user-facing reason instead. */
-function errorReason(error: ApiError | null): string {
-  if (!error) return ''
-  if (error.code === 'DEMO_ERROR') return '服务暂时不可用，请稍后重试。'
-  if (error.code === 'DEMO_FORBIDDEN') return '当前账号无权访问该页。'
-  return error.message
-}
-
 const showEmpty = computed(() => ui.mode === 'empty' || (empty.value && !loading.value))
 
 function describeError(error: ApiError): Feedback {
@@ -267,9 +243,9 @@ function describeError(error: ApiError): Feedback {
     case 'CONFLICT_VERSION':
       return {
         tone: 'danger',
-        title: '清单已变更，请重新核查',
+        title: `清单已变更${error.currentVersion ? `（当前最新 v${error.currentVersion}）` : ''}，已自动刷新`,
         detail:
-          '本批清单版本已变化，本次批准未生效。点「刷新」查看最新清单后重新核查。',
+          '本批清单版本已变化，本次操作未生效。已拉取最新清单，请核对后再操作。',
       }
     case 'GATE_REVIEW_INCOMPLETE':
     case 'GATE_CONFIRMATION_PENDING':
@@ -282,14 +258,14 @@ function describeError(error: ApiError): Feedback {
     case 'BATCH_STATE_INVALID':
       return {
         tone: 'danger',
-        title: '批次状态已变化',
-        detail: `${error.message}。点「刷新」查看最新状态。`,
+        title: '批次状态已变化，已自动刷新',
+        detail: `${error.message}。已同步最新状态。`,
       }
     case 'LINE_STATE_INVALID':
       return {
         tone: 'danger',
-        title: '明细状态已变化',
-        detail: `${error.message}。点「刷新」查看最新状态。`,
+        title: '明细状态已变化，已自动刷新',
+        detail: `${error.message}。已同步最新状态。`,
       }
     case 'REASON_REQUIRED':
       return {
@@ -325,11 +301,27 @@ async function reload(): Promise<void> {
   await resource.load()
 }
 
+async function syncConflictState(error: ApiError): Promise<void> {
+  if (
+    error.latestState &&
+    typeof error.latestState === 'object' &&
+    'request' in error.latestState &&
+    resource.data.value
+  ) {
+    const incoming = error.latestState as Batch
+    const updatedBatches = resource.data.value.batches.map((b) =>
+      b.request.request_id === incoming.request.request_id ? incoming : b,
+    )
+    resource.data.value = { ...resource.data.value, batches: updatedBatches }
+  }
+  await reload()
+}
+
 async function onReview(line: BorrowLineView): Promise<void> {
   if (busyLine.value !== null) return
   busyLine.value = line.line_id
   try {
-    await recordReview(line.line_id)
+    await recordReview(line.line_id, line.revision)
     feedback.value = {
       tone: 'success',
       title: `${line.asset.asset_code} 核查通过`,
@@ -337,7 +329,9 @@ async function onReview(line: BorrowLineView): Promise<void> {
     }
     await reload()
   } catch (caught) {
-    feedback.value = describeError(toApiError(caught))
+    const error = toApiError(caught)
+    feedback.value = describeError(error)
+    if (isConflictError(error)) await syncConflictState(error)
   } finally {
     busyLine.value = null
   }
@@ -347,7 +341,7 @@ async function onClear(line: BorrowLineView): Promise<void> {
   if (busyLine.value !== null) return
   busyLine.value = line.line_id
   try {
-    await clearReview(line.line_id)
+    await clearReview(line.line_id, line.revision)
     feedback.value = {
       tone: 'info',
       title: `已取消 ${line.asset.asset_code} 的核查`,
@@ -355,7 +349,9 @@ async function onClear(line: BorrowLineView): Promise<void> {
     }
     await reload()
   } catch (caught) {
-    feedback.value = describeError(toApiError(caught))
+    const error = toApiError(caught)
+    feedback.value = describeError(error)
+    if (isConflictError(error)) await syncConflictState(error)
   } finally {
     busyLine.value = null
   }
@@ -371,7 +367,7 @@ async function confirmBatchReview(): Promise<void> {
   if (!batch || busy.value !== null) return
   busy.value = 'batch-review'
   try {
-    const result = await batchReview(batch.request.request_id)
+    const result = await batchReview(batch.request.request_id, batch.request.version)
     feedback.value = {
       tone: 'success',
       title: result.affected > 0 ? `已核查 ${result.affected} 行` : '没有可核查的行',
@@ -381,7 +377,12 @@ async function confirmBatchReview(): Promise<void> {
     batchReviewOpen.value = false
     await reload()
   } catch (caught) {
-    feedback.value = describeError(toApiError(caught))
+    const error = toApiError(caught)
+    feedback.value = describeError(error)
+    if (isConflictError(error)) {
+      batchReviewOpen.value = false
+      await syncConflictState(error)
+    }
   } finally {
     busy.value = null
   }
@@ -404,13 +405,12 @@ async function approve(): Promise<void> {
     const error = toApiError(caught)
     feedback.value = describeError(error)
     if (
-      error.code === 'CONFLICT_VERSION' ||
-      error.code === 'BATCH_STATE_INVALID' ||
+      isConflictError(error) ||
       error.code === 'GATE_REVIEW_INCOMPLETE' ||
       error.code === 'GATE_CONFIRMATION_PENDING' ||
       error.code === 'GATE_AVAILABILITY'
     ) {
-      await reload()
+      await syncConflictState(error)
     }
   } finally {
     busy.value = null
@@ -434,7 +434,7 @@ async function confirmReject(): Promise<void> {
   busy.value = 'reject'
   rejectError.value = ''
   try {
-    await rejectBatch(batch.request.request_id, reason)
+    await rejectBatch(batch.request.request_id, reason, batch.request.version)
     feedback.value = {
       tone: 'success',
       title: `已驳回 ${batch.request.request_id}`,
@@ -448,6 +448,7 @@ async function confirmReject(): Promise<void> {
     else {
       feedback.value = describeError(error)
       rejectOpen.value = false
+      if (isConflictError(error)) await syncConflictState(error)
     }
   } finally {
     busy.value = null
@@ -463,7 +464,7 @@ async function confirmCancel(): Promise<void> {
   if (!line || busy.value !== null) return
   busy.value = 'cancel'
   try {
-    await cancelLine(line.line_id)
+    await cancelLine(line.line_id, line.revision)
     feedback.value = {
       tone: 'success',
       title: `已取消 ${line.asset.asset_code}`,
@@ -472,8 +473,10 @@ async function confirmCancel(): Promise<void> {
     cancelTarget.value = null
     await reload()
   } catch (caught) {
-    feedback.value = describeError(toApiError(caught))
+    const error = toApiError(caught)
+    feedback.value = describeError(error)
     cancelTarget.value = null
+    if (isConflictError(error)) await syncConflictState(error)
   } finally {
     busy.value = null
   }
@@ -489,14 +492,19 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
   if (!line || busy.value !== null) return
   busy.value = 'reallocate'
   try {
-    await requestChange(line.line_id, instanceId)
+    await requestChange(line.line_id, instanceId, line.revision)
     reallocateOpen.value = false
     await router.push({
       path: '/projects',
       query: { id: projectId.value, confirm: line.line_id },
     })
   } catch (caught) {
-    feedback.value = describeError(toApiError(caught))
+    const error = toApiError(caught)
+    feedback.value = describeError(error)
+    if (isConflictError(error)) {
+      reallocateOpen.value = false
+      await syncConflictState(error)
+    }
   } finally {
     busy.value = null
   }
@@ -570,17 +578,17 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
         </button>
 
         <template v-if="pendingBatch">
-          <button
-            type="button"
-            class="gf-btn gf-btn--sm review__action-desktop"
-            data-testid="review-batch-review"
-            :disabled="batchReviewTargets.length === 0 || busy !== null || loading"
-            :title="batchReviewDisabledReason"
-            @click="openBatchReview"
-          >
-            一键全数核查合格（{{ batchReviewTargets.length }}）
-          </button>
           <template v-if="!avoidance">
+            <button
+              type="button"
+              class="gf-btn gf-btn--sm review__action-desktop"
+              data-testid="review-batch-review"
+              :disabled="batchReviewTargets.length === 0 || busy !== null || loading"
+              :title="batchReviewDisabledReason"
+              @click="openBatchReview"
+            >
+              一键全数核查合格（{{ batchReviewTargets.length }}）
+            </button>
             <button
               type="button"
               class="gf-btn gf-btn--sm gf-btn--danger review__action-desktop"
@@ -615,7 +623,7 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
       <div>
         <p class="review__bar-title">你是本项目设备负责人，不能审批本项目</p>
         <p class="review__bar-text">
-          审批人回避：请把本批转交给其他设备库管理员终审。逐件核查、一键核查与调配仍可进行。
+          审批人回避：作为本项目设备负责人，你不能对本批进行核查、调配、驳回或批准，请把本批转交给其他设备库管理员处理。
         </p>
       </div>
     </div>
@@ -625,6 +633,7 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
       class="review__feedback"
       :class="`review__feedback--${feedback.tone}`"
       :role="feedback.tone === 'danger' ? 'alert' : 'status'"
+      data-testid="review-feedback"
     >
       <AppIcon
         :name="feedback.tone === 'danger' ? 'alert' : feedback.tone === 'success' ? 'check' : 'info'"
@@ -720,7 +729,8 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
             :batches="batches"
             :pending-id="pendingBatch?.request.request_id ?? null"
             :busy-line-id="busyLine"
-            :actions-disabled="loading"
+            :actions-disabled="loading || avoidance"
+            :avoidance="avoidance"
             @review="onReview"
             @clear="onClear"
             @reallocate="openReallocate"

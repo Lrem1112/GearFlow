@@ -4,6 +4,7 @@ import type {
   BorrowLine,
   BorrowRequest,
   DamageRecord,
+  EmergencySwapRecord,
   EquipmentInstance,
   EquipmentType,
   Evidence,
@@ -15,6 +16,7 @@ import type {
   Project,
   ProjectMember,
   Reservation,
+  ReservationDisruption,
   ReturnDeclaration,
   User,
 } from '../types/entities'
@@ -47,4 +49,6 @@ export interface SeedData {
   evidence: Evidence[]
   audit_entries: AuditEntry[]
   inbox_items: InboxItem[]
+  reservation_disruptions?: ReservationDisruption[]
+  emergency_swaps?: EmergencySwapRecord[]
 }

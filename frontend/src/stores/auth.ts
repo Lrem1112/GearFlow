@@ -1,6 +1,8 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 
+import { isModuleReal } from '../api/config'
+import { getMe } from '../api/http'
 import type { SystemRole, User } from '../types/entities'
 import { useDataStore } from './data'
 
@@ -21,8 +23,14 @@ function readStoredUserId(): string | null {
 export const useAuthStore = defineStore('auth', () => {
   const data = useDataStore()
   const currentUserId = ref<string | null>(readStoredUserId())
+  const sessionUser = ref<User | null>(null)
+  const hydrated = ref(false)
+  let bootstrapPromise: Promise<void> | null = null
 
   const currentUser = computed<User | null>(() => {
+    if (isModuleReal('auth')) {
+      return sessionUser.value && sessionUser.value.enabled ? sessionUser.value : null
+    }
     if (!currentUserId.value) return null
     const user = data.users.find((item) => item.user_id === currentUserId.value)
     if (!user || !user.enabled) return null
@@ -61,35 +69,64 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function setSession(user: User): void {
+    sessionUser.value = user
     currentUserId.value = user.user_id
-    persist()
+    hydrated.value = true
+    if (!isModuleReal('auth')) persist()
   }
 
   /** Demo-only account switch; refuses disabled accounts instead of faking a session. */
   function switchAccount(userId: string): boolean {
+    if (isModuleReal('auth')) return false
     const user = data.users.find((item) => item.user_id === userId)
     if (!user || !user.enabled) return false
+    sessionUser.value = user
     currentUserId.value = user.user_id
     persist()
     return true
   }
 
   function clearSession(): void {
+    sessionUser.value = null
     currentUserId.value = null
     persist()
   }
 
   /** Drop a stored session whose account disappeared or was disabled. */
   function ensureValidSession(): void {
+    if (isModuleReal('auth')) return
     if (currentUserId.value && !currentUser.value) {
       currentUserId.value = null
       persist()
     }
   }
 
+  async function bootstrapSession(force = false): Promise<void> {
+    if (hydrated.value && !force) return
+    if (bootstrapPromise) return bootstrapPromise
+    bootstrapPromise = (async () => {
+      if (!isModuleReal('auth')) {
+        ensureValidSession()
+        hydrated.value = true
+        return
+      }
+      try {
+        const user = await getMe()
+        setSession(user)
+      } catch {
+        clearSession()
+      } finally {
+        hydrated.value = true
+        bootstrapPromise = null
+      }
+    })()
+    return bootstrapPromise
+  }
+
   return {
     currentUserId,
     currentUser,
+    hydrated,
     isAuthenticated,
     role,
     isAdmin,
@@ -102,5 +139,6 @@ export const useAuthStore = defineStore('auth', () => {
     switchAccount,
     clearSession,
     ensureValidSession,
+    bootstrapSession,
   }
 })

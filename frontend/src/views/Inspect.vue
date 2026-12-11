@@ -29,6 +29,7 @@ import type { ApiError } from '@/api'
 import { useResource } from '@/composables/useResource'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
+import { isConflictError } from '@/utils/errorCopy'
 import { formatDateTime } from '@/utils/format'
 import type {
   AccessoryItem,
@@ -284,7 +285,7 @@ const baselineImages = computed(() => {
     .filter((item) => item.purpose === 'baseline')
     .map((item) => ({
       id: item.evidence_id,
-      src: assetSrc(item.object_reference),
+      src: assetSrc(item.object_reference, item.evidence_id),
       caption: `入库基准特写 · ${detail.asset.asset_code} · ${formatDateTime(item.uploaded_at)}`,
     }))
 })
@@ -317,7 +318,7 @@ const closeupImages = computed(() => {
     )
     .map((item) => ({
       id: item.evidence_id,
-      src: assetSrc(item.object_reference),
+      src: assetSrc(item.object_reference, item.evidence_id),
       caption: `损坏特写 · ${detail.asset.asset_code} · ${formatDateTime(item.uploaded_at)}`,
     }))
 })
@@ -333,7 +334,7 @@ const inspectionEvidenceImages = computed(() => {
     )
     .map((item) => ({
       id: item.evidence_id,
-      src: assetSrc(item.object_reference),
+      src: assetSrc(item.object_reference, item.evidence_id),
       caption: `验收总体留证 · ${detail.asset.asset_code} · ${formatDateTime(item.uploaded_at)}`,
     }))
 })
@@ -469,7 +470,11 @@ const notice = ref('')
 
 function describeApiError(error: ApiError): string {
   switch (error.code) {
+    case 'CONFLICT_VERSION':
+      return `${error.message}${error.currentVersion ? `（当前最新 v${error.currentVersion}）` : ''}，已自动刷新最新状态`
     case 'LINE_STATE_INVALID':
+    case 'BATCH_STATE_INVALID':
+      return `${error.message}，已自动刷新最新状态`
     case 'GATE_DAMAGE_INCOMPLETE':
     case 'GATE_RESPONSIBILITY_REQUIRED':
     case 'GATE_EVIDENCE_REQUIRED':
@@ -534,7 +539,12 @@ async function submitInspection(): Promise<void> {
     // its photos and the updated device status show without a manual reload.
     if (selectedKey.value === previous) await assetResource.load()
   } catch (caught) {
-    formError.value = describeApiError(toApiError(caught))
+    const error = toApiError(caught)
+    formError.value = describeApiError(error)
+    if (isConflictError(error)) {
+      await resource.load()
+      if (assetCode.value) await assetResource.load()
+    }
   } finally {
     submitBusy.value = false
   }
@@ -568,7 +578,9 @@ async function saveReceipt(): Promise<void> {
     receiptNote.value = ''
     await resource.load()
   } catch (caught) {
-    formError.value = describeApiError(toApiError(caught))
+    const error = toApiError(caught)
+    formError.value = describeApiError(error)
+    if (isConflictError(error)) await resource.load()
   } finally {
     receiptBusy.value = false
   }
@@ -606,8 +618,10 @@ async function confirmBatchPass(): Promise<void> {
       : `${result.done} 件设备已按「完好入库」验收。`
     await resource.load()
   } catch (caught) {
-    formError.value = describeApiError(toApiError(caught))
+    const error = toApiError(caught)
+    formError.value = describeApiError(error)
     batchPassOpen.value = false
+    if (isConflictError(error)) await resource.load()
   } finally {
     batchPassBusy.value = false
   }
@@ -631,7 +645,9 @@ async function passLine(entry: LineEntry): Promise<void> {
     notice.value = entry.line.asset.asset_code + ' 已按「完好入库」验收。'
     await resource.load()
   } catch (caught) {
-    formError.value = describeApiError(toApiError(caught))
+    const error = toApiError(caught)
+    formError.value = describeApiError(error)
+    if (isConflictError(error)) await resource.load()
   } finally {
     submitBusy.value = false
   }
@@ -1081,7 +1097,7 @@ async function openLoss(): Promise<void> {
                     v-for="item in group.evidence"
                     :key="item.evidence_id"
                     class="ins__receive-evidence-link"
-                    :href="assetSrc(item.object_reference)"
+                    :href="assetSrc(item.object_reference, item.evidence_id)"
                     target="_blank"
                     rel="noreferrer"
                     :title="item.object_reference"
@@ -1562,6 +1578,14 @@ async function openLoss(): Promise<void> {
                   </div>
                 </dl>
                 <p class="ins__record-note">{{ currentInspection.note }}</p>
+                <p v-if="!readOnly" class="ins__amend-link">
+                  <RouterLink
+                    :to="'/admin/assets/' + selectedEntry.line.asset.asset_code"
+                    class="gf-btn gf-btn--sm"
+                  >
+                    去设备履历补充历史资料或查看修订版本
+                  </RouterLink>
+                </p>
                 <div v-if="closeupImages.length" class="ins__closeups">
                   <h3 class="gf-label">损坏特写留证</h3>
                   <PhotoCarousel

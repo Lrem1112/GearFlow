@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 
 import AppIcon from '../AppIcon.vue'
+import { useModalDialog } from '@/composables/useModalDialog'
 
 /**
  * Range calendar in a native dialog. Dates are ISO strings (YYYY-MM-DD); the
@@ -30,7 +31,6 @@ const WEEKDAY_LABEL = ['周日', '周一', '周二', '周三', '周四', '周五
 const dialogRef = ref<HTMLDialogElement | null>(null)
 const panelRef = ref<HTMLElement | null>(null)
 const gridRef = ref<HTMLElement | null>(null)
-let pointerDownOutside = false
 
 const view = ref({ year: 2026, month: 11 })
 const draftStart = ref<string | null>(null)
@@ -196,71 +196,31 @@ function onKeydown(event: KeyboardEvent): void {
   focusDay(next)
 }
 
-function lockMain(locked: boolean): void {
-  const main = document.getElementById('main')
-  if (!main) return
-  main.classList.toggle('is-locked', locked)
-}
-
-function open(): void {
-  const dialog = dialogRef.value
-  if (!dialog || dialog.open) return
-  const base = props.start ?? props.min ?? todayIso()
-  const { year, month } = parts(base)
-  view.value = { year, month }
-  draftStart.value = props.start
-  draftEnd.value = props.end
-  focused.value = props.start ?? props.min ?? todayIso()
-  dialog.showModal()
-  lockMain(true)
-  void nextTick(() => {
-    gridRef.value?.querySelector<HTMLElement>('[data-iso="' + focused.value + '"]')?.focus()
-  })
-}
-
-function close(): void {
-  const dialog = dialogRef.value
-  if (dialog?.open) dialog.close()
-}
-
-function requestClose(): void {
-  emit('update:modelValue', false)
-}
-
-function isOutsidePanel(event: PointerEvent): boolean {
-  const panel = panelRef.value
-  if (!panel) return false
-  const rect = panel.getBoundingClientRect()
-  return (
-    event.clientX < rect.left ||
-    event.clientX > rect.right ||
-    event.clientY < rect.top ||
-    event.clientY > rect.bottom
-  )
-}
-
-function onPointerDown(event: PointerEvent): void {
-  pointerDownOutside = isOutsidePanel(event)
-}
-
-function onPointerUp(event: PointerEvent): void {
-  const shouldClose = pointerDownOutside && isOutsidePanel(event)
-  pointerDownOutside = false
-  if (shouldClose) requestClose()
-}
-
-function onNativeClose(): void {
-  lockMain(false)
-  if (props.modelValue) emit('update:modelValue', false)
-}
-
 watch(
   () => props.modelValue,
   (value) => {
-    if (value) open()
-    else close()
+    if (!value) return
+    const base = props.start ?? props.min ?? todayIso()
+    const { year, month } = parts(base)
+    view.value = { year, month }
+    draftStart.value = props.start
+    draftEnd.value = props.end
+    focused.value = props.start ?? props.min ?? todayIso()
   },
+  { immediate: true },
 )
+
+const { requestClose, onPointerDown, onPointerUp, onCancel, onNativeClose } = useModalDialog({
+  dialogRef,
+  panelRef,
+  isOpen: () => props.modelValue,
+  onRequestClose: () => emit('update:modelValue', false),
+  onAfterOpen: () => {
+    void nextTick(() => {
+      gridRef.value?.querySelector<HTMLElement>('[data-iso="' + focused.value + '"]')?.focus()
+    })
+  },
+})
 </script>
 
 <template>
@@ -270,6 +230,7 @@ watch(
     :aria-label="title"
     @pointerdown="onPointerDown"
     @pointerup="onPointerUp"
+    @cancel="onCancel"
     @close="onNativeClose"
   >
     <section ref="panelRef" class="cal__panel">
