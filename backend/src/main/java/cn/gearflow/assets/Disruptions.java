@@ -14,7 +14,9 @@ import static cn.gearflow.assets.Fields.*;
 public class Disruptions {
     private static final String SELECT = """
         SELECT d.disruption_id,r.reservation_id,r.line_id,r.instance_id,r.project_id,r.project_code,
-        r.project_name,r.planned_start,r.planned_end,d.trigger_event_type,d.reason,d.status,
+        r.project_name,DATE_FORMAT(r.planned_start,'%Y-%m-%d') AS planned_start,
+        DATE_FORMAT(r.planned_end,'%Y-%m-%d') AS planned_end,
+        d.trigger_event_type,d.reason,d.status,
         DATE_FORMAT(d.created_at,'%Y-%m-%dT%H:%i:%s.%f+08:00') AS created_at,d.resolved_by,
         DATE_FORMAT(d.resolved_at,'%Y-%m-%dT%H:%i:%s.%f+08:00') AS resolved_at,d.resolution_note
         FROM reservation_disruption d JOIN reservation r USING(reservation_id)
