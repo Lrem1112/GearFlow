@@ -767,11 +767,13 @@ export interface CreateAccountInput {
   account: string
   display_name: string
   system_role: SystemRole
+  password: string
 }
 
 /** P10 edit-account command; `enabled: false` is refused for the signed-in account. */
-export interface UpdateAccountInput extends CreateAccountInput {
+export interface UpdateAccountInput extends Omit<CreateAccountInput, 'password'> {
   enabled: boolean
+  password?: string
 }
 
 /** P2 add-device command. */
@@ -782,7 +784,7 @@ export interface CreateAssetInput {
   condition: string
   serial_number: string
   note: string
-  evidence_id: string | null
+  evidence_id: string
 }
 
 export interface SubmitProjectApplicationResult {

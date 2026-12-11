@@ -50,6 +50,7 @@ const activeUser = ref<User | null>(null)
 const formAccount = ref('')
 const formName = ref('')
 const formRole = ref<SystemRole>('member')
+const formPassword = ref('')
 const formEnabled = ref(true)
 
 const submitting = ref(false)
@@ -83,6 +84,7 @@ function openCreate(): void {
   formAccount.value = ''
   formName.value = ''
   formRole.value = 'member'
+  formPassword.value = ''
   formEnabled.value = true
   submitError.value = ''
 }
@@ -93,6 +95,7 @@ function openEdit(user: User): void {
   formAccount.value = user.account
   formName.value = user.display_name
   formRole.value = user.system_role
+  formPassword.value = ''
   formEnabled.value = user.enabled
   submitError.value = ''
 }
@@ -108,6 +111,7 @@ async function submit(): Promise<void> {
         account: formAccount.value,
         display_name: formName.value,
         system_role: formRole.value,
+        password: formPassword.value,
       })
     } else if (activeUser.value) {
       await updateAccount(activeUser.value.user_id, {
@@ -115,6 +119,7 @@ async function submit(): Promise<void> {
         display_name: formName.value,
         system_role: formRole.value,
         enabled: formEnabled.value,
+        ...(formPassword.value ? { password: formPassword.value } : {}),
       })
     }
     drawerOpen.value = false
@@ -309,6 +314,20 @@ async function submit(): Promise<void> {
               {{ SYSTEM_ROLE_LABELS[role] }}
             </option>
           </select>
+        </div>
+
+        <div class="gf-field">
+          <label class="gf-label" for="account-password">
+            {{ drawerMode === 'create' ? '初始密码' : '重置密码（留空则不修改）' }}
+          </label>
+          <input
+            id="account-password"
+            v-model="formPassword"
+            class="gf-input"
+            type="password"
+            autocomplete="new-password"
+            :placeholder="drawerMode === 'create' ? '至少 8 位' : '留空保持原密码，填写则至少 8 位'"
+          />
         </div>
 
         <div v-if="drawerMode === 'edit'" class="gf-field">

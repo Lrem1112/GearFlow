@@ -3138,6 +3138,12 @@ function ensureAccountAvailable(
   if (taken) throw new ApiError('CONFLICT', '账号已存在')
 }
 
+function validateAccountPassword(password: string): void {
+  if (password.length < 8 || new TextEncoder().encode(password).length > 72) {
+    throw new ApiError('FORM_INVALID', '密码需至少 8 位且不超过 72 字节')
+  }
+}
+
 /** Extension: P10 create command. New accounts start enabled and have never logged in. */
 export async function createAccount(input: CreateAccountInput): Promise<User> {
   return write(() => {
@@ -3147,6 +3153,7 @@ export async function createAccount(input: CreateAccountInput): Promise<User> {
     ensureAccountAvailable(s, account)
     const displayName = input.display_name.trim()
     if (!displayName) throw new ApiError('FORM_INVALID', '请填写姓名')
+    validateAccountPassword(input.password)
     const user: User = {
       user_id: nextId('u', s.users.map((item) => item.user_id)),
       account,
@@ -3178,6 +3185,9 @@ export async function updateAccount(
     ensureAccountAvailable(s, account, user.user_id)
     const displayName = input.display_name.trim()
     if (!displayName) throw new ApiError('FORM_INVALID', '请填写姓名')
+    if (input.password !== undefined && input.password !== '') {
+      validateAccountPassword(input.password)
+    }
     const previousAccount = user.account
     user.account = account
     user.display_name = displayName

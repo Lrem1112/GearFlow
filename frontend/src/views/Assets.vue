@@ -534,6 +534,11 @@ async function submitCreate(): Promise<void> {
     submitError.value = submitHint.value
     return
   }
+  const evidenceId = formEvidence.value[0]?.evidence_id
+  if (!evidenceId) {
+    submitError.value = '至少上传一张外观特写才能添加。'
+    return
+  }
   submitting.value = true
   try {
     const created = await createAsset({
@@ -543,7 +548,7 @@ async function submitCreate(): Promise<void> {
       condition: formCondition.value,
       serial_number: formSerial.value,
       note: formNote.value,
-      evidence_id: formEvidence.value[0]?.evidence_id ?? null,
+      evidence_id: evidenceId,
     })
     createOpen.value = false
     await resource.load()
