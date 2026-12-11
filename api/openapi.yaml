@@ -1707,20 +1707,22 @@ components:
 
     CreateAccountInput:
       type: object
-      required: [account, display_name, system_role]
+      required: [account, display_name, system_role, password]
       properties:
         account: { type: string }
         display_name: { type: string }
         system_role: { $ref: '#/components/schemas/SystemRole' }
-        password: { type: string, format: password }
+        password: { type: string, format: password, minLength: 8, maxLength: 72 }
 
     UpdateAccountInput:
-      allOf:
-        - $ref: '#/components/schemas/CreateAccountInput'
-        - type: object
-          required: [enabled]
-          properties:
-            enabled: { type: boolean }
+      type: object
+      required: [account, display_name, system_role, enabled]
+      properties:
+        account: { type: string }
+        display_name: { type: string }
+        system_role: { $ref: '#/components/schemas/SystemRole' }
+        enabled: { type: boolean }
+        password: { type: string, format: password, minLength: 8, maxLength: 72 }
 
     Project:
       type: object
@@ -2205,6 +2207,24 @@ components:
           items: { type: string }
         location_description: { type: string, nullable: true }
 
+    DamageRecord:
+      type: object
+      required:
+        - damage_id
+        - inspection_id
+        - severity
+        - description
+        - responsibility_kind
+        - created_at
+      properties:
+        damage_id: { type: string }
+        inspection_id: { type: string }
+        severity: { $ref: '#/components/schemas/DamageSeverity' }
+        description: { type: string }
+        responsibility_kind: { $ref: '#/components/schemas/ResponsibilityKind' }
+        responsible_user_id: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+
     InspectionRecord:
       type: object
       required:
@@ -2230,6 +2250,7 @@ components:
         missing_items:
           type: array
           items: { $ref: '#/components/schemas/MissingItem' }
+        damage: { $ref: '#/components/schemas/DamageRecord', nullable: true }
         amended_at: { type: string, format: date-time, nullable: true }
         amended_by: { type: string, nullable: true }
         amend_reason: { type: string, nullable: true }
@@ -2266,7 +2287,7 @@ components:
 
     CreateAssetInput:
       type: object
-      required: [asset_code, type_id, storage_location, condition, serial_number, note]
+      required: [asset_code, type_id, storage_location, condition, serial_number, note, evidence_id]
       properties:
         asset_code: { type: string }
         type_id: { type: string }
@@ -2274,7 +2295,7 @@ components:
         condition: { type: string }
         serial_number: { type: string }
         note: { type: string }
-        evidence_id: { type: string, nullable: true }
+        evidence_id: { type: string }
 
     ReportInternalDamageInput:
       type: object
@@ -2349,7 +2370,7 @@ components:
 
     AssetDetail:
       type: object
-      required: [asset, type, reservations, handovers, inspections, evidence, audit, accessories]
+      required: [asset, type, reservations, handovers, inspections, evidence, audit, accessories, disruptions]
       properties:
         asset: { $ref: '#/components/schemas/AssetView' }
         type: { $ref: '#/components/schemas/EquipmentType' }
@@ -2372,6 +2393,9 @@ components:
         accessories:
           type: array
           items: { $ref: '#/components/schemas/AccessoryItem' }
+        disruptions:
+          type: array
+          items: { $ref: '#/components/schemas/ReservationDisruption' }
 
     AdminOverview:
       type: object
