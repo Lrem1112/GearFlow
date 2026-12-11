@@ -1,0 +1,2486 @@
+openapi: 3.0.3
+info:
+  title: GearFlow API
+  version: 0.3.0-draft
+  description: >
+    GearFlow（媒体团队设备借用与项目调度系统）Assignment 3 前后端统一 API 契约。
+    所有字段采用 snake_case，自然日采用 Asia/Shanghai 的 YYYY-MM-DD 格式，
+    写命令需携带 X-XSRF-TOKEN 与 Idempotency-Key 请求头。
+servers:
+  - url: /api
+    description: 同源 Caddy / Vite 代理入口
+
+tags:
+  - name: Auth
+    description: 认证、会话恢复、CSRF 与系统账号管理（P0 / P10）
+  - name: Admin
+    description: 管理员总览与待办聚合查询（P1）
+  - name: Projects
+    description: 拍摄项目、立项申请、追加与修订（P6 / P7）
+  - name: Review
+    description: 逐件核查、调配确认与整单终审（P3 / P8）
+  - name: Handover
+    description: 出库交接、现场应急换机与归还接收（P9 / P6）
+  - name: Inspection
+    description: 归还验收、历史资料修订与遗失关闭（P4 / P5）
+  - name: Assets
+    description: 两级资产台账、配件、SPU 结构化规格与受阻预约（P2 / P5）
+  - name: Files
+    description: 受控图片上传与鉴权读取
+  - name: AI
+    description: 只读 AI 器材与配件建议网关（UC-11）
+
+security:
+  - SessionCookie: []
+
+paths:
+  /auth/csrf:
+    get:
+      tags: [Auth]
+      summary: 获取或刷新 SPA CSRF Token Cookie
+      security: []
+      responses:
+        '204':
+          description: 已下发 XSRF-TOKEN Cookie
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: 统一身份登录（P0）
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [account, password]
+              properties:
+                account: { type: string }
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: 登录成功，写入 Session Cookie 并轮换 CSRF Token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: 退出登录并使服务端 Session 失效
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '204':
+          description: 已退出
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: 恢复当前登录态
+      responses:
+        '200':
+          description: 当前登录用户信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Error401'
+
+  /accounts:
+    get:
+      tags: [Auth]
+      summary: 查询可选成员与责任人账号列表
+      responses:
+        '200':
+          description: 账号列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/User'
+
+  /admin/users:
+    get:
+      tags: [Auth]
+      summary: 系统账号管理列表（P10，限 system_admin）
+      responses:
+        '200':
+          description: 全部系统账号
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/User'
+        '403':
+          $ref: '#/components/responses/Error403'
+    post:
+      tags: [Auth]
+      summary: 新建系统账号（P10，限 system_admin）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAccountInput'
+      responses:
+        '201':
+          description: 已创建账号
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /admin/users/{user_id}:
+    put:
+      tags: [Auth]
+      summary: 更新账号信息、角色或启用状态（P10，限 system_admin）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAccountInput'
+      responses:
+        '200':
+          description: 已更新账号
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /admin/overview:
+    get:
+      tags: [Admin]
+      summary: 管理员总览四类待办统计与受阻数（P1）
+      responses:
+        '200':
+          description: 服务端按项目聚合统计
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminOverview'
+        '403':
+          $ref: '#/components/responses/Error403'
+
+  /admin/todos:
+    get:
+      tags: [Admin]
+      summary: 管理员四类待办抽屉分页列表（P1）
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/AdminTodoKind'
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: 分页待办清单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminTodoPage'
+        '403':
+          $ref: '#/components/responses/Error403'
+
+  /inbox:
+    get:
+      tags: [Projects]
+      summary: 全局收件箱待我确认事项（调配、遗失、受阻提醒）
+      responses:
+        '200':
+          description: 当前登录用户的待处理事项
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/InboxItem'
+
+  /projects:
+    get:
+      tags: [Projects]
+      summary: 按角色与状态筛选可访问项目列表（P6）
+      parameters:
+        - name: role
+          in: query
+          schema: { type: string, enum: [lead, participant, all], default: all }
+        - name: status
+          in: query
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/ProjectStatus'
+        - name: include_archived
+          in: query
+          schema: { type: boolean, default: true }
+      responses:
+        '200':
+          description: 项目列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Project'
+    post:
+      tags: [Projects]
+      summary: 从零创建草稿项目（系统分配 PRJ-XXXX，排除 system_admin）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectInput'
+      responses:
+        '201':
+          description: 已创建草稿项目
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '403':
+          $ref: '#/components/responses/Error403'
+
+  /projects/{project_code}:
+    get:
+      tags: [Projects]
+      summary: 获取项目详情与申请分组清单（P6 / P3 / P4 / P9）
+      parameters:
+        - $ref: '#/components/parameters/ProjectCodePath'
+      responses:
+        '200':
+          description: 项目详情读模型
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectDetail'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+
+  /projects/{project_code}/equipment:
+    get:
+      tags: [Projects]
+      summary: 按申请分组获取项目设备清单（架构 §4.4.1 语义别名，待审批置顶）
+      parameters:
+        - $ref: '#/components/parameters/ProjectCodePath'
+      responses:
+        '200':
+          description: 项目详情与申请分组
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectDetail'
+
+  /projects/{project_code}/batches:
+    get:
+      tags: [Projects]
+      summary: 获取项目下全部申请批次
+      parameters:
+        - $ref: '#/components/parameters/ProjectCodePath'
+      responses:
+        '200':
+          description: 申请批次列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Batch'
+
+  /projects/{project_code}/requests/initial:
+    post:
+      tags: [Projects]
+      summary: 提交项目初始借用申请（P7）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectCodePath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitProjectApplicationInput'
+      responses:
+        '200':
+          description: 已提交待审批
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmitProjectApplicationResult'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /projects/{project_code}/requests/supplement:
+    post:
+      tags: [Projects]
+      summary: 提交项目追加借用申请（P7 mode=append，受 BR-30 约束）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectCodePath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitSupplementInput'
+      responses:
+        '201':
+          description: 追加申请已提交待审批（项目保持原活跃状态）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmitProjectApplicationResult'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /requests/{request_id}:
+    put:
+      tags: [Projects]
+      summary: 终审前增删改待审批申请清单（CR-05 / BR-29，version +1）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePendingRequestInput'
+      responses:
+        '200':
+          description: 更新后的申请批次（改动行已重置未核查）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Batch'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /requests/{request_id}/resubmit:
+    post:
+      tags: [Projects]
+      summary: 驳回后按原 REQ 编号重提申请（CR-14，支持初始与追加）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResubmitRequestInput'
+      responses:
+        '200':
+          description: 原单已恢复 pending_approval，版本号递增
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Batch'
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /requests/{request_id}/reopen-draft:
+    post:
+      tags: [Projects]
+      summary: 将已驳回申请转回可编辑草稿（P7 修改后重提）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionExpected'
+      responses:
+        '200':
+          description: 已转回草稿
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Batch'
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /lines/{line_id}/review:
+    post:
+      tags: [Review]
+      summary: 逐件核查通过（P3，执行 BR-10 回避）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/LineIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevisionExpected'
+      responses:
+        '204':
+          description: 已标记核查通过
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+    delete:
+      tags: [Review]
+      summary: 取消单行核查通过标记（P3，执行 BR-10 回避）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/LineIdPath'
+        - name: expected_revision
+          in: query
+          required: true
+          schema: { type: integer }
+      responses:
+        '204':
+          description: 已重置为未核查
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /requests/{request_id}/batch-review:
+    post:
+      tags: [Review]
+      summary: 一键核查本批未核查且无需确认的明细（P3，执行 BR-10 回避）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionExpected'
+      responses:
+        '200':
+          description: 受影响明细数
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [affected]
+                properties:
+                  affected: { type: integer }
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /lines/{line_id}/propose-change:
+    post:
+      tags: [Review]
+      summary: 管理员提出同型号调配换机（P3，须经负责人确认，执行 BR-10）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/LineIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [new_instance_id, expected_revision]
+              properties:
+                new_instance_id: { type: string }
+                expected_revision: { type: integer }
+                reason: { type: string }
+      responses:
+        '200':
+          description: 更新后的明细视图（置 awaiting_confirmation）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BorrowLineView'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /confirmations/{confirmation_id}/decision:
+    post:
+      tags: [Review]
+      summary: 负责人确认或拒绝调配/增补变更（P8）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: confirmation_id
+          in: path
+          required: true
+          description: 兼容 line_id 或 confirmation_id
+          schema: { type: string }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision:
+                  type: string
+                  enum: [accepted, rejected]
+                expected_revision: { type: integer }
+                note: { type: string }
+      responses:
+        '204':
+          description: 已保存负责人确认结果
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /requests/{request_id}/approve:
+    post:
+      tags: [Review]
+      summary: 整单批准（P3，实例行锁 + 整单原子事务 + BR-10 + BR-29）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionExpected'
+      responses:
+        '200':
+          description: 批准后的最新批次（有效明细直转 ready_for_checkout）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Batch'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /requests/{request_id}/reject:
+    post:
+      tags: [Review]
+      summary: 整单驳回（P3，执行 BR-10 回避）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_version, reason]
+              properties:
+                expected_version: { type: integer }
+                reason: { type: string }
+      responses:
+        '200':
+          description: 驳回后的批次
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Batch'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /lines/{line_id}/cancel:
+    post:
+      tags: [Projects]
+      summary: 取消未出库明细并释放对应预约（P6 / P3；全单取消则申请转 cancelled）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/LineIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevisionExpected'
+      responses:
+        '204':
+          description: 明细已取消
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /projects/{project_code}/complete:
+    post:
+      tags: [Projects]
+      summary: 负责人标记拍摄完毕（P6）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectCodePath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: 项目已转 completed
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /projects/{project_code}/archive:
+    post:
+      tags: [Projects]
+      summary: 设备库管理员确认归档项目（P4 / P6）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectCodePath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: 项目已归档
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /handovers/checkout:
+    post:
+      tags: [Handover]
+      summary: 逐件/批量确认出库（P9，校验预约窗 ISSUE-10、受阻态 ISSUE-17 与配件快照）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [line_ids, proof]
+              properties:
+                line_ids:
+                  type: array
+                  minItems: 1
+                  items: { type: string }
+                proof:
+                  $ref: '#/components/schemas/CheckoutProof'
+      responses:
+        '204':
+          description: 出库成功（设备转 in_use、明细转 checked_out）
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /handovers/emergency-swap:
+    post:
+      tags: [Handover]
+      summary: 现场故障应急换机（UC-12 方案 A，P9）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmergencySwapInput'
+      responses:
+        '200':
+          description: 换机成功（故障机转待验收，同型号备用机承继原周期出库）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmergencySwapResult'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /projects/{project_code}/return-declarations:
+    post:
+      tags: [Handover]
+      summary: 负责人发起归还申报（P6 唯一归还入口）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectCodePath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [line_ids, input]
+              properties:
+                line_ids:
+                  type: array
+                  minItems: 1
+                  items: { type: string }
+                input:
+                  $ref: '#/components/schemas/ReceiveInput'
+      responses:
+        '201':
+          description: 归还申报已创建
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [return_id, count, is_early]
+                properties:
+                  return_id: { type: string }
+                  count: { type: integer }
+                  is_early: { type: boolean }
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /handovers/receive:
+    post:
+      tags: [Handover]
+      summary: 确认收到归还实物（P4，独立事务保留接收事实）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [line_ids]
+              properties:
+                line_ids:
+                  type: array
+                  minItems: 1
+                  items: { type: string }
+                input:
+                  $ref: '#/components/schemas/ReceiveInput'
+      responses:
+        '204':
+          description: 已确认收到（设备与明细转 awaiting_inspection，占用暂不释放）
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /handovers/return-evidence:
+    post:
+      tags: [Handover]
+      summary: 补录归还交接总体照片或位置描述（P4）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [line_ids, input]
+              properties:
+                line_ids:
+                  type: array
+                  minItems: 1
+                  items: { type: string }
+                input:
+                  $ref: '#/components/schemas/ReceiveInput'
+      responses:
+        '204':
+          description: 已更新接收留证
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /lines/{line_id}/inspect:
+    post:
+      tags: [Inspection]
+      summary: 提交单件归还验收结论（P4；完好释放当刻解除预约占用 ISSUE-08）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/LineIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InspectionInput'
+      responses:
+        '204':
+          description: 验收已提交
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /lines/inspect-batch:
+    post:
+      tags: [Inspection]
+      summary: 批量提交完好验收（P4）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [line_ids, result]
+              properties:
+                line_ids:
+                  type: array
+                  minItems: 1
+                  items: { type: string }
+                result:
+                  $ref: '#/components/schemas/InspectionInput'
+      responses:
+        '200':
+          description: 批量验收统计结果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [done, failed]
+                properties:
+                  done: { type: integer }
+                  failed:
+                    type: array
+                    items:
+                      type: object
+                      required: [line_id, message]
+                      properties:
+                        line_id: { type: string }
+                        message: { type: string }
+
+  /inspections/{inspection_id}/amend:
+    post:
+      tags: [Inspection]
+      summary: 追加修订验收历史资料（P5 / ISSUE-06，严禁改 result/severity）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/InspectionIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AmendInspectionInput'
+      responses:
+        '200':
+          description: 追加后的当前最新验收记录（含版本链）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InspectionRecord'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /lines/{line_id}/loss-closure:
+    post:
+      tags: [Inspection]
+      summary: 管理员发起遗失异常关闭申请（P4，等待负责人确认）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/LineIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project_id, reason]
+              properties:
+                project_id: { type: string }
+                reason: { type: string }
+      responses:
+        '201':
+          description: 已生成待确认遗失关闭记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LossClosure'
+        '400':
+          $ref: '#/components/responses/Error400'
+
+  /lines/{line_id}/loss-confirmation:
+    post:
+      tags: [Inspection]
+      summary: 负责人确认或拒绝遗失关闭（P6 / 收件箱）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/LineIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision:
+                  type: string
+                  enum: [confirmed, rejected]
+      responses:
+        '204':
+          description: 已处理遗失确认（confirmed 时设备永久弃用并标记未来预约受阻）
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /assets:
+    get:
+      tags: [Assets]
+      summary: 获取设备实例台账列表（P2 / P7）
+      responses:
+        '200':
+          description: 设备视图列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AssetView'
+    post:
+      tags: [Assets]
+      summary: 新设备实例入库建档（P2）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAssetInput'
+      responses:
+        '201':
+          description: 已入库设备实例
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EquipmentInstance'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /assets/{asset_code}:
+    get:
+      tags: [Assets]
+      summary: 获取单台设备完整履历（P2 详情抽屉 / P5）
+      parameters:
+        - $ref: '#/components/parameters/AssetCodePath'
+      responses:
+        '200':
+          description: 设备完整履历读模型
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetDetail'
+        '404':
+          $ref: '#/components/responses/Error404'
+
+  /assets/{instance_id}/baseline:
+    put:
+      tags: [Assets]
+      summary: 更新设备外观基准特写（P2）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/InstanceIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [evidence_id]
+              properties:
+                evidence_id: { type: string }
+      responses:
+        '200':
+          description: 更新后的设备履历
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetDetail'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /assets/{instance_id}/internal-damage:
+    post:
+      tags: [Assets]
+      summary: 库内损坏登记（P2 / ISSUE-22：available → under_repair，并标记受阻预约 ISSUE-17）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/InstanceIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportInternalDamageInput'
+      responses:
+        '200':
+          description: 登记后的设备履历
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetDetail'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /assets/{instance_id}/complete-repair:
+    post:
+      tags: [Assets]
+      summary: 维修完成回库（P2 / P5：under_repair → available）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/InstanceIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                note: { type: string }
+                expected_version: { type: integer }
+      responses:
+        '204':
+          description: 设备已恢复 available（若有受阻预约，仍需逐笔 review-recovery 放行）
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /assets/{instance_id}/retire:
+    post:
+      tags: [Assets]
+      summary: 设备报废或淘汰（P2 / P5：区分 damage_scrap 与 obsolete，编号永久保留）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/InstanceIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RetireDeviceInput'
+      responses:
+        '204':
+          description: 已置为 retired，受影响未来预约标为受阻
+        '400':
+          $ref: '#/components/responses/Error400'
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /assets/{instance_id}/accessories:
+    post:
+      tags: [Assets]
+      summary: 新增随附配件项（P2）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/InstanceIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccessoryInput'
+      responses:
+        '201':
+          description: 已添加配件
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessoryItem'
+
+  /accessories/{accessory_id}:
+    put:
+      tags: [Assets]
+      summary: 修改随附配件项（P2，不影响已在借单据的出库快照）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: accessory_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccessoryInput'
+      responses:
+        '200':
+          description: 已更新配件
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessoryItem'
+    delete:
+      tags: [Assets]
+      summary: 删除随附配件项（P2）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: accessory_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: 已删除
+
+  /equipment-types:
+    get:
+      tags: [Assets]
+      summary: 获取设备 SPU 型号目录及结构化规格（P2 / P7）
+      responses:
+        '200':
+          description: 设备类型列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EquipmentType'
+
+  /equipment-types/{type_id}/specs:
+    put:
+      tags: [Assets]
+      summary: 更新 SPU 结构化能力规格（CR-17，服务端按类别校验）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: type_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [structured_specs]
+              properties:
+                structured_specs:
+                  $ref: '#/components/schemas/CategorySpecs'
+                expected_revision: { type: integer }
+      responses:
+        '200':
+          description: 已校验并更新型号规格
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EquipmentType'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /compatibility/check:
+    post:
+      tags: [Assets]
+      summary: 校验两台 SPU（如机身与镜头/电池）或拍摄模式三态兼容性（CR-17）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [camera_type_id, target_type_id]
+              properties:
+                camera_type_id: { type: string }
+                target_type_id: { type: string }
+                required_video_mode:
+                  $ref: '#/components/schemas/VideoMode'
+      responses:
+        '200':
+          description: 兼容判断结果（match / mismatch / unknown）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompatibilityResult'
+
+  /disruptions:
+    get:
+      tags: [Assets]
+      summary: 查询受阻未来预约记录（ISSUE-17）
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/DisruptionStatus'
+        - name: project_id
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 受阻记录列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReservationDisruption'
+
+  /disruptions/{disruption_id}/review-recovery:
+    post:
+      tags: [Assets]
+      summary: 设备维修恢复后逐笔复核并放行原预约（ISSUE-17）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/DisruptionIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string }
+      responses:
+        '200':
+          description: 复核放行后的受阻记录（status=recovered）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationDisruption'
+        '409':
+          $ref: '#/components/responses/Error409'
+
+  /files:
+    post:
+      tags: [Files]
+      summary: 上传图片证据至私有暂存区（≤ 5 MB，multipart/form-data）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, purpose]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                purpose:
+                  $ref: '#/components/schemas/EvidencePurpose'
+      responses:
+        '201':
+          description: 上传成功，返回待绑定的 Evidence 元数据
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evidence'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /files/{evidence_id}:
+    get:
+      tags: [Files]
+      summary: 鉴权读取私有图片证据流
+      parameters:
+        - $ref: '#/components/parameters/EvidenceIdPath'
+      responses:
+        '200':
+          description: 图片二进制流
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+
+  /ai/suggestions:
+    post:
+      tags: [AI]
+      summary: AI 器材与配件只读建议（UC-11，20s 超时可降级手动选型）
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [description]
+              properties:
+                description: { type: string }
+                project_id: { type: string }
+      responses:
+        '200':
+          description: 通过台账目录校验的建议列表（含降级标记）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuggestResponse'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '504':
+          $ref: '#/components/responses/Error504'
+
+components:
+  securitySchemes:
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+    CsrfToken:
+      type: apiKey
+      in: header
+      name: X-XSRF-TOKEN
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 前端按单次用户意图生成的 UUIDv4，对应架构 §4.5.3 的 operation_id
+      schema:
+        type: string
+        format: uuid
+    ProjectCodePath:
+      name: project_code
+      in: path
+      required: true
+      description: 稳定项目业务编号（如 PRJ-0001）
+      schema: { type: string }
+    AssetCodePath:
+      name: asset_code
+      in: path
+      required: true
+      description: 终生唯一资产编号（如 CAM-0001）
+      schema: { type: string }
+    RequestIdPath:
+      name: request_id
+      in: path
+      required: true
+      schema: { type: string }
+    LineIdPath:
+      name: line_id
+      in: path
+      required: true
+      schema: { type: string }
+    InstanceIdPath:
+      name: instance_id
+      in: path
+      required: true
+      schema: { type: string }
+    InspectionIdPath:
+      name: inspection_id
+      in: path
+      required: true
+      schema: { type: string }
+    EvidenceIdPath:
+      name: evidence_id
+      in: path
+      required: true
+      schema: { type: string }
+    DisruptionIdPath:
+      name: disruption_id
+      in: path
+      required: true
+      schema: { type: string }
+
+  responses:
+    Error400:
+      description: 请求参数或必填理由校验失败
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Error401:
+      description: 未登录或会话已过期
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Error403:
+      description: 权限不足、CSRF 校验失败或违反 BR-10 回避规则
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Error404:
+      description: 资源不存在或不可见
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Error409:
+      description: 版本冲突、幂等键冲突或状态/档期门禁冲突
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Error413:
+      description: 文件体积超过 5 MB 上限
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Error422:
+      description: 业务完整性校验失败（证据不齐、预约窗口外、规格非法等）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Error429:
+      description: AI 调用次数或费用预算超限
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Error504:
+      description: 外部 AI 服务超时或异常
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [code, message, request_id]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        request_id: { type: string }
+        current_version: { type: integer, nullable: true }
+        latest_state: { nullable: true }
+
+    VersionExpected:
+      type: object
+      required: [expected_version]
+      properties:
+        expected_version: { type: integer }
+
+    RevisionExpected:
+      type: object
+      required: [expected_revision]
+      properties:
+        expected_revision: { type: integer }
+
+    SystemRole:
+      type: string
+      enum: [system_admin, equipment_manager, member]
+    ProjectMemberRole:
+      type: string
+      enum: [lead, participant]
+    ProjectStatus:
+      type: string
+      enum: [draft, pending_approval, rejected, active, completed, archived]
+    CategoryCode:
+      type: string
+      enum: [CAM, LEN, LGT, AUD, SUP, BAT, DAT]
+    PhysicalStatus:
+      type: string
+      enum: [available, in_use, awaiting_inspection, under_repair, retired]
+    RequestType:
+      type: string
+      enum: [initial, supplement]
+    RequestStatus:
+      type: string
+      enum: [draft, pending_approval, approved, rejected, cancelled, in_progress, completed]
+    LineStatus:
+      type: string
+      enum:
+        - pending_review
+        - awaiting_confirmation
+        - ready_for_checkout
+        - checked_out
+        - awaiting_inspection
+        - inspected
+        - rejected
+        - cancelled
+        - closed_lost
+    ReviewResult:
+      type: string
+      enum: [unreviewed, passed]
+    LeadConfirmationState:
+      type: string
+      enum: [not_applicable, pending, accepted, rejected]
+    ReservationStatus:
+      type: string
+      enum: [valid, checked_out, released]
+    HandoverKind:
+      type: string
+      enum: [checkout, receive]
+    InspectionResult:
+      type: string
+      enum: [intact, abnormal]
+    DamageSeverity:
+      type: string
+      enum: [minor, moderate, severe]
+    ResponsibilityKind:
+      type: string
+      enum: [user, no_fault]
+    EvidencePurpose:
+      type: string
+      enum: [baseline, handover_general, inspection_general, damage_closeup]
+    EvidenceUploadStatus:
+      type: string
+      enum: [uploaded, failed]
+    InboxKind:
+      type: string
+      enum: [change_confirmation, loss_confirmation, reservation_disrupted]
+    DisruptionStatus:
+      type: string
+      enum: [open, recovered, cancelled]
+    AdminTodoKind:
+      type: string
+      enum: [pending_approval, checkout_today, awaiting_inspection, overdue_return]
+    CompatibilityStatus:
+      type: string
+      enum: [match, mismatch, unknown]
+
+    User:
+      type: object
+      required: [user_id, account, display_name, system_role, enabled, last_login_at]
+      properties:
+        user_id: { type: string }
+        account: { type: string }
+        display_name: { type: string }
+        system_role: { $ref: '#/components/schemas/SystemRole' }
+        enabled: { type: boolean }
+        last_login_at: { type: string, format: date-time, nullable: true }
+
+    CreateAccountInput:
+      type: object
+      required: [account, display_name, system_role, password]
+      properties:
+        account: { type: string }
+        display_name: { type: string }
+        system_role: { $ref: '#/components/schemas/SystemRole' }
+        password: { type: string, format: password, minLength: 8, maxLength: 72 }
+
+    UpdateAccountInput:
+      type: object
+      required: [account, display_name, system_role, enabled]
+      properties:
+        account: { type: string }
+        display_name: { type: string }
+        system_role: { $ref: '#/components/schemas/SystemRole' }
+        enabled: { type: boolean }
+        password: { type: string, format: password, minLength: 8, maxLength: 72 }
+
+    Project:
+      type: object
+      required:
+        - project_id
+        - project_code
+        - name
+        - creator_id
+        - equipment_lead_id
+        - planned_start
+        - planned_end
+        - project_status
+        - description
+        - created_at
+      properties:
+        project_id: { type: string }
+        project_code: { type: string }
+        name: { type: string }
+        creator_id: { type: string }
+        equipment_lead_id: { type: string }
+        planned_start: { type: string, format: date }
+        planned_end: { type: string, format: date }
+        project_status: { $ref: '#/components/schemas/ProjectStatus' }
+        description: { type: string }
+        created_at: { type: string, format: date-time }
+
+    ProjectMemberView:
+      type: object
+      required: [project_id, user_id, member_role, display_name, system_role]
+      properties:
+        project_id: { type: string }
+        user_id: { type: string }
+        member_role: { $ref: '#/components/schemas/ProjectMemberRole' }
+        display_name: { type: string }
+        system_role: { $ref: '#/components/schemas/SystemRole' }
+
+    VideoMode:
+      type: object
+      required: [width_px, height_px, fps]
+      properties:
+        width_px: { type: integer, minimum: 1 }
+        height_px: { type: integer, minimum: 1 }
+        fps: { type: number, exclusiveMinimum: 0 }
+
+    CameraSpecs:
+      type: object
+      required: [kind, lens_mount, battery_model, video_modes, video_modes_complete]
+      properties:
+        kind: { type: string, enum: [CAM] }
+        lens_mount: { type: string, nullable: true }
+        battery_model: { type: string, nullable: true }
+        video_modes:
+          type: array
+          items: { $ref: '#/components/schemas/VideoMode' }
+        video_modes_complete: { type: boolean }
+        max_resolution: { type: string, nullable: true }
+        sensor_format: { type: string, nullable: true }
+
+    LensSpecs:
+      type: object
+      required: [kind, mount]
+      properties:
+        kind: { type: string, enum: [LEN] }
+        mount: { type: string, nullable: true }
+        focal_length: { type: string, nullable: true }
+        max_aperture: { type: string, nullable: true }
+        is_zoom: { type: boolean, nullable: true }
+
+    BatterySpecs:
+      type: object
+      required: [kind, battery_model]
+      properties:
+        kind: { type: string, enum: [BAT] }
+        battery_model: { type: string, nullable: true }
+        capacity_mah: { type: integer, nullable: true }
+        voltage_v: { type: number, nullable: true }
+
+    GenericCategorySpecs:
+      type: object
+      required: [kind, fields]
+      properties:
+        kind: { type: string, enum: [LGT, AUD, SUP, DAT] }
+        fields:
+          type: object
+          additionalProperties: true
+
+    CategorySpecs:
+      oneOf:
+        - $ref: '#/components/schemas/CameraSpecs'
+        - $ref: '#/components/schemas/LensSpecs'
+        - $ref: '#/components/schemas/BatterySpecs'
+        - $ref: '#/components/schemas/GenericCategorySpecs'
+
+    CompatibilityResult:
+      type: object
+      required: [status, rule_id, compared_fields, reason, spec_revision]
+      properties:
+        status: { $ref: '#/components/schemas/CompatibilityStatus' }
+        rule_id: { type: string }
+        compared_fields:
+          type: array
+          items: { type: string }
+        reason: { type: string }
+        spec_revision: { type: integer }
+
+    EquipmentType:
+      type: object
+      required: [type_id, category_code, name, brand, model, fixed_category_attributes]
+      properties:
+        type_id: { type: string }
+        category_code: { $ref: '#/components/schemas/CategoryCode' }
+        name: { type: string }
+        brand: { type: string }
+        model: { type: string }
+        fixed_category_attributes:
+          type: object
+          additionalProperties: { type: string }
+        structured_specs:
+          $ref: '#/components/schemas/CategorySpecs'
+        spec_schema_version: { type: integer }
+        spec_revision: { type: integer }
+
+    EquipmentInstance:
+      type: object
+      required:
+        - instance_id
+        - asset_code
+        - type_id
+        - physical_status
+        - storage_location
+        - condition
+        - serial_number
+        - commissioned_at
+        - note
+      properties:
+        instance_id: { type: string }
+        asset_code: { type: string }
+        type_id: { type: string }
+        physical_status: { $ref: '#/components/schemas/PhysicalStatus' }
+        storage_location: { type: string }
+        condition: { type: string }
+        serial_number: { type: string }
+        commissioned_at: { type: string, format: date }
+        note: { type: string }
+
+    AssetView:
+      allOf:
+        - $ref: '#/components/schemas/EquipmentInstance'
+        - type: object
+          required: [type_name, category_code, fixed_category_attributes]
+          properties:
+            type_name: { type: string }
+            category_code: { $ref: '#/components/schemas/CategoryCode' }
+            fixed_category_attributes:
+              type: object
+              additionalProperties: { type: string }
+
+    AccessoryItem:
+      type: object
+      required: [accessory_id, instance_id, name, unit, expected_qty]
+      properties:
+        accessory_id: { type: string }
+        instance_id: { type: string }
+        name: { type: string }
+        unit: { type: string }
+        expected_qty: { type: integer, minimum: 1 }
+
+    AccessoryInput:
+      type: object
+      required: [name, unit, expected_qty]
+      properties:
+        name: { type: string }
+        unit: { type: string }
+        expected_qty: { type: integer, minimum: 1 }
+
+    BorrowRequest:
+      type: object
+      required:
+        - request_id
+        - project_id
+        - request_type
+        - request_status
+        - submitted_by
+        - version
+        - note
+      properties:
+        request_id: { type: string }
+        project_id: { type: string }
+        request_type: { $ref: '#/components/schemas/RequestType' }
+        request_status: { $ref: '#/components/schemas/RequestStatus' }
+        submitted_by: { type: string }
+        submitted_at: { type: string, format: date-time, nullable: true }
+        approved_by: { type: string, nullable: true }
+        decided_at: { type: string, format: date-time, nullable: true }
+        reject_reason: { type: string, nullable: true }
+        version: { type: integer }
+        note: { type: string }
+
+    BorrowLineView:
+      type: object
+      required:
+        - line_id
+        - request_id
+        - instance_id
+        - planned_start
+        - planned_end
+        - line_status
+        - review_result
+        - lead_confirmation
+        - revision
+        - asset
+        - conflicts
+        - handovers
+        - accessories
+      properties:
+        line_id: { type: string }
+        request_id: { type: string }
+        instance_id: { type: string }
+        planned_start: { type: string, format: date }
+        planned_end: { type: string, format: date }
+        line_status: { $ref: '#/components/schemas/LineStatus' }
+        review_result: { $ref: '#/components/schemas/ReviewResult' }
+        lead_confirmation: { $ref: '#/components/schemas/LeadConfirmationState' }
+        revision: { type: integer }
+        previous_instance_id: { type: string, nullable: true }
+        previous_planned_start: { type: string, format: date, nullable: true }
+        previous_planned_end: { type: string, format: date, nullable: true }
+        change_reason: { type: string, nullable: true }
+        return_id: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        asset: { $ref: '#/components/schemas/AssetView' }
+        lead_name: { type: string, nullable: true }
+        conflicts:
+          type: array
+          items: { $ref: '#/components/schemas/ConflictInfo' }
+        handovers:
+          type: array
+          items: { $ref: '#/components/schemas/LineHandoverView' }
+        reservation: { $ref: '#/components/schemas/ReservationView', nullable: true }
+        return_declaration: { type: object, nullable: true }
+        accessories:
+          type: array
+          items: { $ref: '#/components/schemas/AccessoryItem' }
+        disruption: { $ref: '#/components/schemas/ReservationDisruption', nullable: true }
+
+    ConflictInfo:
+      type: object
+      required: [instance_id, project_id, project_name, start_date, end_date, kind]
+      properties:
+        instance_id: { type: string }
+        project_id: { type: string }
+        project_name: { type: string }
+        start_date: { type: string, format: date }
+        end_date: { type: string, format: date }
+        kind: { type: string, enum: [reservation, request] }
+
+    ReservationView:
+      type: object
+      required: [reservation_id, start_date, end_date, reservation_status]
+      properties:
+        reservation_id: { type: string }
+        start_date: { type: string, format: date }
+        end_date: { type: string, format: date }
+        reservation_status: { $ref: '#/components/schemas/ReservationStatus' }
+
+    LineHandoverView:
+      type: object
+      required: [record_id, kind, operator_name, occurred_at, evidence]
+      properties:
+        record_id: { type: string }
+        kind: { $ref: '#/components/schemas/HandoverKind' }
+        operator_name: { type: string }
+        occurred_at: { type: string, format: date-time }
+        location_description: { type: string, nullable: true }
+        note: { type: string, nullable: true }
+        evidence:
+          type: array
+          items:
+            type: object
+            required: [evidence_id, object_reference]
+            properties:
+              evidence_id: { type: string }
+              object_reference: { type: string }
+
+    BatchGate:
+      type: object
+      required: [ok, version, items]
+      properties:
+        ok: { type: boolean }
+        version: { type: integer }
+        items:
+          type: array
+          items:
+            type: object
+            required: [key, label, ok, detail]
+            properties:
+              key: { type: string }
+              label: { type: string }
+              ok: { type: boolean }
+              detail: { type: string }
+
+    Batch:
+      type: object
+      required: [request, lines, review_done, review_total, conflict_count, gate]
+      properties:
+        request: { $ref: '#/components/schemas/BorrowRequest' }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/BorrowLineView' }
+        review_done: { type: integer }
+        review_total: { type: integer }
+        conflict_count: { type: integer }
+        gate: { $ref: '#/components/schemas/BatchGate' }
+
+    ProjectDetail:
+      type: object
+      required: [project, members, batches, pending_confirmations, next_action]
+      properties:
+        project: { $ref: '#/components/schemas/Project' }
+        members:
+          type: array
+          items: { $ref: '#/components/schemas/ProjectMemberView' }
+        batches:
+          type: array
+          items: { $ref: '#/components/schemas/Batch' }
+        pending_confirmations: { type: integer }
+        next_action: { type: string }
+
+    CreateProjectInput:
+      type: object
+      required: [name, planned_start, planned_end, description]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 40 }
+        planned_start: { type: string, format: date }
+        planned_end: { type: string, format: date }
+        description: { type: string }
+        member_ids:
+          type: array
+          items: { type: string }
+        equipment_lead_id: { type: string }
+
+    SubmitProjectApplicationInput:
+      type: object
+      required: [project_id, name, planned_start, planned_end, description, instance_ids]
+      properties:
+        project_id: { type: string }
+        request_id: { type: string }
+        name: { type: string }
+        planned_start: { type: string, format: date }
+        planned_end: { type: string, format: date }
+        description: { type: string }
+        instance_ids:
+          type: array
+          minItems: 1
+          items: { type: string }
+        member_ids:
+          type: array
+          items: { type: string }
+        application_note: { type: string }
+
+    SubmitSupplementInput:
+      type: object
+      required: [project_id, planned_start, planned_end, instance_ids]
+      properties:
+        project_id: { type: string }
+        planned_start: { type: string, format: date }
+        planned_end: { type: string, format: date }
+        instance_ids:
+          type: array
+          minItems: 1
+          items: { type: string }
+        application_note: { type: string }
+
+    UpdatePendingRequestInput:
+      type: object
+      required: [expected_version, instance_ids]
+      properties:
+        expected_version: { type: integer }
+        planned_start: { type: string, format: date }
+        planned_end: { type: string, format: date }
+        instance_ids:
+          type: array
+          minItems: 1
+          items: { type: string }
+        application_note: { type: string }
+
+    ResubmitRequestInput:
+      type: object
+      required: [expected_version]
+      properties:
+        expected_version: { type: integer }
+        planned_start: { type: string, format: date }
+        planned_end: { type: string, format: date }
+        instance_ids:
+          type: array
+          minItems: 1
+          items: { type: string }
+        application_note: { type: string }
+
+    SubmitProjectApplicationResult:
+      type: object
+      required: [project_id, request_id, line_ids, version, status]
+      properties:
+        project_id: { type: string }
+        request_id: { type: string }
+        line_ids:
+          type: array
+          items: { type: string }
+        version: { type: integer }
+        status: { type: string, enum: [pending_approval] }
+
+    CheckoutProof:
+      type: object
+      properties:
+        evidence_id: { type: string, nullable: true }
+        location_description: { type: string, nullable: true }
+        evidence_ids:
+          type: array
+          items: { type: string }
+        line_notes:
+          type: object
+          additionalProperties: { type: string }
+
+    ReceiveInput:
+      type: object
+      properties:
+        evidence_ids:
+          type: array
+          items: { type: string }
+        location_description: { type: string, nullable: true }
+
+    EmergencySwapInput:
+      type: object
+      required: [faulty_line_id, spare_instance_id, fault_reason, lead_confirmed, checkout_proof]
+      properties:
+        faulty_line_id: { type: string }
+        spare_instance_id: { type: string }
+        fault_reason: { type: string }
+        lead_confirmed: { type: boolean }
+        receive_proof: { $ref: '#/components/schemas/ReceiveInput' }
+        checkout_proof: { $ref: '#/components/schemas/CheckoutProof' }
+
+    EmergencySwapResult:
+      type: object
+      required: [swap_id, faulty_line_id, spare_line_id, spare_reservation_id]
+      properties:
+        swap_id: { type: string }
+        faulty_line_id: { type: string }
+        spare_line_id: { type: string }
+        spare_reservation_id: { type: string }
+
+    DamageInput:
+      type: object
+      required: [severity, description, responsibility_kind]
+      properties:
+        severity: { $ref: '#/components/schemas/DamageSeverity' }
+        description: { type: string }
+        responsibility_kind: { $ref: '#/components/schemas/ResponsibilityKind' }
+        responsible_user_id: { type: string, nullable: true }
+
+    MissingItem:
+      type: object
+      required: [accessory_id, name, unit, expected_qty, actual_qty]
+      properties:
+        accessory_id: { type: string }
+        name: { type: string }
+        unit: { type: string }
+        expected_qty: { type: integer }
+        actual_qty: { type: integer }
+
+    InspectionInput:
+      type: object
+      required: [result, missing_items, evidence_ids]
+      properties:
+        result: { $ref: '#/components/schemas/InspectionResult' }
+        damage: { $ref: '#/components/schemas/DamageInput', nullable: true }
+        missing_items:
+          type: array
+          items: { $ref: '#/components/schemas/MissingItem' }
+        evidence_ids:
+          type: array
+          items: { type: string }
+        location_description: { type: string, nullable: true }
+
+    DamageRecord:
+      type: object
+      required:
+        - damage_id
+        - inspection_id
+        - severity
+        - description
+        - responsibility_kind
+        - created_at
+      properties:
+        damage_id: { type: string }
+        inspection_id: { type: string }
+        severity: { $ref: '#/components/schemas/DamageSeverity' }
+        description: { type: string }
+        responsibility_kind: { $ref: '#/components/schemas/ResponsibilityKind' }
+        responsible_user_id: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    InspectionRecord:
+      type: object
+      required:
+        - inspection_id
+        - line_id
+        - result
+        - inspector_id
+        - inspected_at
+        - version
+        - is_current
+        - note
+        - missing_items
+      properties:
+        inspection_id: { type: string }
+        line_id: { type: string }
+        result: { $ref: '#/components/schemas/InspectionResult' }
+        inspector_id: { type: string }
+        inspected_at: { type: string, format: date-time }
+        version: { type: integer }
+        is_current: { type: boolean }
+        previous_inspection_id: { type: string, nullable: true }
+        note: { type: string }
+        missing_items:
+          type: array
+          items: { $ref: '#/components/schemas/MissingItem' }
+        damage: { $ref: '#/components/schemas/DamageRecord', nullable: true }
+        amended_at: { type: string, format: date-time, nullable: true }
+        amended_by: { type: string, nullable: true }
+        amend_reason: { type: string, nullable: true }
+        supplement_evidence_ids:
+          type: array
+          items: { type: string }
+
+    AmendInspectionInput:
+      type: object
+      required: [expected_version, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer }
+        reason: { type: string }
+        note: { type: string }
+        description: { type: string }
+        responsibility_kind: { $ref: '#/components/schemas/ResponsibilityKind' }
+        responsible_user_id: { type: string, nullable: true }
+        supplement_evidence_ids:
+          type: array
+          items: { type: string }
+
+    LossClosure:
+      type: object
+      required: [closure_id, line_id, reason, admin_id, lead_id, status]
+      properties:
+        closure_id: { type: string }
+        line_id: { type: string }
+        reason: { type: string }
+        admin_id: { type: string }
+        lead_id: { type: string }
+        confirmed_at: { type: string, format: date-time, nullable: true }
+        status: { type: string, enum: [pending, confirmed, rejected] }
+
+    CreateAssetInput:
+      type: object
+      required: [asset_code, type_id, storage_location, condition, serial_number, note, evidence_id]
+      properties:
+        asset_code: { type: string }
+        type_id: { type: string }
+        storage_location: { type: string }
+        condition: { type: string }
+        serial_number: { type: string }
+        note: { type: string }
+        evidence_id: { type: string }
+
+    ReportInternalDamageInput:
+      type: object
+      required: [reason]
+      properties:
+        expected_version: { type: integer }
+        reason: { type: string }
+        evidence_ids:
+          type: array
+          items: { type: string }
+
+    RetireDeviceInput:
+      type: object
+      required: [kind, reason]
+      properties:
+        kind:
+          type: string
+          enum: [damage_scrap, obsolete]
+        reason: { type: string }
+        expected_version: { type: integer }
+
+    Evidence:
+      type: object
+      required: [evidence_id, purpose, upload_status, object_reference, uploaded_at]
+      properties:
+        evidence_id: { type: string }
+        purpose: { $ref: '#/components/schemas/EvidencePurpose' }
+        upload_status: { $ref: '#/components/schemas/EvidenceUploadStatus' }
+        object_reference: { type: string }
+        target_type:
+          type: string
+          nullable: true
+          enum: [instance, handover, damage, inspection, null]
+        target_id: { type: string, nullable: true }
+        uploaded_at: { type: string, format: date-time }
+
+    ReservationDisruption:
+      type: object
+      required:
+        - disruption_id
+        - reservation_id
+        - line_id
+        - instance_id
+        - project_id
+        - project_code
+        - project_name
+        - planned_start
+        - planned_end
+        - trigger_event_type
+        - reason
+        - status
+        - created_at
+      properties:
+        disruption_id: { type: string }
+        reservation_id: { type: string }
+        line_id: { type: string }
+        instance_id: { type: string }
+        project_id: { type: string }
+        project_code: { type: string }
+        project_name: { type: string }
+        planned_start: { type: string, format: date }
+        planned_end: { type: string, format: date }
+        trigger_event_type:
+          type: string
+          enum: [damage_inspection, internal_damage, scrap, retire, loss]
+        reason: { type: string }
+        status: { $ref: '#/components/schemas/DisruptionStatus' }
+        created_at: { type: string, format: date-time }
+        resolved_by: { type: string, nullable: true }
+        resolved_at: { type: string, format: date-time, nullable: true }
+        resolution_note: { type: string, nullable: true }
+
+    AssetDetail:
+      type: object
+      required: [asset, type, reservations, handovers, inspections, evidence, audit, accessories, disruptions]
+      properties:
+        asset: { $ref: '#/components/schemas/AssetView' }
+        type: { $ref: '#/components/schemas/EquipmentType' }
+        reservations:
+          type: array
+          items: { type: object }
+        handovers:
+          type: array
+          items: { type: object }
+        inspections:
+          type: array
+          items: { $ref: '#/components/schemas/InspectionRecord' }
+        loss_closure: { $ref: '#/components/schemas/LossClosure', nullable: true }
+        evidence:
+          type: array
+          items: { $ref: '#/components/schemas/Evidence' }
+        audit:
+          type: array
+          items: { type: object }
+        accessories:
+          type: array
+          items: { $ref: '#/components/schemas/AccessoryItem' }
+        disruptions:
+          type: array
+          items: { $ref: '#/components/schemas/ReservationDisruption' }
+
+    AdminOverview:
+      type: object
+      required:
+        - pending_approval_projects
+        - pending_approval_requests
+        - checkout_today_projects
+        - checkout_today_lines
+        - awaiting_inspection_projects
+        - awaiting_inspection_lines
+        - overdue_return_projects
+        - overdue_return_lines
+        - open_disruptions
+        - computed_at
+      properties:
+        pending_approval_projects: { type: integer }
+        pending_approval_requests: { type: integer }
+        checkout_today_projects: { type: integer }
+        checkout_today_lines: { type: integer }
+        awaiting_inspection_projects: { type: integer }
+        awaiting_inspection_lines: { type: integer }
+        overdue_return_projects: { type: integer }
+        overdue_return_lines: { type: integer }
+        open_disruptions: { type: integer }
+        computed_at: { type: string, format: date-time }
+
+    AdminTodoPage:
+      type: object
+      required: [kind, items, next_cursor, computed_at]
+      properties:
+        kind: { $ref: '#/components/schemas/AdminTodoKind' }
+        items:
+          type: array
+          items:
+            type: object
+            required: [project_id, project_code, project_name, lead_name, item_count]
+            properties:
+              project_id: { type: string }
+              project_code: { type: string }
+              project_name: { type: string }
+              lead_name: { type: string }
+              item_count: { type: integer }
+              request_id: { type: string, nullable: true }
+              request_type: { $ref: '#/components/schemas/RequestType' }
+              request_version: { type: integer, nullable: true }
+              earliest_date: { type: string, format: date, nullable: true }
+        next_cursor: { type: string, nullable: true }
+        computed_at: { type: string, format: date-time }
+
+    InboxItem:
+      type: object
+      required: [inbox_id, kind, project_id, project_name, summary, detail, target_user_id, status, created_at]
+      properties:
+        inbox_id: { type: string }
+        kind: { $ref: '#/components/schemas/InboxKind' }
+        project_id: { type: string }
+        project_name: { type: string }
+        line_id: { type: string, nullable: true }
+        asset_code: { type: string, nullable: true }
+        summary: { type: string }
+        detail: { type: string }
+        target_user_id: { type: string }
+        status: { type: string, enum: [pending, handled] }
+        created_at: { type: string, format: date-time }
+
+    Suggestion:
+      type: object
+      required: [suggestion_id, type_id, type_name, category_code, quantity, reason, matched]
+      properties:
+        suggestion_id: { type: string }
+        type_id: { type: string }
+        type_name: { type: string }
+        category_code: { $ref: '#/components/schemas/CategoryCode' }
+        quantity: { type: integer }
+        reason: { type: string }
+        matched: { type: boolean }
+        compatibility: { $ref: '#/components/schemas/CompatibilityStatus' }
+
+    SuggestResponse:
+      type: object
+      required: [suggestions, degraded]
+      properties:
+        suggestions:
+          type: array
+          items: { $ref: '#/components/schemas/Suggestion' }
+        degraded: { type: boolean }
+        degrade_reason: { type: string, nullable: true }
+        quota_remaining: { type: integer, nullable: true }
