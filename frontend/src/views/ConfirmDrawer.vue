@@ -25,7 +25,7 @@ import {
   REQUEST_TYPE_LABELS,
 } from '@/types/labels'
 import type { StateVariant } from '@/types/ui'
-import { errorReason } from '@/utils/errorCopy'
+import { errorReason, isConflictError } from '@/utils/errorCopy'
 import { formatDateTime } from '@/utils/format'
 
 /**
@@ -222,7 +222,9 @@ async function decide(decision: LeadDecision): Promise<void> {
     if (next) goTo(next.line_id)
     else closeDrawer()
   } catch (caught) {
-    actionError.value = describeError(toApiError(caught))
+    const error = toApiError(caught)
+    actionError.value = describeError(error)
+    if (isConflictError(error)) await resource.load()
   } finally {
     submitting.value = null
   }

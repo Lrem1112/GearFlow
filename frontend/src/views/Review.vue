@@ -41,7 +41,7 @@ import {
 } from '@/types/labels'
 import type { Tone } from '@/types/labels'
 import type { StateVariant } from '@/types/ui'
-import { errorReason } from '@/utils/errorCopy'
+import { errorReason, isConflictError } from '@/utils/errorCopy'
 import { formatDateRangeCompact, formatDateTime } from '@/utils/format'
 
 interface Feedback {
@@ -243,9 +243,9 @@ function describeError(error: ApiError): Feedback {
     case 'CONFLICT_VERSION':
       return {
         tone: 'danger',
-        title: '清单已变更，请重新核查',
+        title: `清单已变更${error.currentVersion ? `（当前最新 v${error.currentVersion}）` : ''}，已自动刷新`,
         detail:
-          '本批清单版本已变化，本次批准未生效。点「刷新」查看最新清单后重新核查。',
+          '本批清单版本已变化，本次操作未生效。已拉取最新清单，请核对后再操作。',
       }
     case 'GATE_REVIEW_INCOMPLETE':
     case 'GATE_CONFIRMATION_PENDING':
@@ -258,14 +258,14 @@ function describeError(error: ApiError): Feedback {
     case 'BATCH_STATE_INVALID':
       return {
         tone: 'danger',
-        title: '批次状态已变化',
-        detail: `${error.message}。点「刷新」查看最新状态。`,
+        title: '批次状态已变化，已自动刷新',
+        detail: `${error.message}。已同步最新状态。`,
       }
     case 'LINE_STATE_INVALID':
       return {
         tone: 'danger',
-        title: '明细状态已变化',
-        detail: `${error.message}。点「刷新」查看最新状态。`,
+        title: '明细状态已变化，已自动刷新',
+        detail: `${error.message}。已同步最新状态。`,
       }
     case 'REASON_REQUIRED':
       return {
@@ -301,6 +301,22 @@ async function reload(): Promise<void> {
   await resource.load()
 }
 
+async function syncConflictState(error: ApiError): Promise<void> {
+  if (
+    error.latestState &&
+    typeof error.latestState === 'object' &&
+    'request' in error.latestState &&
+    resource.data.value
+  ) {
+    const incoming = error.latestState as Batch
+    const updatedBatches = resource.data.value.batches.map((b) =>
+      b.request.request_id === incoming.request.request_id ? incoming : b,
+    )
+    resource.data.value = { ...resource.data.value, batches: updatedBatches }
+  }
+  await reload()
+}
+
 async function onReview(line: BorrowLineView): Promise<void> {
   if (busyLine.value !== null) return
   busyLine.value = line.line_id
@@ -313,7 +329,9 @@ async function onReview(line: BorrowLineView): Promise<void> {
     }
     await reload()
   } catch (caught) {
-    feedback.value = describeError(toApiError(caught))
+    const error = toApiError(caught)
+    feedback.value = describeError(error)
+    if (isConflictError(error)) await syncConflictState(error)
   } finally {
     busyLine.value = null
   }
@@ -331,7 +349,9 @@ async function onClear(line: BorrowLineView): Promise<void> {
     }
     await reload()
   } catch (caught) {
-    feedback.value = describeError(toApiError(caught))
+    const error = toApiError(caught)
+    feedback.value = describeError(error)
+    if (isConflictError(error)) await syncConflictState(error)
   } finally {
     busyLine.value = null
   }
@@ -357,7 +377,12 @@ async function confirmBatchReview(): Promise<void> {
     batchReviewOpen.value = false
     await reload()
   } catch (caught) {
-    feedback.value = describeError(toApiError(caught))
+    const error = toApiError(caught)
+    feedback.value = describeError(error)
+    if (isConflictError(error)) {
+      batchReviewOpen.value = false
+      await syncConflictState(error)
+    }
   } finally {
     busy.value = null
   }
@@ -380,13 +405,12 @@ async function approve(): Promise<void> {
     const error = toApiError(caught)
     feedback.value = describeError(error)
     if (
-      error.code === 'CONFLICT_VERSION' ||
-      error.code === 'BATCH_STATE_INVALID' ||
+      isConflictError(error) ||
       error.code === 'GATE_REVIEW_INCOMPLETE' ||
       error.code === 'GATE_CONFIRMATION_PENDING' ||
       error.code === 'GATE_AVAILABILITY'
     ) {
-      await reload()
+      await syncConflictState(error)
     }
   } finally {
     busy.value = null
@@ -424,6 +448,7 @@ async function confirmReject(): Promise<void> {
     else {
       feedback.value = describeError(error)
       rejectOpen.value = false
+      if (isConflictError(error)) await syncConflictState(error)
     }
   } finally {
     busy.value = null
@@ -448,8 +473,10 @@ async function confirmCancel(): Promise<void> {
     cancelTarget.value = null
     await reload()
   } catch (caught) {
-    feedback.value = describeError(toApiError(caught))
+    const error = toApiError(caught)
+    feedback.value = describeError(error)
     cancelTarget.value = null
+    if (isConflictError(error)) await syncConflictState(error)
   } finally {
     busy.value = null
   }
@@ -472,7 +499,12 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
       query: { id: projectId.value, confirm: line.line_id },
     })
   } catch (caught) {
-    feedback.value = describeError(toApiError(caught))
+    const error = toApiError(caught)
+    feedback.value = describeError(error)
+    if (isConflictError(error)) {
+      reallocateOpen.value = false
+      await syncConflictState(error)
+    }
   } finally {
     busy.value = null
   }
@@ -601,6 +633,7 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
       class="review__feedback"
       :class="`review__feedback--${feedback.tone}`"
       :role="feedback.tone === 'danger' ? 'alert' : 'status'"
+      data-testid="review-feedback"
     >
       <AppIcon
         :name="feedback.tone === 'danger' ? 'alert' : feedback.tone === 'success' ? 'check' : 'info'"

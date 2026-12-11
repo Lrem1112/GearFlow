@@ -2,6 +2,7 @@
 import { computed, watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 
+import { isDemoToolsEnabled } from './api/config'
 import AppShell from './components/AppShell.vue'
 import DemoTools from './components/demo/DemoTools.vue'
 import { useAuthStore } from './stores/auth'
@@ -12,6 +13,7 @@ const auth = useAuthStore()
 const ui = useUiStore()
 
 const showShell = computed(() => auth.isAuthenticated && route.name !== 'login')
+const showDemoTools = computed(() => isDemoToolsEnabled() && !ui.cleanMode)
 
 watch(
   () => route.query.clean,
@@ -38,5 +40,5 @@ function focusMain(): void {
 
   <!-- Demo tools sit outside the shell so the login screen gets them too.
        ?clean=1 outranks everything: no tab, no restore control, no trace. -->
-  <DemoTools v-if="!ui.cleanMode" />
+  <DemoTools v-if="showDemoTools" />
 </template>

@@ -27,6 +27,7 @@ import type {
   RequestType,
 } from '@/types/entities'
 import type { StateVariant } from '@/types/ui'
+import { isConflictError } from '@/utils/errorCopy'
 import {
   LINE_STATUS_LABELS,
   LINE_STATUS_TONE,
@@ -355,6 +356,8 @@ const notice = ref('')
 
 function describeApiError(error: ApiError): string {
   switch (error.code) {
+    case 'CONFLICT_VERSION':
+      return `${error.message}${error.currentVersion ? `（当前最新 v${error.currentVersion}）` : ''}，已自动刷新最新状态`
     case 'PROJECT_STATE_INVALID':
     case 'BATCH_STATE_INVALID':
     case 'LINE_STATE_INVALID':
@@ -475,7 +478,9 @@ async function submitEmergencySwap(): Promise<void> {
     } 已直接出库并承继档期（${ui.today} → ${target.line.planned_end}）。`
     await resource.load()
   } catch (caught) {
-    swapError.value = describeApiError(toApiError(caught))
+    const error = toApiError(caught)
+    swapError.value = describeApiError(error)
+    if (isConflictError(error)) await resource.load()
   } finally {
     swapBusy.value = false
   }
@@ -525,7 +530,9 @@ async function submitCheckout(): Promise<void> {
     noteOpen.value = null
     await resource.load()
   } catch (caught) {
-    formError.value = describeApiError(toApiError(caught))
+    const error = toApiError(caught)
+    formError.value = describeApiError(error)
+    if (isConflictError(error)) await resource.load()
   } finally {
     busy.value = false
   }

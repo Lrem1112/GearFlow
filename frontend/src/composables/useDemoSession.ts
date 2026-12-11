@@ -13,9 +13,12 @@ export function useDemoSession() {
   const router = useRouter()
 
   async function signOut(): Promise<void> {
-    await logout()
-    auth.clearSession()
-    await router.replace('/login')
+    try {
+      await logout()
+    } finally {
+      auth.clearSession()
+      await router.replace('/login')
+    }
   }
 
   function resetDemo(): void {

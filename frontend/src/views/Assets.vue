@@ -823,7 +823,7 @@ async function submitCreate(): Promise<void> {
           <h3 id="detail-photo-title" class="detail__title">外观特写</h3>
           <ul v-if="detailPhotos.length" class="detail__photos">
             <li v-for="item in detailPhotos" :key="item.evidence_id" class="detail__photo">
-              <img :src="assetSrc(item.object_reference)" alt="外观特写" loading="lazy" />
+              <img :src="assetSrc(item.object_reference, item.evidence_id)" alt="外观特写" loading="lazy" />
             </li>
           </ul>
           <p v-else class="detail__empty">暂无外观特写。</p>

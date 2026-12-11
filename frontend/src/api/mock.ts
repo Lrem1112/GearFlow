@@ -2813,7 +2813,10 @@ export async function resubmitRequest(
 }
 
 /** Rejected batch → draft, so the lead can edit it in P7 before resubmitting (CR-14). */
-export async function reopenRequestAsDraft(requestId: string): Promise<void> {
+export async function reopenRequestAsDraft(
+  requestId: string,
+  expectedVersion?: number,
+): Promise<Batch> {
   return write(() => {
     const user = actor()
     const s = store()
@@ -2821,7 +2824,16 @@ export async function reopenRequestAsDraft(requestId: string): Promise<void> {
     const project = findProject(s, request.project_id)
     requireProjectLead(project, user)
     if (request.request_status !== 'rejected') {
-      throw new ApiError('BATCH_STATE_INVALID', '只有已驳回的申请可以转为草稿')
+      throw new ApiError('BATCH_STATE_INVALID', '只有已驳回的申请可以转为草稿', {
+        currentVersion: request.version,
+        latestState: buildBatch(s, request),
+      })
+    }
+    if (expectedVersion !== undefined && request.version !== expectedVersion) {
+      throw new ApiError('CONFLICT_VERSION', '申请版本已变化，请刷新后再试', {
+        currentVersion: request.version,
+        latestState: buildBatch(s, request),
+      })
     }
     if (project.project_status === 'archived') {
       throw new ApiError('PROJECT_STATE_INVALID', '项目已归档，不能修改申请')
@@ -2852,6 +2864,7 @@ export async function reopenRequestAsDraft(requestId: string): Promise<void> {
       line.revision += 1
     }
     appendAudit(s, user.user_id, 'reopen_draft', 'request', request.request_id, '驳回后转草稿，等待修改')
+    return buildBatch(s, request)
   })
 }
 

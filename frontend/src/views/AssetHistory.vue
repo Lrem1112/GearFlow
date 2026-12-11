@@ -11,6 +11,7 @@ import EvidenceUploader from '@/components/operations/EvidenceUploader.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import ActionDialog from '@/components/review/ActionDialog.vue'
 import TableRegion from '@/components/static/TableRegion.vue'
+import { isConflictError } from '@/utils/errorCopy'
 import { formatDateTime } from '@/utils/format'
 import {
   amendInspection,
@@ -498,7 +499,9 @@ async function submitAmend(): Promise<void> {
     amendTarget.value = null
     await resource.load()
   } catch (caught) {
-    amendError.value = toApiError(caught).message
+    const error = toApiError(caught)
+    amendError.value = error.message
+    if (isConflictError(error)) await resource.load()
   } finally {
     amendBusy.value = false
   }
@@ -704,7 +707,7 @@ async function submitAmend(): Promise<void> {
               <li v-for="item in evidence" :key="item.evidence_id" class="evidence__item">
                 <img
                   class="evidence__thumb"
-                  :src="assetSrc(item.object_reference)"
+                  :src="assetSrc(item.object_reference, item.evidence_id)"
                   :alt="EVIDENCE_LABELS[item.purpose]"
                   loading="lazy"
                 />

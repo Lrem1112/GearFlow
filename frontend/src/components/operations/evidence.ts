@@ -1,11 +1,13 @@
+import { getApiBaseUrl, isModuleReal } from '@/api/config'
+
 /**
- * Placeholder photo catalogue for the demo evidence picker.
+ * Placeholder photo catalogue for the demo evidence picker and auth URL resolution.
  *
- * The prototype never uploads a real file: the operator picks one of the bundled
- * placeholder images and the screen calls api.uploadEvidence() with that object
- * reference, exactly like the production adapter would with a stored object key.
- * Every reference lives under public/placeholders/.
+ * Every placeholder reference lives under public/placeholders/. Real uploads return
+ * private storage keys served through GET /api/files/{evidence_id}.
  */
+
+export const MAX_EVIDENCE_BYTES = 5 * 1024 * 1024
 
 export interface PlaceholderPhoto {
   id: string
@@ -23,12 +25,23 @@ export const PLACEHOLDER_PHOTOS: PlaceholderPhoto[] = [
   { id: 'sup-0001', label: 'SUP-0001 三脚架', reference: 'placeholders/sup-0001-baseline.svg' },
 ]
 
-/** Resolve a stored object reference to a URL the demo can render. */
-export function assetSrc(reference: string): string {
-  if (!reference) return ''
+/** Resolve a stored object reference (or evidence_id in real mode) to a renderable URL. */
+export function assetSrc(reference: string, evidenceId?: string): string {
+  if (!reference) {
+    return evidenceId && isModuleReal('files')
+      ? `${getApiBaseUrl()}/files/${encodeURIComponent(evidenceId)}`
+      : ''
+  }
   if (reference.startsWith('/') || reference.startsWith('data:') || reference.startsWith('blob:')) {
     return reference
   }
   if (/^https?:\/\//i.test(reference)) return reference
+  if (reference.startsWith('placeholders/')) return `/${reference}`
+  if (evidenceId && isModuleReal('files')) {
+    return `${getApiBaseUrl()}/files/${encodeURIComponent(evidenceId)}`
+  }
+  if (isModuleReal('files')) {
+    return `${getApiBaseUrl()}/files/${encodeURIComponent(reference)}`
+  }
   return `/${reference}`
 }

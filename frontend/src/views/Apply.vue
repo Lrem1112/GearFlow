@@ -46,6 +46,7 @@ import {
   PROJECT_STATUS_LABELS,
 } from '@/types/labels'
 import type { StateVariant } from '@/types/ui'
+import { isConflictError } from '@/utils/errorCopy'
 import { formatDateRange, isIsoDate } from '@/utils/format'
 
 type AiState = 'idle' | 'loading' | 'success' | 'empty' | 'error' | 'timeout' | 'quota'
@@ -821,6 +822,10 @@ async function confirmSubmit(): Promise<void> {
       tone: 'danger',
       text: apiError.message,
       next: submitNext(apiError.code),
+    }
+    if (isConflictError(apiError)) {
+      initializedKey.value = ''
+      void load()
     }
   } finally {
     submitting.value = false

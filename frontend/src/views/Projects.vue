@@ -66,7 +66,7 @@ import {
   REQUEST_TYPE_LABELS,
 } from '@/types/labels'
 import type { StateVariant } from '@/types/ui'
-import { errorReason } from '@/utils/errorCopy'
+import { errorReason, isConflictError } from '@/utils/errorCopy'
 import { formatDateRange, formatDateTime } from '@/utils/format'
 import ConfirmDrawer from '@/views/ConfirmDrawer.vue'
 import { assetSrc } from '@/components/operations/evidence'
@@ -103,6 +103,7 @@ interface HandoverDetail {
   row: HandoverRow
   lineId: string
   location: string
+  evidenceId: string | null
   evidenceRef: string | null
   inspection: (InspectionRecord & { damage: DamageRecord | null }) | null
   note: string
@@ -434,6 +435,7 @@ const handoverDetails = computed<HandoverDetail[]>(() => {
         },
         lineId: record.line_id,
         location: record.location_description ?? '—',
+        evidenceId: evidence?.evidence_id ?? record.evidence_id ?? null,
         evidenceRef: evidence?.object_reference ?? null,
         inspection,
         note: inspection?.note ?? '',
@@ -661,6 +663,11 @@ async function answerLoss(decision: 'confirmed' | 'rejected'): Promise<void> {
   } catch (caught) {
     const error = toApiError(caught)
     actionNotice.value = { tone: 'danger', text: errorReason(error), next: nextFor(error.code) }
+    if (isConflictError(error)) {
+      lossItem.value = null
+      clearLossQuery()
+      await refresh()
+    }
   } finally {
     lossBusy.value = false
   }
@@ -873,6 +880,7 @@ async function onConfirm(): Promise<void> {
       next: nextFor(error.code),
     }
     pendingAction.value = null
+    if (isConflictError(error)) await refresh()
   } finally {
     actionBusy.value = false
     busyLineId.value = null
@@ -889,7 +897,7 @@ async function doReopen(requestId: string): Promise<void> {
   try {
     const batch = detail.value?.batches.find((item) => item.request.request_id === requestId)
     const targetMode = batch?.request.request_type === 'supplement' ? 'append' : 'create'
-    await reopenRequestAsDraft(requestId)
+    await reopenRequestAsDraft(requestId, batch?.request.version)
     const projectId = detail.value?.project.project_id
     if (projectId) {
       void router.push({
@@ -904,6 +912,7 @@ async function doReopen(requestId: string): Promise<void> {
       text: error.message,
       next: nextFor(error.code),
     }
+    if (isConflictError(error)) await refresh()
   } finally {
     reopening.value = false
   }
@@ -1009,6 +1018,10 @@ async function submitReturn(): Promise<void> {
       tone: 'danger',
       text: errorReason(error),
       next: nextFor(error.code),
+    }
+    if (isConflictError(error)) {
+      returnOpen.value = false
+      await refresh()
     }
   } finally {
     returnBusy.value = false
@@ -1640,9 +1653,9 @@ const narrow = useNarrow()
             <dt>证据</dt>
             <dd>
               <img
-                v-if="handoverDrawer.evidenceRef"
+                v-if="handoverDrawer.evidenceRef || handoverDrawer.evidenceId"
                 class="p6__evidence-thumb"
-                :src="assetSrc(handoverDrawer.evidenceRef)"
+                :src="assetSrc(handoverDrawer.evidenceRef ?? '', handoverDrawer.evidenceId ?? undefined)"
                 alt="交接留证照片"
                 loading="lazy"
               />
