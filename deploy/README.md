@@ -7,7 +7,7 @@
 在 `frontend/` 下：
 
 1. 拷贝环境变量模板：`cp .env.example .env.local`（`.env.*` 已列入 `.gitignore`）。
-2. 默认 `VITE_API_MODE=mock` 走本地 Pinia 演示数据；联调本地 Spring Boot 时改为 `VITE_API_MODE=real`、`VITE_ENABLE_DEMO_TOOLS=false`，`vite.config.ts` 会自动将 `/api/*` 代理到 `VITE_API_PROXY_TARGET`（默认 `http://localhost:8080`），保持同源以支持 Session Cookie 与 CSRF。
+2. 默认 `VITE_API_MODE=mock` 走本地 Pinia 演示数据；联调本地 Spring Boot 时改为 `VITE_API_MODE=real`、`VITE_ENABLE_DEMO_TOOLS=false`（或使用 `VITE_API_MODE=hybrid` 配合 `VITE_API_REAL_MODULES` 按模块切入），`vite.config.ts` 会自动将 `/api/*` 代理到 `VITE_API_PROXY_TARGET`（默认 `http://localhost:8080`），保持同源以支持 Session Cookie 与 CSRF。
 
 ## 2. 构建入口镜像
 
@@ -30,5 +30,5 @@ docker build -f frontend/Dockerfile \
 
 - **网络隔离（§4.3.1）**：入口容器仅连接 `ingress_net`（发布宿主机 `80`/`443`）；后端容器连接 `ingress_net` + `data_net`（仅内部监听 `8080`，不发布宿主机端口）；MySQL 仅连接 `data_net`。
 - **正式 HTTPS**：设置环境变量 `APP_DOMAIN` 为有效域名，并持久化 Caddy `/data` 与 `/config` 卷保存 TLS 证书。
-- **本机 HTTP 回环演示**：将 `deploy/Caddyfile.local` 只读挂载到 `/etc/caddy/Caddyfile`。
+- **本机 HTTP 回环演示**：将 `deploy/Caddyfile.local` 只读挂载到 `/etc/caddy/Caddyfile`。由于本机回环走纯 HTTP（`:80`），而后端默认 `COOKIE_SECURE=true`，请在本地 Docker Compose / 后端环境变量中显式设置 **`COOKIE_SECURE=false`**，否则浏览器不会保存 Session Cookie 导致登录无法保持。
 - **分流保证**：`handle /api/*` 与 SPA `handle` 块互斥，未知 `/api/*` 请求交由后端返回 `404`/JSON，不会回退返回 `index.html`。
