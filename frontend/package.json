@@ -8,7 +8,9 @@
     "build": "vue-tsc --noEmit -p tsconfig.json && vite build",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
     "preview": "vite preview",
-    "screenshot": "node scripts/screenshot.mjs"
+    "screenshot": "node scripts/screenshot.mjs",
+    "test:unit": "vitest run",
+    "test:e2e": "node tests/e2e/run-e2e.mjs"
   },
   "dependencies": {
     "element-plus": "^2.11.0",
@@ -20,10 +22,12 @@
     "@tailwindcss/vite": "^4.1.0",
     "@types/node": "^22.18.0",
     "@vitejs/plugin-vue": "^6.0.0",
+    "happy-dom": "^21.0.4",
     "playwright": "^1.56.0",
     "tailwindcss": "^4.1.0",
     "typescript": "~5.9.3",
     "vite": "^7.1.0",
+    "vitest": "^5.1.2",
     "vue-tsc": "^3.1.0"
   }
 }
