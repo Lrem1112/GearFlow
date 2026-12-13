@@ -35,7 +35,7 @@ docker compose cp tests/catalog.sql db:/tmp/catalog.sql
 docker compose exec db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -ugearflow gearflow < /tmp/catalog.sql'
 ```
 
-1. GET /api/equipment-types 选择型号。POST /api/files 使用 multipart 字段 file 和 purpose=baseline 上传 JPEG 或 PNG（最大 5 MB、2400 万像素）。返回 evidence_id。未绑定照片限上传者读取和绑定，有效期 24 小时。已绑定照片仅器材管理员读取。私有卷路径为 /app/private-evidence。
+1. GET /api/equipment-types 选择型号。POST /api/files 使用 multipart 字段 file 和 purpose=baseline 上传 JPEG 或 PNG（最大 5 MB、2400 万像素）。返回 evidence_id。未绑定照片仅上传者可在 24 小时内读取；绑定后按业务对象授权：器材管理员可读取全部业务照片，项目成员可读取本项目的交接/验收证据。私有卷路径为 /app/private-evidence。
 2. POST /api/assets 传 asset_code、type_id、storage_location、condition、serial_number、note、evidence_id。与 #38 保持一致，入库需要外观图。GET /api/assets/{asset_code} 查询详情，后续写操作使用 instance_id。编号和序列号唯一，设备弃用后保留。
 3. 变更设备状态时带上 version 对应的 expected_version，更新型号规格时带上 spec_revision 对应的 expected_revision。后台在实例锁内复核状态和传入的版本。损坏登记可绑定 purpose=damage_closeup 的照片。
 4. 维修完成只更新物理状态。GET /api/disruptions?status=open 列出待复核记录。POST /api/disruptions/{id}/review-recovery 逐条检查设备状态、预约有效性、结束日期和闭区间冲突。
@@ -55,7 +55,7 @@ docker compose exec db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -ugearflow gearf
 - 核查与审批：BR-10 在服务端强制校验（操作者不能是本项目设备负责人）；整单批准在实例行锁内校验核查、调配确认、可用性与档期后写入 reservation。
 - 交接与验收：出库校验 `planned_start <= today <= planned_end`、受阻状态与有效预约；归还包括负责人申报、库房签收、补录留证；验收区分完好/损坏/缺件，损坏照片必须带 damage_closeup。交接/归还照片必须 `purpose=handover_general` 且上传 24 小时内；过期文件不能绑定。
 - 状态收口：初始申请被驳回时项目进入 `rejected`，`reopen-draft` 回 `draft`、`resubmit` 直接回 `pending_approval`；追加申请也可 `reopen-draft` 后由 `resubmit` 提交，避免草稿无出口。
-- 管理员：`/api/admin/users`（system_admin）、`/api/admin/overview`、`/api/admin/todos`（equipment_manager）；AI 建议只从 equipment_type 目录选型，不臆造型号。
+- 管理员：`/api/admin/users`（system_admin）、`/api/admin/overview`、`/api/admin/todos`（equipment_manager）；AI 建议只从 equipment_type 目录选型，不臆造型号。当前为「关键词 + 分类首项」的确定性规则推荐，范围限于目录内已有型号；规格兼容校验待后续接入。
 - 账号创建接口的 `password` 在契约中是可选项；未提供时服务端生成一次性初始密码并在响应的 `initial_password` 字段返回。
 
 ### 验证

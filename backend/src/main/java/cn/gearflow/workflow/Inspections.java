@@ -194,8 +194,10 @@ class Inspections {
                 """, decision, closure.get("closure_id"));
             if ("confirmed".equals(decision)) {
                 db.update("UPDATE borrow_line SET line_status='closed_lost' WHERE line_id=?", id);
-                db.update("UPDATE equipment_instance SET physical_status='retired' WHERE instance_id=?",
-                    line.get("instance_id"));
+                db.update("""
+                    UPDATE equipment_instance SET physical_status='retired',version=version+1
+                    WHERE instance_id=?
+                    """, line.get("instance_id"));
                 wf.releaseReservation(id);
                 wf.markAffected(line.get("instance_id").toString(), "loss",
                     closure.get("reason").toString());
@@ -325,8 +327,10 @@ class Inspections {
             json.valueToTree(evidence).toString());
 
         db.update("UPDATE borrow_line SET line_status='inspected' WHERE line_id=?", lineId);
-        db.update("UPDATE equipment_instance SET physical_status=? WHERE instance_id=?",
-            damage != null ? "under_repair" : "available", line.get("instance_id"));
+        db.update("""
+            UPDATE equipment_instance SET physical_status=?,version=version+1
+            WHERE instance_id=?
+            """, damage != null ? "under_repair" : "available", line.get("instance_id"));
         wf.releaseReservation(lineId);
         if (damage != null)
             wf.markAffected(line.get("instance_id").toString(), "damage_inspection",

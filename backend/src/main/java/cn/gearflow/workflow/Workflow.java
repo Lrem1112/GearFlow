@@ -10,8 +10,11 @@ import java.util.*;
 import java.util.function.Supplier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.*;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Shared building blocks for the Assignment 3 workflow modules.
@@ -79,13 +82,16 @@ public class Workflow {
     private final ObjectMapper json;
     private final HttpServletRequest request;
     private final HttpServletResponse response;
+    private final TransactionTemplate tx;
 
     public Workflow(JdbcTemplate db, ObjectMapper json,
-                    HttpServletRequest request, HttpServletResponse response) {
+                    HttpServletRequest request, HttpServletResponse response,
+                    PlatformTransactionManager transactionManager) {
         this.db = db;
         this.json = json;
         this.request = request;
         this.response = response;
+        this.tx = new TransactionTemplate(transactionManager);
     }
 
     // ---------------------------------------------------------------- actor
@@ -123,12 +129,8 @@ public class Workflow {
 
     @Transactional
     public Object cmd(String action, String target, JsonNode body, Supplier<Object> work) {
-        String key = request.getHeader("Idempotency-Key");
-        if (key == null || !key.matches(
-            "(?i)[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"))
-            throw ApiError.invalid();
-        JsonNode input = body == null ? json.createObjectNode() : body;
-        String hash = digest(target + "\n" + json.writeValueAsString(canonical(input)));
+        String key = idempotencyKey();
+        String hash = fingerprint(target, body);
         db.update("""
             INSERT INTO asset_command(actor_id,action,operation_id,fingerprint) VALUES(?,?,?,?)
             ON DUPLICATE KEY UPDATE operation_id=operation_id
@@ -145,11 +147,75 @@ public class Workflow {
             return value == null || value.isNull() ? null : value;
         }
         Object result = work.get();
+        cacheResult(action, key, result);
+        return result;
+    }
+
+    /**
+     * Idempotent command whose internal phases commit independently (emergency swap).
+     * Idempotency bookkeeping and each phase run in their own transaction so that a
+     * later-phase failure does not roll back an already-committed phase.
+     */
+    public Object cmdIndependent(String action, String target, JsonNode body, Supplier<Object> work) {
+        String key = idempotencyKey();
+        String hash = fingerprint(target, body);
+        JsonNode cached = tx.execute(status -> {
+            db.update("""
+                INSERT INTO asset_command(actor_id,action,operation_id,fingerprint) VALUES(?,?,?,?)
+                ON DUPLICATE KEY UPDATE operation_id=operation_id
+                """, uid(), action, key, hash);
+            var prior = db.queryForMap("""
+                SELECT fingerprint,result FROM asset_command
+                WHERE actor_id=? AND action=? AND operation_id=? FOR UPDATE
+                """, uid(), action, key);
+            if (!hash.equals(prior.get("fingerprint").toString()))
+                throw new ApiError(409, "IDEMPOTENCY_CONFLICT", "同一操作编号的内容或目标发生变化");
+            if (prior.get("result") == null) return null;
+            return json.readTree(prior.get("result").toString()).get("value");
+        });
+        if (cached != null) {
+            response.setHeader("X-Idempotency-Replayed", "true");
+            return cached.isNull() ? null : cached;
+        }
+        Object result = work.get();
+        tx.executeWithoutResult(status -> cacheResult(action, key, result));
+        return result;
+    }
+
+    /** Runs work in its own transaction; used by phased commands. */
+    public <T> T inTx(Supplier<T> work) {
+        return tx.execute(status -> work.get());
+    }
+
+    private String idempotencyKey() {
+        String key = request.getHeader("Idempotency-Key");
+        if (key == null || !key.matches(
+            "(?i)[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"))
+            throw ApiError.invalid();
+        return key;
+    }
+
+    private String fingerprint(String target, JsonNode body) {
+        JsonNode input = body == null ? json.createObjectNode() : body;
+        return digest(target + "\n" + json.writeValueAsString(canonical(input)));
+    }
+
+    private void cacheResult(String action, String key, Object result) {
         var envelope = json.createObjectNode();
-        envelope.set("value", json.valueToTree(result));
+        envelope.set("value", redactResult(json.valueToTree(result)));
         db.update("UPDATE asset_command SET result=? WHERE actor_id=? AND action=? AND operation_id=?",
             envelope.toString(), uid(), action, key);
-        return result;
+    }
+
+    /** Secrets must never be persisted in the idempotency replay cache. */
+    private JsonNode redactResult(JsonNode value) {
+        if (value != null && value.isObject()) {
+            ObjectNode object = (ObjectNode) value;
+            object.remove("initial_password");
+            object.remove("password");
+            object.remove("password_hash");
+        }
+        return value;
     }
 
     @Transactional

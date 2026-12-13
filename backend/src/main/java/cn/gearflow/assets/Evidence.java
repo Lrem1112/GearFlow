@@ -82,31 +82,36 @@ class Evidence {
             """,id);
         if (rows.isEmpty()) throw missing();
         var row = rows.getFirst();
-        boolean allowed = "equipment_manager".equals(commands.actor().get("system_role"));
         Object fresh = row.get("fresh");
         boolean freshFlag = fresh instanceof Boolean flag ? flag
             : fresh instanceof Number number && number.intValue() != 0;
-        if (!allowed && commands.uid().equals(row.get("owner_id").toString())
-            && (row.get("target_id") == null || freshFlag))
-            allowed = true;
-        if (!allowed && row.get("target_id") != null) {
-            String type = row.get("target_type") == null ? "" : row.get("target_type").toString();
-            if ("handover".equals(type))
-                allowed = memberOf("""
-                    SELECT 1 FROM handover_record h
-                    JOIN borrow_line l ON l.line_id=h.line_id
-                    JOIN borrow_request r USING(request_id)
-                    JOIN project_member m ON m.project_id=r.project_id AND m.user_id=?
-                    WHERE h.record_id=?
-                    """, commands.uid(), row.get("target_id"));
-            else if ("inspection".equals(type) || "damage".equals(type))
-                allowed = memberOf("""
-                    SELECT 1 FROM inspection_record i
-                    JOIN borrow_line l ON l.line_id=i.line_id
-                    JOIN borrow_request r USING(request_id)
-                    JOIN project_member m ON m.project_id=r.project_id AND m.user_id=?
-                    WHERE i.inspection_id=?
-                    """, commands.uid(), row.get("target_id"));
+        boolean allowed;
+        if (row.get("target_id") == null) {
+            // Unbound temporary upload: only the uploader, and only within 24 hours.
+            allowed = commands.uid().equals(row.get("owner_id").toString()) && freshFlag;
+        } else {
+            // Bound evidence follows the business object's authorization; managers may
+            // read all bound business evidence, members only their project's evidence.
+            allowed = "equipment_manager".equals(commands.actor().get("system_role"));
+            if (!allowed) {
+                String type = row.get("target_type") == null ? "" : row.get("target_type").toString();
+                if ("handover".equals(type))
+                    allowed = memberOf("""
+                        SELECT 1 FROM handover_record h
+                        JOIN borrow_line l ON l.line_id=h.line_id
+                        JOIN borrow_request r USING(request_id)
+                        JOIN project_member m ON m.project_id=r.project_id AND m.user_id=?
+                        WHERE h.record_id=?
+                        """, commands.uid(), row.get("target_id"));
+                else if ("inspection".equals(type) || "damage".equals(type))
+                    allowed = memberOf("""
+                        SELECT 1 FROM inspection_record i
+                        JOIN borrow_line l ON l.line_id=i.line_id
+                        JOIN borrow_request r USING(request_id)
+                        JOIN project_member m ON m.project_id=r.project_id AND m.user_id=?
+                        WHERE i.inspection_id=?
+                        """, commands.uid(), row.get("target_id"));
+            }
         }
         if (!allowed) throw new ApiError(403,"FORBIDDEN","无权读取该照片");
         var file = new FileSystemResource(root.resolve(row.get("evidence_id").toString()));

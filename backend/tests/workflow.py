@@ -91,14 +91,16 @@ def checkout(batch, line_ids, location="Studio A"):
     return evidence
 
 
-def return_all(project_code, line_ids):
+def declare_return(project_code, line_ids):
     evidence = upload("handover_general")
-    result = write(f"projects/{project_code}/return-declarations", {
+    return write(f"projects/{project_code}/return-declarations", {
         "line_ids": line_ids,
         "input": {"evidence_ids": [evidence], "location_description": "Return shelf"},
     }, 201)
+
+
+def receive_return(line_ids):
     write("handovers/receive", {"line_ids": line_ids}, 204)
-    return result
 
 
 def inspect_intact(line_ids):
@@ -132,6 +134,8 @@ if __name__ == "__main__":
     a1, _ = new_asset(cam["type_id"])
     a2, _ = new_asset(cam["type_id"])
     a3, _ = new_asset(cam["type_id"])
+    version_before = int(sql(
+        f"SELECT version FROM equipment_instance WHERE instance_id='{a1}'"))
     login_as(lead_account)
     project, submitted = create_project(lead_account, "Happy path", [a1, a2])
     batch = batch_of(project["project_code"])
@@ -163,14 +167,29 @@ if __name__ == "__main__":
 
     checkout(approved, [line1, line2])
     assert call("/api/projects/" + project["project_code"])["project"]["project_status"] == "active"
+    assert int(sql(
+        f"SELECT version FROM equipment_instance WHERE instance_id='{a1}'")) == version_before + 1
 
     login_as(lead_account)
-    returned = return_all(project["project_code"], [line1, line2])
+    returned = declare_return(project["project_code"], [line1, line2])
     assert returned["count"] == 2
+
+    # The project lead submits the declaration; only the warehouse manager receives it.
+    write("handovers/receive", {"line_ids": [line1, line2]}, 403)
+    login_as(manager_account)
+    receive_return([line1, line2])
+    assert int(sql(
+        f"SELECT version FROM equipment_instance WHERE instance_id='{a1}'")) == version_before + 2
 
     login()
     inspected = inspect_intact([line1, line2])
     assert inspected["done"] == 2 and not inspected["failed"]
+    assert int(sql(
+        f"SELECT version FROM equipment_instance WHERE instance_id='{a1}'")) == version_before + 3
+    stale = write(f"assets/{a1}/internal-damage", {
+        "expected_version": version_before, "reason": "stale version", "evidence_ids": [],
+    }, 409)
+    assert stale["code"] == "CONFLICT_VERSION"
 
     login_as(lead_account)
     write(f"projects/{project['project_code']}/complete", None, 204)
@@ -220,6 +239,8 @@ if __name__ == "__main__":
     assert call("/api/projects/" + project2["project_code"])["batches"][0]["lines"][0]["line_status"] == "closed_lost"
 
     # --- emergency swap: same-SPU spare inherits the remaining booking window.
+    # --- A spare-schedule conflict must leave the faulty receipt committed, and a
+    # --- same-key retry after resolving it must not receive the faulty device twice.
     login()
     a5, _ = new_asset(cam["type_id"])
     a6, _ = new_asset(cam["type_id"])
@@ -229,20 +250,93 @@ if __name__ == "__main__":
     batch3 = batch_of(project3["project_code"])
     review_all(batch3)
     approved3 = approve_current(project3["project_code"])
-    checkout(approved3, [approved3["lines"][0]["line_id"]])
+    faulty_line3 = approved3["lines"][0]["line_id"]
+    checkout(approved3, [faulty_line3])
     swap_evidence = upload("handover_general")
-    swap = write("handovers/emergency-swap", {
-        "faulty_line_id": approved3["lines"][0]["line_id"],
+    swap_body = {
+        "faulty_line_id": faulty_line3,
         "spare_instance_id": a6,
         "fault_reason": "lens mount failure on location",
         "lead_confirmed": True,
         "checkout_proof": {"evidence_ids": [swap_evidence],
                            "location_description": "Studio B"},
-    }, 200)
-    assert swap["faulty_line_id"] == approved3["lines"][0]["line_id"]
+    }
+    # Seed a competing approved booking for the spare. Schedule checks join the
+    # reservation through its line, request and project, so all four rows must exist.
+    sql(f"""INSERT INTO project(project_id,project_code,name,creator_id,equipment_lead_id,
+        planned_start,planned_end,project_status,description)
+        SELECT 'conflict-project','PRJ-CONFLICT','Conflict project',user_id,user_id,
+        CURRENT_DATE,CURRENT_DATE+INTERVAL 1 DAY,'active','conflict seed'
+        FROM account WHERE account='manager';
+        INSERT INTO borrow_request(request_id,project_id,request_type,request_status,
+        submitted_by,note)
+        SELECT 'conflict-request','conflict-project','supplement','approved',user_id,
+        'conflict seed' FROM account WHERE account='manager';
+        INSERT INTO borrow_line(line_id,request_id,instance_id,planned_start,planned_end,
+        line_status)
+        VALUES('conflict-line','conflict-request','{a6}',CURRENT_DATE,
+        CURRENT_DATE+INTERVAL 1 DAY,'ready_for_checkout');
+        INSERT INTO reservation(reservation_id,line_id,instance_id,project_id,project_code,
+        project_name,lead_id,planned_start,planned_end,status)
+        SELECT 'RES-CONFLICT','conflict-line','{a6}','conflict-project','PRJ-CONFLICT',
+        'Conflict project',user_id,CURRENT_DATE,CURRENT_DATE+INTERVAL 1 DAY,'valid'
+        FROM account WHERE account='manager';""")
+    swap_key = str(uuid.uuid4())
+    blocked = write("handovers/emergency-swap", swap_body, 409, key=swap_key)
+    assert blocked["code"] == "GATE_CONFLICT"
+    assert next(item for item in batch_of(project3["project_code"])["lines"]
+                if item["line_id"] == faulty_line3)["line_status"] == "awaiting_inspection"
+    assert sql(f"""SELECT COUNT(*) FROM handover_record
+        WHERE line_id='{faulty_line3}' AND kind='receive'""") == "1"
+
+    sql("""UPDATE reservation SET status='released' WHERE project_id='conflict-project';
+        UPDATE borrow_line SET line_status='cancelled' WHERE line_id='conflict-line';""")
+    swap = write("handovers/emergency-swap", swap_body, 200, key=swap_key)
+    assert swap["faulty_line_id"] == faulty_line3
     swapped = batch_of(project3["project_code"])
     spare = next(item for item in swapped["lines"] if item["line_id"] == swap["spare_line_id"])
     assert spare["line_status"] == "checked_out"
+    assert sql(f"""SELECT COUNT(*) FROM handover_record
+        WHERE line_id='{faulty_line3}' AND kind='receive'""") == "1"
+    assert sql(f"""SELECT COUNT(*) FROM emergency_swap
+        WHERE faulty_line_id='{faulty_line3}'""") == "1"
+
+    # --- emergency swap: spare that cannot be checked out must not roll back the
+    # --- faulty receipt either; the same-key retry completes without a duplicate.
+    login()
+    a7, _ = new_asset(cam["type_id"])
+    a8, _ = new_asset(cam["type_id"])
+    login_as(lead_account)
+    project4, submitted4 = create_project(lead_account, "Swap failure path", [a7])
+    login()
+    batch4 = batch_of(project4["project_code"])
+    review_all(batch4)
+    approved4 = approve_current(project4["project_code"])
+    faulty_line4 = approved4["lines"][0]["line_id"]
+    checkout(approved4, [faulty_line4])
+    sql(f"UPDATE equipment_instance SET physical_status='under_repair' WHERE instance_id='{a8}';")
+    swap_evidence4 = upload("handover_general")
+    swap_body4 = {
+        "faulty_line_id": faulty_line4,
+        "spare_instance_id": a8,
+        "fault_reason": "power failure on location",
+        "lead_confirmed": True,
+        "checkout_proof": {"evidence_ids": [swap_evidence4],
+                           "location_description": "Studio C"},
+    }
+    swap_key4 = str(uuid.uuid4())
+    unavailable = write("handovers/emergency-swap", swap_body4, 409, key=swap_key4)
+    assert unavailable["code"] == "GATE_AVAILABILITY"
+    assert next(item for item in batch_of(project4["project_code"])["lines"]
+                if item["line_id"] == faulty_line4)["line_status"] == "awaiting_inspection"
+    assert sql(f"""SELECT COUNT(*) FROM handover_record
+        WHERE line_id='{faulty_line4}' AND kind='receive'""") == "1"
+
+    sql(f"UPDATE equipment_instance SET physical_status='available' WHERE instance_id='{a8}';")
+    swap4 = write("handovers/emergency-swap", swap_body4, 200, key=swap_key4)
+    assert swap4["faulty_line_id"] == faulty_line4
+    assert sql(f"""SELECT COUNT(*) FROM handover_record
+        WHERE line_id='{faulty_line4}' AND kind='receive'""") == "1"
 
     # --- admin users / overview / todos
     login_as(admin_account)
@@ -253,10 +347,26 @@ if __name__ == "__main__":
         "system_role": "member", "password": "initial-pass-123",
     }, 201)
     assert created["account"] == "nu" + suffix
+    assert sql("SELECT COUNT(*) FROM asset_audit WHERE payload LIKE '%initial-pass-123%'") == "0"
+    assert sql("""SELECT COUNT(*) FROM asset_command
+        WHERE action='create_account' AND result LIKE '%initial-pass-123%'""") == "0"
+
+    auto = write("admin/users", {
+        "account": "au" + suffix, "display_name": "Auto User", "system_role": "member",
+    }, 201)
+    generated = auto["initial_password"]
+    assert generated
+    assert sql(f"SELECT COUNT(*) FROM asset_audit WHERE payload LIKE '%{generated}%'") == "0"
+    assert sql(f"""SELECT COUNT(*) FROM asset_command
+        WHERE action='create_account' AND result LIKE '%{generated}%'""") == "0"
+
     write("admin/users/" + created["user_id"], {
         "account": created["account"], "display_name": "Renamed",
-        "system_role": "member", "enabled": True,
+        "system_role": "member", "enabled": True, "password": "updated-pass-456",
     }, 200, "PUT")
+    assert sql("SELECT COUNT(*) FROM asset_audit WHERE payload LIKE '%updated-pass-456%'") == "0"
+    assert sql("""SELECT COUNT(*) FROM asset_command
+        WHERE action='update_account' AND result LIKE '%updated-pass-456%'""") == "0"
 
     login()
     overview = call("/api/admin/overview")

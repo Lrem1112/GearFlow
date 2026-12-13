@@ -82,8 +82,10 @@ class Handovers {
                 Map<String,Object> line = wf.line(lineId);
                 String instanceId = line.get("instance_id").toString();
                 db.update("UPDATE borrow_line SET line_status='checked_out' WHERE line_id=?", lineId);
-                db.update("UPDATE equipment_instance SET physical_status='in_use' WHERE instance_id=?",
-                    instanceId);
+                db.update("""
+                    UPDATE equipment_instance SET physical_status='in_use',version=version+1
+                    WHERE instance_id=?
+                    """, instanceId);
                 db.update("UPDATE reservation SET status='checked_out' WHERE line_id=? AND status='valid'",
                     lineId);
                 db.update("""
@@ -105,25 +107,21 @@ class Handovers {
 
     @PostMapping("/handovers/emergency-swap")
     Object emergencySwap(@RequestBody JsonNode body) {
-        return wf.cmd("emergency_swap", "handovers", body, () -> {
+        return wf.cmdIndependent("emergency_swap", "handovers", body, () -> {
             Map<String,Object> faultyLine = wf.line(text(body, "faulty_line_id", 64));
+            String faultyLineId = faultyLine.get("line_id").toString();
+            String faultyInstanceId = faultyLine.get("instance_id").toString();
             Map<String,Object> request = wf.request(faultyLine.get("request_id").toString());
             Map<String,Object> project = wf.project(request.get("project_id").toString());
             wf.requireNonLeadManager(project);
             String reason = requiredReason(body, "fault_reason");
             if (!boolField(body, "lead_confirmed"))
                 throw new ApiError(409, "GATE_CONFIRMATION_PENDING", "应急换机须取得项目设备负责人现场确认");
-            if (!"checked_out".equals(faultyLine.get("line_status")))
-                throw new ApiError(409, "LINE_STATE_INVALID", "只有已出库设备可发起现场应急换机");
-            if (!db.queryForList("""
-                SELECT 1 FROM loss_closure WHERE line_id=? AND status='pending'
-                """, faultyLine.get("line_id")).isEmpty())
-                throw new ApiError(409, "LINE_STATE_INVALID", "该设备已登记遗失，等待负责人确认");
-            Map<String,Object> faulty = wf.asset(faultyLine.get("instance_id").toString());
-            if (!"in_use".equals(faulty.get("physical_status")))
-                throw new ApiError(409, "LINE_STATE_INVALID", "故障设备当前不是使用中状态");
+            if (completedSwap(faultyLineId))
+                throw new ApiError(409, "LINE_STATE_INVALID", "该设备已完成应急换机");
+            Map<String,Object> faulty = wf.asset(faultyInstanceId);
             String spareId = text(body, "spare_instance_id", 36);
-            if (spareId.equals(faulty.get("instance_id").toString()))
+            if (spareId.equals(faultyInstanceId))
                 throw new ApiError(400, "FORM_INVALID", "备用机不能与原故障机相同");
             Map<String,Object> spare = wf.asset(spareId);
             if (!faulty.get("type_id").equals(spare.get("type_id")))
@@ -134,75 +132,121 @@ class Handovers {
             String location = optText(checkoutProof, "location_description", 500);
             if (evidence.isEmpty() && location == null)
                 throw new ApiError(422, "GATE_EVIDENCE_REQUIRED", "备用机出库需总体照片或位置描述");
-            wf.checkEvidence(evidence, "handover_general");
             String today = today();
             String end = faultyLine.get("planned_end").toString();
             if (today.compareTo(end) > 0)
                 throw new ApiError(422, "OUT_OF_BOOKING_WINDOW", "原借用周期已结束，请重新提交追加申请");
-            wf.validateSelection(List.of(spareId), today, end, null);
-
-            lockLines(List.of(faultyLine.get("line_id").toString()));
-            lockInstances(List.of(faulty.get("instance_id").toString(), spareId).stream().sorted().toList());
-            if (!"available".equals(wf.asset(spareId).get("physical_status")))
-                throw new ApiError(409, "GATE_AVAILABILITY", "备用机当前不可出库");
 
             JsonNode receiveProof = body.path("receive_proof");
             List<String> receiveEvidence = receiveProof.isObject() ? wf.evidenceIds(receiveProof) : List.of();
             String receiveLocation = receiveProof.isObject()
                 ? optText(receiveProof, "location_description", 500) : null;
-            wf.checkEvidence(receiveEvidence, "handover_general");
 
-            db.update("UPDATE borrow_line SET line_status='awaiting_inspection' WHERE line_id=?",
-                faultyLine.get("line_id"));
-            db.update("UPDATE equipment_instance SET physical_status='awaiting_inspection' WHERE instance_id=?",
-                faulty.get("instance_id"));
-            String receiveRecord = wf.nextCode("HND");
-            insertRecord(receiveRecord, faultyLine.get("line_id").toString(), "receive",
-                receiveLocation == null ? "现场应急换机交回待检区" : receiveLocation,
-                "现场故障应急换机接收：" + reason, receiveEvidence);
-            for (String evidenceId : receiveEvidence)
-                wf.bindEvidence(evidenceId, "handover", receiveRecord);
+            // Phase 1: receive the faulty device. This phase commits by itself so that a
+            // later spare failure cannot roll the receipt back (contract #36 item 9).
+            wf.inTx(() -> {
+                Map<String,Object> locked = wf.lockLine(faultyLineId);
+                if (emergencyReceiveRecord(faultyLineId) != null) return null;
+                if (!"checked_out".equals(locked.get("line_status")))
+                    throw new ApiError(409, "LINE_STATE_INVALID", "只有已出库设备可发起现场应急换机");
+                if (!db.queryForList("""
+                    SELECT 1 FROM loss_closure WHERE line_id=? AND status='pending'
+                    """, faultyLineId).isEmpty())
+                    throw new ApiError(409, "LINE_STATE_INVALID", "该设备已登记遗失，等待负责人确认");
+                String lockedInstanceId = locked.get("instance_id").toString();
+                Map<String,Object> lockedAsset = wf.lockInstance(lockedInstanceId);
+                if (!"in_use".equals(lockedAsset.get("physical_status")))
+                    throw new ApiError(409, "LINE_STATE_INVALID", "故障设备当前不是使用中状态");
+                wf.checkEvidence(receiveEvidence, "handover_general");
 
-            String spareLineId = wf.nextCode("LINE");
-            db.update("""
-                INSERT INTO borrow_line(line_id,request_id,instance_id,planned_start,planned_end,
-                line_status,review_result,lead_confirmation,revision,previous_instance_id,
-                previous_planned_start,previous_planned_end,change_reason)
-                VALUES(?,?,?,?,?,'checked_out','passed','accepted',1,?,?,?,?)
-                """, spareLineId, faultyLine.get("request_id"), spareId, today, end,
-                faulty.get("instance_id"), faultyLine.get("planned_start"),
-                faultyLine.get("planned_end"), "应急换机替代 " + faulty.get("asset_code") + "：" + reason);
-            db.update("""
-                INSERT INTO reservation(reservation_id,line_id,instance_id,project_id,project_code,
-                project_name,lead_id,planned_start,planned_end,status)
-                VALUES(?,?,?,?,?,?,?,?,?,'checked_out')
-                """, wf.nextCode("RES"), spareLineId, spareId, project.get("project_id"),
-                project.get("project_code"), project.get("name"), project.get("equipment_lead_id"),
-                today, end);
-            db.update("UPDATE equipment_instance SET physical_status='in_use' WHERE instance_id=?", spareId);
+                db.update("UPDATE borrow_line SET line_status='awaiting_inspection' WHERE line_id=?",
+                    faultyLineId);
+                db.update("""
+                    UPDATE equipment_instance SET physical_status='awaiting_inspection',version=version+1
+                    WHERE instance_id=?
+                    """, lockedInstanceId);
+                String receiveRecord = wf.nextCode("HND");
+                insertRecord(receiveRecord, faultyLineId, "receive",
+                    receiveLocation == null ? "现场应急换机交回待检区" : receiveLocation,
+                    EMERGENCY_RECEIVE_PREFIX + reason, receiveEvidence);
+                for (String evidenceId : receiveEvidence)
+                    wf.bindEvidence(evidenceId, "handover", receiveRecord);
+                return null;
+            });
 
-            String checkoutRecord = wf.nextCode("HND");
-            insertRecord(checkoutRecord, spareLineId, "checkout", location,
-                "应急换机出库（替 " + faulty.get("asset_code") + "）", evidence);
-            snapshot(checkoutRecord, spareLineId, spareId);
-            for (String evidenceId : evidence) wf.bindEvidence(evidenceId, "handover", checkoutRecord);
+            // Phase 2: check out the spare. Failure leaves the phase-1 receipt committed;
+            // retries find the receipt marker and only re-run this phase.
+            return wf.inTx(() -> {
+                wf.lockLine(faultyLineId);
+                if (completedSwap(faultyLineId))
+                    throw new ApiError(409, "LINE_STATE_INVALID", "该设备已完成应急换机");
+                Map<String,Object> lockedSpare = wf.lockInstance(spareId);
+                if (!"available".equals(lockedSpare.get("physical_status")))
+                    throw new ApiError(409, "GATE_AVAILABILITY", "备用机当前不可出库");
+                wf.validateSelection(List.of(spareId), today, end, null);
+                wf.checkEvidence(evidence, "handover_general");
 
-            String swapId = wf.nextCode("SWP");
-            db.update("""
-                INSERT INTO emergency_swap(swap_id,project_id,faulty_line_id,faulty_instance_id,
-                spare_line_id,spare_instance_id,operator_id,fault_reason,occurred_at)
-                VALUES(?,?,?,?,?,?,?,?,NOW(3))
-                """, swapId, project.get("project_id"), faultyLine.get("line_id"),
-                faulty.get("instance_id"), spareLineId, spareId, wf.uid(), reason);
-            wf.audit("emergency_swap", faultyLine.get("line_id").toString(), body);
-            Map<String,Object> result = new LinkedHashMap<>();
-            result.put("swap_id", swapId);
-            result.put("faulty_line_id", faultyLine.get("line_id"));
-            result.put("spare_line_id", spareLineId);
-            result.put("spare_reservation_id", db.queryForObject(
-                "SELECT reservation_id FROM reservation WHERE line_id=?", String.class, spareLineId));
-            return result;
+                String spareLineId = wf.nextCode("LINE");
+                db.update("""
+                    INSERT INTO borrow_line(line_id,request_id,instance_id,planned_start,planned_end,
+                    line_status,review_result,lead_confirmation,revision,previous_instance_id,
+                    previous_planned_start,previous_planned_end,change_reason)
+                    VALUES(?,?,?,?,?,'checked_out','passed','accepted',1,?,?,?,?)
+                    """, spareLineId, faultyLine.get("request_id"), spareId, today, end,
+                    faultyInstanceId, faultyLine.get("planned_start"),
+                    faultyLine.get("planned_end"), "应急换机替代 " + faulty.get("asset_code") + "：" + reason);
+                db.update("""
+                    INSERT INTO reservation(reservation_id,line_id,instance_id,project_id,project_code,
+                    project_name,lead_id,planned_start,planned_end,status)
+                    VALUES(?,?,?,?,?,?,?,?,?,'checked_out')
+                    """, wf.nextCode("RES"), spareLineId, spareId, project.get("project_id"),
+                    project.get("project_code"), project.get("name"), project.get("equipment_lead_id"),
+                    today, end);
+                db.update("""
+                    UPDATE equipment_instance SET physical_status='in_use',version=version+1
+                    WHERE instance_id=?
+                    """, spareId);
+
+                String checkoutRecord = wf.nextCode("HND");
+                insertRecord(checkoutRecord, spareLineId, "checkout", location,
+                    "应急换机出库（替 " + faulty.get("asset_code") + "）", evidence);
+                snapshot(checkoutRecord, spareLineId, spareId);
+                for (String evidenceId : evidence)
+                    wf.bindEvidence(evidenceId, "handover", checkoutRecord);
+
+                String swapId = wf.nextCode("SWP");
+                db.update("""
+                    INSERT INTO emergency_swap(swap_id,project_id,faulty_line_id,faulty_instance_id,
+                    spare_line_id,spare_instance_id,operator_id,fault_reason,occurred_at)
+                    VALUES(?,?,?,?,?,?,?,?,NOW(3))
+                    """, swapId, project.get("project_id"), faultyLineId,
+                    faultyInstanceId, spareLineId, spareId, wf.uid(), reason);
+                wf.audit("emergency_swap", faultyLineId, body);
+                Map<String,Object> result = new LinkedHashMap<>();
+                result.put("swap_id", swapId);
+                result.put("faulty_line_id", faultyLineId);
+                result.put("spare_line_id", spareLineId);
+                result.put("spare_reservation_id", db.queryForObject(
+                    "SELECT reservation_id FROM reservation WHERE line_id=?", String.class, spareLineId));
+                return result;
+            });
         });
+    }
+
+    private static final String EMERGENCY_RECEIVE_PREFIX = "现场故障应急换机接收：";
+
+    private String emergencyReceiveRecord(String lineId) {
+        var rows = db.queryForList("""
+            SELECT record_id FROM handover_record
+            WHERE line_id=? AND kind='receive' AND note LIKE ?
+            ORDER BY occurred_at DESC,record_id DESC LIMIT 1
+            """, lineId, EMERGENCY_RECEIVE_PREFIX + "%");
+        return rows.isEmpty() ? null : rows.getFirst().get("record_id").toString();
+    }
+
+    private boolean completedSwap(String lineId) {
+        return !db.queryForList(
+            "SELECT 1 FROM emergency_swap WHERE faulty_line_id=?", lineId).isEmpty();
     }
 
     // ------------------------------------------------------------- return
@@ -302,8 +346,10 @@ class Handovers {
                 for (String evidenceId : evidence)
                     wf.bindEvidenceIfNeeded(evidenceId, "handover", recordId);
                 db.update("UPDATE borrow_line SET line_status='awaiting_inspection' WHERE line_id=?", lineId);
-                db.update("UPDATE equipment_instance SET physical_status='awaiting_inspection' WHERE instance_id=?",
-                    instanceId);
+                db.update("""
+                    UPDATE equipment_instance SET physical_status='awaiting_inspection',version=version+1
+                    WHERE instance_id=?
+                    """, instanceId);
                 wf.audit("receive", lineId, body);
             }
             return null;

@@ -63,7 +63,13 @@ class AdminApi {
             } catch (DuplicateKeyException e) {
                 throw new ApiError(409, "CONFLICT", "账号已存在");
             }
-            wf.audit("create_account", userId, body);
+            var audit = json.createObjectNode();
+            audit.put("account", account);
+            audit.put("display_name", display);
+            audit.put("system_role", role);
+            audit.put("password_provided", initial == null);
+            audit.put("password_generated", initial != null);
+            wf.audit("create_account", userId, audit);
             Map<String,Object> created = wf.one(db.queryForList(USER_SELECT + " WHERE user_id=?", userId));
             if (initial != null) created.put("initial_password", initial);
             return created;
@@ -93,7 +99,13 @@ class AdminApi {
             } catch (DuplicateKeyException e) {
                 throw new ApiError(409, "CONFLICT", "账号已存在");
             }
-            wf.audit("update_account", id, body);
+            var audit = json.createObjectNode();
+            audit.put("account", account);
+            audit.put("display_name", display);
+            audit.put("system_role", role);
+            audit.put("enabled", enabled);
+            audit.put("password_changed", password != null);
+            wf.audit("update_account", id, audit);
             return wf.one(db.queryForList(USER_SELECT + " WHERE user_id=?", id));
         });
     }
