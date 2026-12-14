@@ -7,3 +7,7 @@ GearFlow 是一个面向中小型媒体团队、校园影视社团及独立工�
 - [`docs/`](docs/README.md)：第一部分（构想与需求分析）及第二部分（设计工件）文档与图源
 - [`frontend/`](frontend/README.md)：Vue 3 + TypeScript 前端原型（P0–P10 十一屏，从作业 2 迁入作为 Part III 实现起点）
 - `scripts/`：架构图与设计模型渲染脚本
+
+## 后端
+
+[Java 21 后端启动与联调说明](backend/README.md)
