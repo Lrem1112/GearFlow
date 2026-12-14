@@ -354,12 +354,11 @@ if __name__ == "__main__":
     assert sql(f"""SELECT COUNT(*) FROM handover_record
         WHERE line_id='{faulty_line4}' AND kind='receive'""") == "1"
 
-    # --- idempotent replay: simulate a crash after the phase-2 commit but before
-    # --- the result cache write; the same key must recover the original result.
-    sql(f"""UPDATE asset_command SET result=NULL
-        WHERE action='emergency_swap' AND operation_id='{swap_key4}'""")
-    recovered = write("handovers/emergency-swap", swap_body4, 200, key=swap_key4)
-    assert recovered == swap4
+    # --- same-key retry replays the success committed with the phase-2 transaction;
+    # --- a new key for the same completed line must be rejected, not replayed.
+    replayed = write("handovers/emergency-swap", swap_body4, 200, key=swap_key4)
+    assert replayed == swap4
+    assert call.headers["X-Idempotency-Replayed"] == "true"
     assert sql(f"""SELECT COUNT(*) FROM emergency_swap
         WHERE faulty_line_id='{faulty_line4}'""") == "1"
     assert sql(f"""SELECT COUNT(*) FROM handover_record
@@ -367,6 +366,19 @@ if __name__ == "__main__":
     assert sql(f"""SELECT COUNT(*) FROM borrow_line
         WHERE request_id=(SELECT request_id FROM borrow_line
             WHERE line_id='{faulty_line4}')""") == "2"
+
+    different_key_body = dict(swap_body4, fault_reason="a different on-site failure")
+    different_key = write("handovers/emergency-swap", different_key_body, 409, key=key())
+    assert different_key["code"] == "LINE_STATE_INVALID"
+    assert sql(f"""SELECT COUNT(*) FROM emergency_swap
+        WHERE faulty_line_id='{faulty_line4}'""") == "1"
+    assert sql(f"""SELECT COUNT(*) FROM handover_record
+        WHERE line_id='{faulty_line4}' AND kind='receive'""") == "1"
+    assert sql(f"""SELECT COUNT(*) FROM borrow_line
+        WHERE request_id=(SELECT request_id FROM borrow_line
+            WHERE line_id='{faulty_line4}')""") == "2"
+    assert sql(f"""SELECT COUNT(*) FROM asset_audit
+        WHERE action='emergency_swap' AND target_id='{faulty_line4}'""") == "1"
 
     # --- spare-only checks run after the faulty receipt: an unknown spare still
     # --- leaves the faulty device awaiting inspection and its reservation occupied.

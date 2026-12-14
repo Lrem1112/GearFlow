@@ -154,7 +154,9 @@ public class Workflow {
     /**
      * Idempotent command whose internal phases commit independently (emergency swap).
      * Idempotency bookkeeping and each phase run in their own transaction so that a
-     * later-phase failure does not roll back an already-committed phase.
+     * later-phase failure does not roll back an already-committed phase. A phased
+     * command may persist its result inside the final phase with
+     * {@link #cacheCurrentResult}; the write below remains a fallback.
      */
     public Object cmdIndependent(String action, String target, JsonNode body, Supplier<Object> work) {
         String key = idempotencyKey();
@@ -185,6 +187,25 @@ public class Workflow {
     /** Runs work in its own transaction; used by phased commands. */
     public <T> T inTx(Supplier<T> work) {
         return tx.execute(status -> work.get());
+    }
+
+    /** Replay result committed for the current actor and idempotency key, if any. */
+    public Object cachedCurrentResult(String action) {
+        var rows = db.queryForList("""
+            SELECT result FROM asset_command
+            WHERE actor_id=? AND action=? AND operation_id=? FOR UPDATE
+            """, uid(), action, idempotencyKey());
+        if (rows.isEmpty() || rows.getFirst().get("result") == null) return null;
+        JsonNode value = json.readTree(rows.getFirst().get("result").toString()).get("value");
+        return value == null || value.isNull() ? null : value;
+    }
+
+    /**
+     * Writes the replay result inside the caller's transaction, so a phased command's
+     * final phase and its idempotent result commit atomically.
+     */
+    public void cacheCurrentResult(String action, Object result) {
+        cacheResult(action, idempotencyKey(), result);
     }
 
     private String idempotencyKey() {

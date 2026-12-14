@@ -121,16 +121,6 @@ class Handovers {
             String spareId = text(body, "spare_instance_id", 36);
             if (spareId.equals(faultyInstanceId))
                 throw new ApiError(400, "FORM_INVALID", "备用机不能与原故障机相同");
-            // A retry may arrive after the phase-2 commit but before the idempotency
-            // result was cached. Recover the original result from the swap record so
-            // the caller does not get a 409 for work that already succeeded.
-            Map<String,Object> priorSwap = swapFor(faultyLineId);
-            if (priorSwap != null) {
-                if (!spareId.equals(priorSwap.get("spare_instance_id").toString()))
-                    throw new ApiError(409, "LINE_STATE_INVALID", "该设备已完成应急换机");
-                return swapResult(priorSwap);
-            }
-
             JsonNode receiveProof = body.path("receive_proof");
             List<String> receiveEvidence = receiveProof.isObject() ? wf.evidenceIds(receiveProof) : List.of();
             String receiveLocation = receiveProof.isObject()
@@ -174,14 +164,13 @@ class Handovers {
             // never prevent the faulty device from being received (contract #36 item 9).
             return wf.inTx(() -> {
                 wf.lockLine(faultyLineId);
-                // Same-key concurrency or a crash before the cache write lands here:
-                // the swap record is the source of truth for the original result.
-                Map<String,Object> completedSwap = swapFor(faultyLineId);
-                if (completedSwap != null) {
-                    if (!spareId.equals(completedSwap.get("spare_instance_id").toString()))
-                        throw new ApiError(409, "LINE_STATE_INVALID", "该设备已完成应急换机");
-                    return swapResult(completedSwap);
-                }
+                // A concurrent same-key request may have committed the swap and its
+                // replay result in the same transaction; return that result. A new key
+                // for an already completed line must not receive the old success.
+                Object cached = wf.cachedCurrentResult("emergency_swap");
+                if (cached != null) return cached;
+                if (completedSwap(faultyLineId))
+                    throw new ApiError(409, "LINE_STATE_INVALID", "该设备已完成应急换机");
                 Map<String,Object> lockedSpare = wf.lockInstance(spareId);
                 if (!faulty.get("type_id").equals(lockedSpare.get("type_id")))
                     throw new ApiError(422, "SPEC_INVALID", "应急换机仅限同型号（SPU 一致）备用机");
@@ -242,6 +231,9 @@ class Handovers {
                 result.put("spare_line_id", spareLineId);
                 result.put("spare_reservation_id", db.queryForObject(
                     "SELECT reservation_id FROM reservation WHERE line_id=?", String.class, spareLineId));
+                // Commit the replay result together with the swap so a crash between
+                // the phase-2 commit and a separate cache write cannot strand the caller.
+                wf.cacheCurrentResult("emergency_swap", result);
                 return result;
             });
         });
@@ -258,25 +250,9 @@ class Handovers {
         return rows.isEmpty() ? null : rows.getFirst().get("record_id").toString();
     }
 
-    /** Completed swap for a faulty line; the source of truth for idempotent replay. */
-    private Map<String,Object> swapFor(String faultyLineId) {
-        var rows = db.queryForList("""
-            SELECT swap_id,faulty_line_id,spare_line_id,spare_instance_id
-            FROM emergency_swap WHERE faulty_line_id=?
-            ORDER BY occurred_at DESC,swap_id DESC LIMIT 1
-            """, faultyLineId);
-        return rows.isEmpty() ? null : rows.getFirst();
-    }
-
-    private Map<String,Object> swapResult(Map<String,Object> swap) {
-        Map<String,Object> result = new LinkedHashMap<>();
-        result.put("swap_id", swap.get("swap_id"));
-        result.put("faulty_line_id", swap.get("faulty_line_id"));
-        result.put("spare_line_id", swap.get("spare_line_id"));
-        result.put("spare_reservation_id", db.queryForObject(
-            "SELECT reservation_id FROM reservation WHERE line_id=?", String.class,
-            swap.get("spare_line_id")));
-        return result;
+    private boolean completedSwap(String faultyLineId) {
+        return !db.queryForList(
+            "SELECT 1 FROM emergency_swap WHERE faulty_line_id=?", faultyLineId).isEmpty();
     }
 
     // ------------------------------------------------------------- return
