@@ -197,7 +197,11 @@ public class Workflow {
             """, uid(), action, idempotencyKey());
         if (rows.isEmpty() || rows.getFirst().get("result") == null) return null;
         JsonNode value = json.readTree(rows.getFirst().get("result").toString()).get("value");
-        return value == null || value.isNull() ? null : value;
+        if (value == null || value.isNull()) return null;
+        // A concurrent same-key request replays a result committed by the winner;
+        // signal it exactly like the outer cache-hit path in cmdIndependent.
+        response.setHeader("X-Idempotency-Replayed", "true");
+        return value;
     }
 
     /**
