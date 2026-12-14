@@ -58,8 +58,7 @@ const memberNames = computed(() =>
 }
 
 .overview td {
-  height: auto;
-  min-height: var(--gf-table-row-height);
+  height: var(--gf-table-row-height);
   padding-top: var(--gf-space-sm);
   padding-bottom: var(--gf-space-sm);
   overflow-wrap: anywhere;

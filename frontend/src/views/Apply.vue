@@ -1362,7 +1362,7 @@ onBeforeUnmount(() => {
             </label>
 
             <select v-model="selectedCategory" class="gf-select apply__cat-select" aria-label="按类别筛选">
-              <option value="">全部类别（{{ assets.length }}）</option>
+              <option value="">全部类别（{{ searchMatchedAssets.length }}）</option>
               <option v-for="cat in categoryOptions" :key="cat.code" :value="cat.code">
                 {{ cat.label }}（{{ cat.count }}）
               </option>
@@ -1923,41 +1923,6 @@ onBeforeUnmount(() => {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.apply__cats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--gf-space-xs);
-}
-
-.apply__cat {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 28px;
-  padding: 0 10px;
-  border: var(--gf-border-width) solid var(--gf-color-hairline);
-  border-radius: var(--gf-radius-pill);
-  background-color: var(--gf-color-surface);
-  color: var(--gf-color-ink-secondary);
-  font-size: var(--gf-text-micro);
-}
-
-.apply__cat:hover {
-  border-color: var(--gf-color-hairline-strong);
-  color: var(--gf-color-ink);
-}
-
-.apply__cat.is-active {
-  border-color: var(--gf-color-primary);
-  background-color: var(--gf-color-primary-subtle);
-  color: var(--gf-color-primary-ink);
-}
-
-.apply__cat .gf-num {
-  color: var(--gf-color-ink-muted);
-  font-size: var(--gf-text-badge);
 }
 
 .apply__gates {

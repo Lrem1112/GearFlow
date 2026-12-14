@@ -188,6 +188,7 @@ watch(
     noteOpen.value = null
     if (previous !== undefined) {
       attemptedSubmit.value = false
+      validationError.value = null
       formError.value = ''
       notice.value = ''
     }
@@ -354,8 +355,22 @@ function togglePickGroup(group: CheckoutGroup): void {
 
 const busy = ref(false)
 const attemptedSubmit = ref(false)
+const validationError = ref<'lines' | 'proof' | null>(null)
 const formError = ref('')
 const notice = ref('')
+
+watch([() => checkoutReady.value.length > 0, proofReady], ([hasLines, hasProof]) => {
+  if (validationError.value === 'lines' && hasLines) {
+    formError.value = ''
+    validationError.value = null
+  } else if (validationError.value === 'proof' && hasProof) {
+    formError.value = ''
+    validationError.value = null
+  }
+  if (hasLines && hasProof) {
+    attemptedSubmit.value = false
+  }
+})
 
 function describeApiError(error: ApiError): string {
   switch (error.code) {
@@ -492,14 +507,17 @@ async function submitEmergencySwap(): Promise<void> {
 async function submitCheckout(): Promise<void> {
   if (busy.value || readOnly.value) return
   attemptedSubmit.value = true
+  validationError.value = null
   formError.value = ''
   notice.value = ''
   const readyLines = checkoutReady.value
   if (!readyLines.length) {
+    validationError.value = 'lines'
     formError.value = '请先勾选并核对至少一件可出库设备。'
     return
   }
   if (!proofReady.value) {
+    validationError.value = 'proof'
     formError.value =
       proofMode.value === 'photo'
         ? '请先上传至少一张总体交接照片，或切换为位置描述。'

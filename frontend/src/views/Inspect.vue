@@ -233,6 +233,7 @@ const stepPickedManually = ref(false)
 function selectStep(step: 'receive' | 'inspect'): void {
   stepPickedManually.value = true
   insStep.value = step
+  formError.value = ''
 }
 
 const selectedEntry = computed(
@@ -269,6 +270,7 @@ watch(entries, (list) => {
 
 function selectLine(id: string): void {
   selectedKey.value = id
+  formError.value = ''
   resetForm()
 }
 
@@ -2604,30 +2606,9 @@ async function openLoss(): Promise<void> {
   min-height: 32px;
 }
 
-.ins__receipt-label {
-  color: var(--gf-color-ink-secondary);
-  font-size: var(--gf-text-micro);
-  font-weight: var(--gf-weight-medium);
-}
-
 .ins__receipt-text {
   color: var(--gf-color-ink-secondary);
   font-size: var(--gf-text-micro);
-}
-
-.ins__receipt-thumb {
-  display: inline-flex;
-  width: 44px;
-  height: 32px;
-  border: var(--gf-border-width) solid var(--gf-color-hairline);
-  border-radius: var(--gf-radius-xs);
-  overflow: hidden;
-}
-
-.ins__receipt-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 
 .ins__body {

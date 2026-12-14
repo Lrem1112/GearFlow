@@ -82,6 +82,16 @@ async function runSuiteA(browser) {
     await page.waitForSelector('.p9__actions-gaps.is-error', { timeout: 3_000 })
     await page.waitForSelector('.p9__error', { timeout: 3_000 })
 
+    // P9: fixing the missing item / proof clears the client-side formError automatically.
+    await page.locator('#p9-panel-checkout input[type="checkbox"]:not(:disabled)').first().check()
+    await page.waitForSelector('.p9__error', { state: 'detached', timeout: 3_000 })
+    await checkoutSubmit.click({ force: true })
+    await page.waitForSelector('.p9__error', { timeout: 3_000 })
+    await page.click('input[name="p9-proof"][value="location"]')
+    await page.fill('#p9-location', 'A 柜-02 格')
+    await page.waitForSelector('.p9__error', { state: 'detached', timeout: 3_000 })
+    assert.equal(await checkoutSubmit.getAttribute('aria-disabled'), null)
+
     // Inbox <dialog> open/close check + guarantee body/html overflow stays untouched.
     const initialOverflow = await page.evaluate(() => ({
       html: getComputedStyle(document.documentElement).overflow,

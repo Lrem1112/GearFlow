@@ -1266,14 +1266,6 @@ async function submitAmend(): Promise<void> {
   line-height: 1.5;
 }
 
-.ops__evidence {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gf-space-sm);
-  padding-top: var(--gf-space-md);
-  border-top: var(--gf-border-width) solid var(--gf-color-hairline);
-}
-
 .evidence {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));

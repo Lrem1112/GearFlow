@@ -15,20 +15,17 @@ export async function collectProjectBatches(
   projects: Project[],
   fetchBatches: (projectId: string) => Promise<Batch[]>,
 ): Promise<CollectedProjectBatches> {
-  const settled = await Promise.allSettled(
-    projects.map((project) => fetchBatches(project.project_id)),
-  )
-  const batches: Batch[] = []
   const forbiddenProjectIds = new Set<string>()
-  settled.forEach((outcome, index) => {
-    if (outcome.status === 'fulfilled') {
-      batches.push(...outcome.value)
-    } else if (isApiError(outcome.reason) && outcome.reason.code === 'FORBIDDEN') {
-      const project = projects[index]
-      if (project) forbiddenProjectIds.add(project.project_id)
-    } else {
-      throw outcome.reason
-    }
-  })
-  return { batches, forbiddenProjectIds }
+  const perProject = await Promise.all(
+    projects.map((project) =>
+      fetchBatches(project.project_id).catch((reason: unknown) => {
+        if (isApiError(reason) && reason.code === 'FORBIDDEN') {
+          forbiddenProjectIds.add(project.project_id)
+          return [] as Batch[]
+        }
+        throw reason
+      }),
+    ),
+  )
+  return { batches: perProject.flat(), forbiddenProjectIds }
 }

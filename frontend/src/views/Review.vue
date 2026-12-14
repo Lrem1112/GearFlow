@@ -649,7 +649,7 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
             <button
               type="button"
               class="gf-btn gf-btn--sm review__action-desktop"
-              :class="{ 'gf-btn--primary': canApprove || batchReviewTargets.length === 0 }"
+              :class="{ 'gf-btn--primary': canApprove }"
               data-testid="review-approve"
               :disabled="!canApprove || busy !== null || loading"
               :title="approveDisabledReason"

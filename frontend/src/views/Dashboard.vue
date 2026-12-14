@@ -695,16 +695,6 @@ function startLabel(row: NearRow): string {
   min-width: 0;
 }
 
-.dash__sub {
-  font-size: var(--gf-text-micro);
-  color: var(--gf-color-ink-secondary);
-}
-
-.dash__head-actions {
-  display: flex;
-  gap: var(--gf-space-sm);
-}
-
 .dash__section {
   display: flex;
   flex-direction: column;

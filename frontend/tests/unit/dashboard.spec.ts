@@ -75,4 +75,22 @@ describe('collectProjectBatches', () => {
       }),
     ).rejects.toThrow('network down')
   })
+
+  it('rejects fail-fast on non-FORBIDDEN errors without waiting for slow sibling requests', async () => {
+    const projects = [makeProject('PRJ-0001'), makeProject('PRJ-0002')]
+    const neverSettled = new Promise<Batch[]>(() => {})
+
+    const outcome = await Promise.race([
+      collectProjectBatches(projects, async (projectId) => {
+        if (projectId === 'PRJ-0001') {
+          throw new ApiError('INTERNAL_ERROR', 'fail fast', { status: 500 })
+        }
+        return neverSettled
+      }).catch((err: unknown) => err),
+      new Promise<string>((resolve) => setTimeout(() => resolve('timed_out'), 50)),
+    ])
+
+    expect(outcome).toBeInstanceOf(ApiError)
+    expect((outcome as ApiError).code).toBe('INTERNAL_ERROR')
+  })
 })
