@@ -361,7 +361,7 @@ const categoryTree = computed<CategoryNode[]>(() =>
 )
 
 const selection = ref<Selection>({ kind: 'all' })
-const expanded = ref<CategoryCode[]>(CATEGORY_ORDER.slice())
+const expanded = ref<CategoryCode[]>([])
 const query = ref('')
 
 function isExpanded(code: CategoryCode): boolean {
@@ -690,7 +690,7 @@ async function submitCreate(): Promise<void> {
         <section class="assets__main" aria-labelledby="assets-table-title">
           <header class="assets__main-head">
             <div class="assets__main-titles">
-              <h2 id="assets-table-title" class="gf-section-title">设备台账</h2>
+              <h2 id="assets-table-title" class="gf-visually-hidden">设备台账</h2>
               <p class="assets__main-meta">
                 {{ scopeLabel }} · 显示
                 <span class="gf-num">{{ filtered.length }}</span> 台
@@ -1323,7 +1323,7 @@ async function submitCreate(): Promise<void> {
 
 .assets__search-input {
   width: 260px;
-  padding-left: var(--gf-space-xl);
+  padding-left: var(--gf-space-2xl);
 }
 
 .assets__body {

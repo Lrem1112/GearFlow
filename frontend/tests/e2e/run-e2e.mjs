@@ -63,12 +63,34 @@ async function runSuiteA(browser) {
     await page.click('[data-testid="login-submit"]')
     await page.waitForURL('**/admin/dashboard', { timeout: 10_000 })
     await waitForReadyScreen(page, 'P1')
+    const nearProjectsText = await page.locator('.proj-grid').innerText().catch(() => '')
+    assert.equal(nearProjectsText.includes('PRJ-0003'), false, 'P1 must not link inaccessible draft project PRJ-0003')
 
     await page.goto(`${baseUrl}/admin/review?project=PRJ-0002`, { waitUntil: 'networkidle' })
     await waitForReadyScreen(page, 'P3')
 
     await page.goto(`${baseUrl}/admin/handover?project=PRJ-0001`, { waitUntil: 'networkidle' })
     await waitForReadyScreen(page, 'P9')
+
+    // P9: swap details collapsed by default, and disabled-looking submit stays clickable to reveal error state.
+    const swapOpenDesktop = await page.locator('#p9-panel-swap').evaluate((el) => el.hasAttribute('open'))
+    assert.equal(swapOpenDesktop, false, 'P9 emergency swap <details> must start collapsed')
+    const checkoutSubmit = page.locator('[data-testid="p9-checkout-submit"]')
+    assert.equal(await checkoutSubmit.getAttribute('aria-disabled'), 'true')
+    assert.equal(await checkoutSubmit.evaluate((el) => el.hasAttribute('disabled')), false)
+    await checkoutSubmit.click({ force: true })
+    await page.waitForSelector('.p9__actions-gaps.is-error', { timeout: 3_000 })
+    await page.waitForSelector('.p9__error', { timeout: 3_000 })
+
+    // P9: fixing the missing item / proof clears the client-side formError automatically.
+    await page.locator('#p9-panel-checkout input[type="checkbox"]:not(:disabled)').first().check()
+    await page.waitForSelector('.p9__error', { state: 'detached', timeout: 3_000 })
+    await checkoutSubmit.click({ force: true })
+    await page.waitForSelector('.p9__error', { timeout: 3_000 })
+    await page.click('input[name="p9-proof"][value="location"]')
+    await page.fill('#p9-location', 'A 柜-02 格')
+    await page.waitForSelector('.p9__error', { state: 'detached', timeout: 3_000 })
+    assert.equal(await checkoutSubmit.getAttribute('aria-disabled'), null)
 
     // Inbox <dialog> open/close check + guarantee body/html overflow stays untouched.
     const initialOverflow = await page.evaluate(() => ({
@@ -87,6 +109,25 @@ async function runSuiteA(browser) {
     assert.equal(duringDialog.body, initialOverflow.body, 'body overflow must not change')
     await page.keyboard.press('Escape')
     await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 5_000 })
+
+    // P4: default inspect step -> manual switch to receive -> receiving remaining items auto-switches to inspect.
+    await page.goto(`${baseUrl}/admin/inspect?project=PRJ-0001`, { waitUntil: 'networkidle' })
+    await waitForReadyScreen(page, 'P4')
+    assert.equal(
+      await page.locator('[data-testid="p4-step-inspect"]').getAttribute('aria-pressed'),
+      'true',
+      'P4 must open on step 2 when awaiting_inspection lines exist',
+    )
+    await page.click('[data-testid="p4-step-receive"]')
+    assert.equal(
+      await page.locator('[data-testid="p4-step-receive"]').getAttribute('aria-pressed'),
+      'true',
+    )
+    await page.waitForSelector('.ins__receive', { timeout: 3_000 })
+    await page.click('.ins__receive button:has-text("全选")')
+    await page.fill('.ins__proof input[type="text"]', '库房待验区-02')
+    await page.click('[data-testid="p4-receive"]')
+    await page.waitForSelector('[data-testid="p4-step-inspect"][aria-pressed="true"]', { timeout: 10_000 })
 
     assert.deepEqual(errors, [], `Desktop Suite A caught uncaught pageerrors: ${errors.join('; ')}`)
     await desktopCtx.close()
@@ -112,6 +153,13 @@ async function runSuiteA(browser) {
 
     await mPage.goto(`${baseUrl}/admin/handover?project=PRJ-0001`, { waitUntil: 'networkidle' })
     await waitForReadyScreen(mPage, 'P9')
+    assert.equal(
+      await mPage.locator('#p9-panel-swap').evaluate((el) => el.hasAttribute('open')),
+      false,
+    )
+    await mPage.click('#p9-panel-swap summary')
+    await mPage.waitForSelector('#p9-panel-swap .p9__cards', { timeout: 3_000 })
+    assert.equal(await mPage.locator('#p9-panel-swap .p9__table').count(), 0)
     await assertNoHorizontalOverflow(mPage, 'P9 @390px')
 
     assert.deepEqual(mErrors, [], `Mobile Suite A caught uncaught pageerrors: ${mErrors.join('; ')}`)
@@ -282,7 +330,45 @@ async function runSuiteB(browser) {
     assert.equal(unknownAdoptDisabled, true, 'AI `unknown` suggestion row must disable one-click adopt')
     await page.keyboard.press('Escape')
 
-    // 6. 401 AUTH_REQUIRED handler redirects to /login
+    // 6. P3 narrow viewport description overflow toggle (<=28 chars can still overflow on 390px)
+    const shortOverflowDesc = '社团招新双机位主舞台夜景访谈与室外走位跟拍照明收录器材组'
+    assert.ok(shortOverflowDesc.length <= 28)
+    const descRoute = '**/api/projects/PRJ-0002'
+    await page.route(descRoute, async (route) => {
+      const res = await route.fetch()
+      const data = await res.json()
+      data.project.description = shortOverflowDesc
+      await route.fulfill({ response: res, json: data })
+    })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`${baseUrl}/admin/review?project=PRJ-0002`, { waitUntil: 'networkidle' })
+    await waitForReadyScreen(page, 'P3')
+    const descDims = await page.locator('.review-meta__desc').evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      text: (el.textContent ?? '').trim(),
+    }))
+    assert.ok(
+      descDims.scrollWidth > descDims.clientWidth,
+      `Expected P3 description to overflow at 390px: ${JSON.stringify(descDims)}`,
+    )
+    await page.waitForSelector('[data-testid="review-desc-toggle"]', { timeout: 5_000 })
+    await page.click('[data-testid="review-desc-toggle"]')
+    assert.equal(
+      await page.locator('.review-meta__desc').evaluate((el) => el.classList.contains('is-expanded')),
+      true,
+      'P3 description toggle must expand truncated <=28-char description',
+    )
+    assert.equal(await page.locator('[data-testid="review-desc-toggle"]').innerText(), '收起')
+    await page.click('[data-testid="review-desc-toggle"]')
+    assert.equal(
+      await page.locator('.review-meta__desc').evaluate((el) => el.classList.contains('is-expanded')),
+      false,
+    )
+    await page.unroute(descRoute)
+    await page.setViewportSize({ width: 1280, height: 860 })
+
+    // 7. 401 AUTH_REQUIRED handler redirects to /login
     contract.setFault('force401', true)
     await page.goto(`${baseUrl}/projects`, { waitUntil: 'domcontentloaded' })
     await page.waitForURL('**/login**', { timeout: 10_000 })

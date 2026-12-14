@@ -284,29 +284,39 @@ const memberIds = ref<string[]>([])
 const selectedIds = ref<string[]>([])
 const selectedSet = computed(() => new Set(selectedIds.value))
 const filter = ref<FilterValue>('all')
-/** Multi-select category chips; empty means every category. */
-const categoryFilter = ref<string[]>([])
+/** Single-select category filter; empty string means all categories. */
+const selectedCategory = ref<string>('')
+const searchQuery = ref('')
+
+function matchesSearch(asset: AssetView, q: string): boolean {
+  return (
+    asset.asset_code.toLowerCase().includes(q) ||
+    asset.type_name.toLowerCase().includes(q) ||
+    asset.serial_number.toLowerCase().includes(q) ||
+    asset.storage_location.toLowerCase().includes(q)
+  )
+}
+
+const searchMatchedAssets = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  return q ? assets.value.filter((asset) => matchesSearch(asset, q)) : assets.value
+})
 
 const categoryOptions = computed(() => {
+  const codes = [...new Set(assets.value.map((asset) => asset.category_code))]
   const counts = new Map<string, number>()
-  for (const asset of assets.value) {
+  for (const asset of searchMatchedAssets.value) {
     counts.set(asset.category_code, (counts.get(asset.category_code) ?? 0) + 1)
   }
-  return [...counts.entries()].map(([code, count]) => ({
+  return codes.map((code) => ({
     code,
     label: CATEGORY_LABELS[code as keyof typeof CATEGORY_LABELS] ?? code,
-    count,
+    count: counts.get(code) ?? 0,
   }))
 })
 
 function inCategory(asset: AssetView): boolean {
-  return categoryFilter.value.length === 0 || categoryFilter.value.includes(asset.category_code)
-}
-
-function toggleCategory(code: string): void {
-  categoryFilter.value = categoryFilter.value.includes(code)
-    ? categoryFilter.value.filter((item) => item !== code)
-    : [...categoryFilter.value, code]
+  return !selectedCategory.value || asset.category_code === selectedCategory.value
 }
 
 function isSelected(asset: AssetView): boolean {
@@ -333,7 +343,7 @@ const selectedCategoryCount = computed(
 )
 
 const filterOptions = computed(() => {
-  const inCat = assets.value.filter(inCategory)
+  const inCat = searchMatchedAssets.value.filter(inCategory)
   const selectedInCat = inCat.filter((asset) => isSelected(asset)).length
   return [
     { value: 'all' as const, label: '全部', count: inCat.length },
@@ -343,7 +353,7 @@ const filterOptions = computed(() => {
 })
 
 const visibleAssets = computed(() => {
-  const base = assets.value.filter(inCategory)
+  const base = searchMatchedAssets.value.filter(inCategory)
   if (filter.value === 'selected') return base.filter((asset) => isSelected(asset))
   if (filter.value === 'unselected') return base.filter((asset) => !isSelected(asset))
   return base
@@ -1191,10 +1201,6 @@ onBeforeUnmount(() => {
             <AppIcon name="plus" :size="14" />
             新建空白项目
           </RouterLink>
-          <button type="button" class="gf-btn" :disabled="isReadonly" @click="aiOpen = true">
-            AI 建议
-            <span v-if="aiSuggestions.length" class="apply__ai-count gf-num">{{ aiSuggestions.length }}</span>
-          </button>
           <button
             type="submit"
             class="gf-btn gf-btn--primary"
@@ -1291,6 +1297,10 @@ onBeforeUnmount(() => {
           <section class="panel" aria-labelledby="apply-desc-title">
             <header class="panel__head">
               <h2 id="apply-desc-title" class="gf-section-title">拍摄描述</h2>
+              <button type="button" class="gf-btn gf-btn--sm" :disabled="isReadonly" @click="aiOpen = true">
+                AI 建议
+                <span v-if="aiSuggestions.length" class="apply__ai-count gf-num">{{ aiSuggestions.length }}</span>
+              </button>
             </header>
             <div class="apply__grid">
               <div class="gf-field">
@@ -1339,43 +1349,39 @@ onBeforeUnmount(() => {
             </p>
           </header>
 
-          <div class="seg" role="group" aria-label="设备筛选">
-            <button
-              v-for="option in filterOptions"
-              :key="option.value"
-              type="button"
-              class="seg__btn"
-              :class="{ 'is-active': filter === option.value }"
-              :aria-pressed="filter === option.value"
-              @click="filter = option.value"
-            >
-              {{ option.label }}
-              <span class="seg__count gf-num">{{ option.count }}</span>
-            </button>
-          </div>
+          <div class="apply__toolbar">
+            <label class="apply__search">
+              <AppIcon name="search" :size="14" class="apply__search-icon" />
+              <input
+                v-model="searchQuery"
+                type="search"
+                class="gf-input apply__search-input"
+                placeholder="搜索编号、型号或储位…"
+                aria-label="搜索设备编号、型号或储位"
+              />
+            </label>
 
-          <div class="apply__cats" role="group" aria-label="按类别筛选">
-            <button
-              type="button"
-              class="apply__cat"
-              :class="{ 'is-active': categoryFilter.length === 0 }"
-              :aria-pressed="categoryFilter.length === 0"
-              @click="categoryFilter = []"
-            >
-              全部类别
-            </button>
-            <button
-              v-for="cat in categoryOptions"
-              :key="cat.code"
-              type="button"
-              class="apply__cat"
-              :class="{ 'is-active': categoryFilter.includes(cat.code) }"
-              :aria-pressed="categoryFilter.includes(cat.code)"
-              @click="toggleCategory(cat.code)"
-            >
-              {{ cat.label }}
-              <span class="gf-num">{{ cat.count }}</span>
-            </button>
+            <select v-model="selectedCategory" class="gf-select apply__cat-select" aria-label="按类别筛选">
+              <option value="">全部类别（{{ searchMatchedAssets.length }}）</option>
+              <option v-for="cat in categoryOptions" :key="cat.code" :value="cat.code">
+                {{ cat.label }}（{{ cat.count }}）
+              </option>
+            </select>
+
+            <div class="seg" role="group" aria-label="设备筛选">
+              <button
+                v-for="option in filterOptions"
+                :key="option.value"
+                type="button"
+                class="seg__btn"
+                :class="{ 'is-active': filter === option.value }"
+                :aria-pressed="filter === option.value"
+                @click="filter = option.value"
+              >
+                {{ option.label }}
+                <span class="seg__count gf-num">{{ option.count }}</span>
+              </button>
+            </div>
           </div>
 
           <div
@@ -1494,6 +1500,9 @@ onBeforeUnmount(() => {
               <span>{{ item.label }}</span>
             </li>
           </ul>
+          <p v-if="failedGates > 0" class="apply__gate-detail" role="status">
+            {{ gateItems.filter((item) => !item.ok).map((item) => `${item.label}：${item.detail}`).join('；') }}
+          </p>
         </section>
       </div>
 
@@ -1851,8 +1860,7 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: minmax(340px, 400px) minmax(0, 1fr);
   gap: var(--gf-space-xl);
-  align-items: stretch;
-  min-height: 0;
+  align-items: start;
 }
 
 .apply__col {
@@ -1860,19 +1868,45 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: var(--gf-space-lg);
   min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
 }
 
 .apply__devices {
-  min-height: 0;
+  min-width: 0;
+}
+
+.apply__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gf-space-sm);
+}
+
+.apply__search {
+  position: relative;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.apply__search-icon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--gf-color-ink-muted);
+  pointer-events: none;
+}
+
+.apply__search-input {
+  padding-left: var(--gf-space-2xl);
+}
+
+.apply__cat-select {
+  width: auto;
+  min-width: 148px;
 }
 
 .apply__table {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
+  overflow-x: auto;
   overscroll-behavior: contain;
 }
 
@@ -1889,41 +1923,6 @@ onBeforeUnmount(() => {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.apply__cats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--gf-space-xs);
-}
-
-.apply__cat {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 28px;
-  padding: 0 10px;
-  border: var(--gf-border-width) solid var(--gf-color-hairline);
-  border-radius: var(--gf-radius-pill);
-  background-color: var(--gf-color-surface);
-  color: var(--gf-color-ink-secondary);
-  font-size: var(--gf-text-micro);
-}
-
-.apply__cat:hover {
-  border-color: var(--gf-color-hairline-strong);
-  color: var(--gf-color-ink);
-}
-
-.apply__cat.is-active {
-  border-color: var(--gf-color-primary);
-  background-color: var(--gf-color-primary-subtle);
-  color: var(--gf-color-primary-ink);
-}
-
-.apply__cat .gf-num {
-  color: var(--gf-color-ink-muted);
-  font-size: var(--gf-text-badge);
 }
 
 .apply__gates {
@@ -1951,15 +1950,18 @@ onBeforeUnmount(() => {
   color: var(--gf-color-success-ink);
 }
 
+.apply__gate-detail {
+  font-size: var(--gf-text-micro);
+  line-height: 1.45;
+  color: var(--gf-color-warning-ink);
+}
+
 .apply__readonly {
-  display: flex;
-  align-items: center;
-  min-height: var(--gf-control-height);
-  padding: 0 10px;
-  border: var(--gf-border-width) solid var(--gf-color-hairline);
-  border-radius: var(--gf-radius-sm);
-  background-color: var(--gf-color-surface-soft);
-  color: var(--gf-color-ink-secondary);
+  margin: 0;
+  padding: var(--gf-space-xs) 0;
+  font-size: var(--gf-text-body);
+  font-weight: var(--gf-weight-medium);
+  color: var(--gf-color-ink);
 }
 
 .apply__compat {
@@ -1990,33 +1992,9 @@ onBeforeUnmount(() => {
   color: var(--gf-color-danger);
 }
 
-@media (min-width: 1024px) {
-  .apply {
-    height: calc(100dvh - var(--gf-shell-topbar, 64px));
-    padding-bottom: var(--gf-space-sm);
-    overflow: hidden;
-  }
-
-  .apply__form-wrap {
-    flex: 1 1 auto;
-  }
-
-  .apply__columns {
-    flex: 1 1 auto;
-  }
-}
-
 @media (max-width: 1023px) {
   .apply__columns {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .apply__col {
-    overflow: visible;
-  }
-
-  .apply__table {
-    max-height: 420px;
   }
 }
 

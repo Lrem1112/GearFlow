@@ -227,6 +227,15 @@ function reload(): void {
 /* ---------------- 选择与资产详情 ---------------- */
 
 const selectedKey = ref('')
+const insStep = ref<'receive' | 'inspect'>('inspect')
+const stepPickedManually = ref(false)
+
+function selectStep(step: 'receive' | 'inspect'): void {
+  stepPickedManually.value = true
+  insStep.value = step
+  formError.value = ''
+}
+
 const selectedEntry = computed(
   () => entries.value.find((entry) => entry.line.line_id === selectedKey.value) ?? null,
 )
@@ -243,6 +252,10 @@ const returnReceipt = computed(() => {
 })
 
 watch(entries, (list) => {
+  if (!stepPickedManually.value) {
+    insStep.value =
+      checklistEntries.value.length === 0 && returnEntries.value.length > 0 ? 'receive' : 'inspect'
+  }
   if (!list.length) {
     selectedKey.value = ''
     return
@@ -257,6 +270,7 @@ watch(entries, (list) => {
 
 function selectLine(id: string): void {
   selectedKey.value = id
+  formError.value = ''
   resetForm()
 }
 
@@ -432,6 +446,7 @@ watch(
   projectId,
   (id) => {
     selectedKey.value = ''
+    stepPickedManually.value = false
     resetForm()
     if (id) void resource.load()
   },
@@ -842,6 +857,9 @@ async function confirmReceive(): Promise<void> {
     receiveLocation.value = ""
     receiveEvidence.value = []
     await resource.load()
+    if (returnEntries.value.length === 0 && checklistEntries.value.length > 0) {
+      insStep.value = 'inspect'
+    }
   } catch (caught) {
     formError.value = describeApiError(toApiError(caught))
   } finally {
@@ -995,7 +1013,8 @@ async function openLoss(): Promise<void> {
             </button>
             <button
               type="button"
-              class="gf-btn gf-btn--primary"
+              class="gf-btn"
+              :class="{ 'gf-btn--primary': canArchive }"
               data-testid="p4-archive"
               :disabled="!canArchive"
               :title="archiveHint"
@@ -1007,18 +1026,43 @@ async function openLoss(): Promise<void> {
           </template>
         </OperationHeader>
 
+        <nav class="ins__steps" aria-label="归还验收步骤">
+          <button
+            type="button"
+            class="ins__step"
+            :class="{ 'is-active': insStep === 'receive' }"
+            :aria-pressed="insStep === 'receive'"
+            data-testid="p4-step-receive"
+            @click="selectStep('receive')"
+          >
+            <span>1. 实物签收</span>
+            <span class="ins__step-count gf-num">{{ returnEntries.length }}</span>
+          </button>
+          <button
+            type="button"
+            class="ins__step"
+            :class="{ 'is-active': insStep === 'inspect' }"
+            :aria-pressed="insStep === 'inspect'"
+            data-testid="p4-step-inspect"
+            @click="selectStep('inspect')"
+          >
+            <span>2. 逐件验收</span>
+            <span class="ins__step-count gf-num">{{ pendingLines.length }}</span>
+          </button>
+        </nav>
+
         <div
           v-if="
+            insStep === 'inspect' &&
             !readOnly &&
             (!returnReceipt ||
               (!returnReceipt.evidence.length && !returnReceipt.location_description))
           "
           class="ins__receipt"
         >
-          <span class="ins__receipt-label">归还留证</span>
-          <span class="ins__receipt-text">本批尚未记录总体照片或位置</span>
+          <span class="ins__receipt-text">归还总体留证未补录</span>
           <button type="button" class="gf-btn gf-btn--sm" @click="receiptOpen = true">
-            补录留证
+            补录总体留证
           </button>
         </div>
 
@@ -1067,7 +1111,19 @@ async function openLoss(): Promise<void> {
         {{ formError }}
       </p>
 
-      <section v-if="returnEntries.length" class="ins__receive" aria-label="待收到">
+      <section v-if="insStep === 'receive'" class="ins__receive" aria-label="待收到">
+        <StatePanel
+          v-if="!returnEntries.length"
+          variant="empty"
+          compact
+          title="没有待签收设备"
+          reason="本项目当前没有已出库待签收归还的设备。"
+          next="可切换到「2. 逐件验收」继续完成待验清单。"
+          retry-label="前往逐件验收"
+          action-icon="arrow-right"
+          @retry="selectStep('inspect')"
+        />
+        <template v-else>
         <header class="ins__list-head">
           <h2 class="gf-section-title">
             待收到 <span class="gf-num">({{ returnEntries.length }})</span>
@@ -1195,9 +1251,10 @@ async function openLoss(): Promise<void> {
             {{ receiveBusy ? "处理中…" : "确认收到" }}
           </button>
         </div>
+        </template>
       </section>
 
-      <div class="ins__body">
+      <div v-else class="ins__body">
         <section class="ins__list" aria-label="待验收清单">
           <header class="ins__list-head">
             <h2 class="gf-section-title">待验收清单</h2>
@@ -1608,7 +1665,7 @@ async function openLoss(): Promise<void> {
         </section>
       </div>
 
-      <div v-if="!readOnly && isPending" class="ins__actions" :class="{ 'is-static': fieldFocused }">
+      <div v-if="insStep === 'inspect' && !readOnly && isPending" class="ins__actions" :class="{ 'is-static': fieldFocused }">
         <div class="ins__actions-info">
           <p class="ins__actions-line">
             当前：{{ selectedEntry?.line.asset.asset_code }} ·
@@ -1779,10 +1836,55 @@ async function openLoss(): Promise<void> {
   gap: var(--gf-space-md);
   width: 100%;
   max-width: var(--gf-content-max);
-  height: 100%;
   margin: 0 auto;
-  padding: var(--gf-space-xl) var(--gf-page-gutter) 0;
-  overflow: hidden;
+  padding: var(--gf-space-xl) var(--gf-page-gutter) var(--gf-space-3xl);
+}
+
+.ins__steps {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: var(--gf-space-xs);
+  padding: 3px;
+  border: var(--gf-border-width) solid var(--gf-color-hairline);
+  border-radius: var(--gf-radius-sm);
+  background-color: var(--gf-color-surface-soft);
+}
+
+.ins__step {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gf-space-xs);
+  min-height: var(--gf-control-height-sm);
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--gf-radius-xs);
+  background-color: transparent;
+  color: var(--gf-color-ink-secondary);
+  font-size: var(--gf-text-micro);
+  font-weight: var(--gf-weight-medium);
+}
+
+.ins__step:hover {
+  color: var(--gf-color-ink);
+}
+
+.ins__step.is-active {
+  background-color: var(--gf-color-surface);
+  color: var(--gf-color-ink);
+  box-shadow: var(--gf-shadow-card);
+}
+
+.ins__step-count {
+  padding: 0 6px;
+  border-radius: var(--gf-radius-pill);
+  background-color: var(--gf-color-neutral-bg);
+  color: var(--gf-color-ink-secondary);
+  font-size: var(--gf-text-badge);
+}
+
+.ins__step.is-active .ins__step-count {
+  background-color: var(--gf-color-primary-subtle);
+  color: var(--gf-color-primary-ink);
 }
 
 .ins__state {
@@ -1912,20 +2014,20 @@ async function openLoss(): Promise<void> {
 
 .ins__body {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 420px;
   gap: var(--gf-space-lg);
-  flex: 1 1 auto;
-  min-height: 0;
+  align-items: start;
 }
 
 .ins__list {
   display: flex;
   flex-direction: column;
-  gap: var(--gf-space-lg);
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding-right: var(--gf-space-xs);
+  gap: 0;
+  padding-right: 0;
+  border: var(--gf-border-width) solid var(--gf-color-hairline);
+  border-radius: var(--gf-radius-md);
+  background-color: var(--gf-color-surface);
+  overflow: hidden;
 }
 
 .ins__list-group {
@@ -2024,11 +2126,6 @@ async function openLoss(): Promise<void> {
   display: flex;
   flex-direction: column;
   gap: var(--gf-space-lg);
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding-right: var(--gf-space-xs);
-  padding-bottom: var(--gf-space-lg);
 }
 
 .ins__detail-head {
@@ -2157,11 +2254,7 @@ async function openLoss(): Promise<void> {
 .ins__form {
   display: flex;
   flex-direction: column;
-  gap: var(--gf-space-lg);
-  padding: var(--gf-space-lg);
-  border: var(--gf-border-width) solid var(--gf-color-hairline);
-  border-radius: var(--gf-radius-md);
-  background-color: var(--gf-color-surface);
+  gap: var(--gf-space-md);
 }
 
 .ins__tracks {
@@ -2513,43 +2606,13 @@ async function openLoss(): Promise<void> {
   min-height: 32px;
 }
 
-.ins__receipt-label {
-  color: var(--gf-color-ink-secondary);
-  font-size: var(--gf-text-micro);
-  font-weight: var(--gf-weight-medium);
-}
-
 .ins__receipt-text {
   color: var(--gf-color-ink-secondary);
   font-size: var(--gf-text-micro);
 }
 
-.ins__receipt-thumb {
-  display: inline-flex;
-  width: 44px;
-  height: 32px;
-  border: var(--gf-border-width) solid var(--gf-color-hairline);
-  border-radius: var(--gf-radius-xs);
-  overflow: hidden;
-}
-
-.ins__receipt-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
 .ins__body {
-  grid-template-columns: minmax(0, 1fr) 420px;
-}
-
-.ins__list {
-  gap: 0;
-  padding-right: 0;
-  overflow: hidden;
-  border: var(--gf-border-width) solid var(--gf-color-hairline);
-  border-radius: var(--gf-radius-md);
-  background-color: var(--gf-color-surface);
+  grid-template-columns: minmax(0, 1fr) 440px;
 }
 
 .ins__list-head {
@@ -2625,7 +2688,7 @@ async function openLoss(): Promise<void> {
 }
 
 .ins__actions-head {
-  text-align: center;
+  text-align: right;
 }
 
 .ins__row-actions {
@@ -2741,7 +2804,7 @@ async function openLoss(): Promise<void> {
 .ins__proof-tab.is-active {
   border-color: var(--gf-color-primary);
   background-color: var(--gf-color-primary-subtle);
-  color: var(--gf-color-primary);
+  color: var(--gf-color-primary-ink);
 }
 
 .ins__proof-tab input {
@@ -2760,7 +2823,7 @@ async function openLoss(): Promise<void> {
 
 .ins__receive-evidence-link {
   font-family: var(--gf-font-mono);
-  color: var(--gf-color-primary);
+  color: var(--gf-color-primary-ink);
   text-decoration: underline;
 }
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import AppIcon from '@/components/AppIcon.vue'
@@ -80,9 +80,55 @@ const loadError = computed(() => resource.error.value)
 const ready = computed(() => resource.ready.value)
 const empty = computed(() => resource.empty.value)
 
+const descExpanded = ref(false)
+const descEl = ref<HTMLElement | null>(null)
+const descOverflow = ref(false)
+let descObserver: ResizeObserver | null = null
+
+function measureDescOverflow(): void {
+  const el = descEl.value
+  if (!el || descExpanded.value) return
+  descOverflow.value = el.scrollWidth > el.clientWidth + 1
+}
+
+watch(
+  descEl,
+  (el) => {
+    descObserver?.disconnect()
+    descObserver = null
+    if (!el) {
+      descOverflow.value = false
+      return
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      descObserver = new ResizeObserver(() => measureDescOverflow())
+      descObserver.observe(el)
+    }
+    void nextTick().then(measureDescOverflow)
+  },
+  { flush: 'post' },
+)
+
+watch(
+  [() => project.value?.description, descExpanded],
+  async () => {
+    if (descExpanded.value) return
+    await nextTick()
+    measureDescOverflow()
+  },
+  { flush: 'post' },
+)
+
+onBeforeUnmount(() => {
+  descObserver?.disconnect()
+  descObserver = null
+})
+
 watch(projectId, (next, previous) => {
   if (next === previous) return
   feedback.value = null
+  descExpanded.value = false
+  descOverflow.value = false
   void resource.load()
 })
 
@@ -551,13 +597,14 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
       <div v-if="project" class="review__head-actions">
         <button
           type="button"
-          class="gf-icon-btn"
+          class="gf-btn gf-btn--sm"
           aria-label="刷新清单"
           title="刷新清单"
           :disabled="loading"
           @click="reload"
         >
-          <AppIcon name="reset" :size="16" />
+          <AppIcon name="reset" :size="14" />
+          刷新
         </button>
         <button
           type="button"
@@ -582,6 +629,7 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
             <button
               type="button"
               class="gf-btn gf-btn--sm review__action-desktop"
+              :class="{ 'gf-btn--primary': !canApprove && batchReviewTargets.length > 0 }"
               data-testid="review-batch-review"
               :disabled="batchReviewTargets.length === 0 || busy !== null || loading"
               :title="batchReviewDisabledReason"
@@ -591,7 +639,7 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
             </button>
             <button
               type="button"
-              class="gf-btn gf-btn--sm gf-btn--danger review__action-desktop"
+              class="gf-btn gf-btn--sm gf-btn--danger-outline review__action-desktop"
               data-testid="review-reject"
               :disabled="busy !== null || loading"
               @click="openReject"
@@ -600,7 +648,8 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
             </button>
             <button
               type="button"
-              class="gf-btn gf-btn--sm gf-btn--primary review__action-desktop"
+              class="gf-btn gf-btn--sm review__action-desktop"
+              :class="{ 'gf-btn--primary': canApprove }"
               data-testid="review-approve"
               :disabled="!canApprove || busy !== null || loading"
               :title="approveDisabledReason"
@@ -684,37 +733,44 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
     />
 
     <div v-else class="review__body">
-      <section v-if="project" class="review-info" aria-labelledby="review-info-title">
-        <h2 id="review-info-title" class="gf-section-title">项目基本信息</h2>
-        <dl class="review-info__grid">
-          <div class="review-info__item">
-            <dt>档期</dt>
-            <dd class="gf-mono">
-              {{ formatDateRangeCompact(project.planned_start, project.planned_end) }}
-            </dd>
-          </div>
-          <div class="review-info__item">
-            <dt>负责人</dt>
-            <dd>{{ leadName || '—' }}</dd>
-          </div>
-          <div class="review-info__item">
-            <dt>成员</dt>
-            <dd :title="memberNames">
-              <span class="gf-num">{{ detail?.members.length ?? 0 }}</span> 人
-              <span v-if="memberNames" class="review-info__names">{{ memberNames }}</span>
-            </dd>
-          </div>
-          <div class="review-info__item">
-            <dt>申请时间</dt>
-            <dd class="gf-mono">{{ appliedAt }}</dd>
-          </div>
-          <div class="review-info__item review-info__item--wide">
-            <dt>项目介绍</dt>
-            <dd class="review-info__desc" :title="project.description">
-              {{ project.description || '—' }}
-            </dd>
-          </div>
-        </dl>
+      <section v-if="project" class="review-meta" aria-label="项目基本信息">
+        <div class="review-meta__items">
+          <span class="review-meta__item">
+            <span class="review-meta__label">档期</span>
+            <span class="gf-mono">{{ formatDateRangeCompact(project.planned_start, project.planned_end) }}</span>
+          </span>
+          <span class="review-meta__sep" aria-hidden="true">·</span>
+          <span class="review-meta__item" :title="memberNames">
+            <span class="review-meta__label">成员</span>
+            <span class="gf-num">{{ detail?.members.length ?? 0 }} 人</span>
+          </span>
+          <span class="review-meta__sep" aria-hidden="true">·</span>
+          <span class="review-meta__item">
+            <span class="review-meta__label">申请时间</span>
+            <span class="gf-mono">{{ appliedAt }}</span>
+          </span>
+          <template v-if="project.description">
+            <span class="review-meta__sep" aria-hidden="true">·</span>
+            <span
+              ref="descEl"
+              class="review-meta__desc"
+              :class="{ 'is-expanded': descExpanded }"
+              :title="project.description"
+            >
+              {{ project.description }}
+            </span>
+            <button
+              v-if="descExpanded || descOverflow"
+              type="button"
+              class="review-meta__toggle"
+              data-testid="review-desc-toggle"
+              :aria-expanded="descExpanded"
+              @click="descExpanded = !descExpanded"
+            >
+              {{ descExpanded ? '收起' : '展开介绍' }}
+            </button>
+          </template>
+        </div>
       </section>
 
       <div class="review__grid" :class="{ 'is-single': !gateOpen }">
@@ -1033,57 +1089,64 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
 .review__body {
   display: flex;
   flex-direction: column;
-  gap: var(--gf-space-lg);
-}
-
-.review-info {
-  display: flex;
-  flex-direction: column;
   gap: var(--gf-space-md);
-  padding: var(--gf-space-lg);
+}
+
+.review-meta {
+  padding: var(--gf-space-sm) var(--gf-space-md);
   border: var(--gf-border-width) solid var(--gf-color-hairline);
-  border-radius: var(--gf-radius-md);
+  border-radius: var(--gf-radius-sm);
   background-color: var(--gf-color-surface);
-  box-shadow: var(--gf-shadow-card);
 }
 
-.review-info__grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--gf-space-md) var(--gf-space-xl);
-  margin: 0;
+.review-meta__items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--gf-space-xs) var(--gf-space-sm);
+  font-size: var(--gf-text-micro);
+  color: var(--gf-color-ink);
 }
 
-.review-info__item {
-  min-width: 0;
+.review-meta__item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--gf-space-xs);
+  white-space: nowrap;
 }
 
-.review-info__item dt {
-  font-size: var(--gf-text-badge);
+.review-meta__label {
   color: var(--gf-color-ink-secondary);
 }
 
-.review-info__item dd {
+.review-meta__sep {
+  color: var(--gf-color-hairline-strong);
+}
+
+.review-meta__desc {
+  flex: 1 1 220px;
   min-width: 0;
-  margin: 2px 0 0;
   overflow: hidden;
-  font-size: var(--gf-text-micro);
-  color: var(--gf-color-ink);
+  color: var(--gf-color-ink-secondary);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.review-info__item--wide {
-  grid-column: 1 / -1;
-}
-
-.review-info__names {
-  margin-left: var(--gf-space-xs);
-  color: var(--gf-color-ink-secondary);
-}
-
-.review-info__desc {
+.review-meta__desc.is-expanded {
+  flex-basis: 100%;
+  white-space: normal;
+  overflow: visible;
   color: var(--gf-color-ink);
+}
+
+.review-meta__toggle {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--gf-color-primary-ink);
+  font-size: var(--gf-text-micro);
+  text-decoration: underline;
 }
 
 .review__aside {
@@ -1148,19 +1211,11 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
   .review__action-desktop {
     display: none;
   }
-
-  .review-info__grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 768px) {
   .review__counters {
     gap: var(--gf-space-lg);
-  }
-
-  .review-info__grid {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .review__head-actions {

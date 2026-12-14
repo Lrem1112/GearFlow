@@ -386,6 +386,15 @@ const lifecycleError = ref('')
 const openDisruptions = computed(() =>
   (detail.value?.disruptions ?? []).filter((item) => item.status === 'open'),
 )
+const hasStatusActions = computed(() => {
+  const status = detail.value?.asset.physical_status
+  return (
+    status === 'under_repair' ||
+    status === 'available' ||
+    status === 'retired' ||
+    openDisruptions.value.length > 0
+  )
+})
 const pendingValidReservations = computed(
   () => (detail.value?.reservations ?? []).filter((item) => item.reservation_status === 'valid').length,
 )
@@ -630,79 +639,83 @@ async function submitAmend(): Promise<void> {
           <p v-if="detail.asset.note" class="summary__note">{{ detail.asset.note }}</p>
         </section>
 
-        <section class="ops" aria-labelledby="history-ops-title">
-          <header class="ops__head">
-            <h2 id="history-ops-title" class="gf-section-title">状态登记</h2>
-          </header>
+        <div class="history__side">
+          <section v-if="hasStatusActions" class="ops" aria-labelledby="history-ops-title">
+            <header class="ops__head">
+              <h2 id="history-ops-title" class="gf-section-title">状态登记</h2>
+            </header>
 
-          <div class="ops__list">
-            <button
-              v-if="detail.asset.physical_status === 'under_repair'"
-              type="button"
-              class="gf-btn gf-btn--sm"
-              @click="openLifecycle('repair')"
-            >
-              维修完成登记
-            </button>
-            <button
-              v-if="detail.asset.physical_status === 'under_repair'"
-              type="button"
-              class="gf-btn gf-btn--sm gf-btn--danger"
-              @click="openLifecycle('damage_scrap')"
-            >
-              损坏报废
-            </button>
-            <button
-              v-if="detail.asset.physical_status === 'available'"
-              type="button"
-              class="gf-btn gf-btn--sm"
-              @click="openLifecycle('internal_damage')"
-            >
-              库内损坏登记
-            </button>
-            <button
-              v-if="detail.asset.physical_status === 'available'"
-              type="button"
-              class="gf-btn gf-btn--sm gf-btn--danger"
-              @click="openLifecycle('obsolete')"
-            >
-              非损坏性淘汰
-            </button>
-            <p v-if="detail.asset.physical_status === 'retired'" class="ops__note">
-              该设备已弃用：编号已锁定，历史记录与事故卷宗永久保留。
-            </p>
-          </div>
+            <div class="ops__list">
+              <button
+                v-if="detail.asset.physical_status === 'under_repair'"
+                type="button"
+                class="gf-btn gf-btn--sm"
+                @click="openLifecycle('repair')"
+              >
+                维修完成登记
+              </button>
+              <button
+                v-if="detail.asset.physical_status === 'under_repair'"
+                type="button"
+                class="gf-btn gf-btn--sm gf-btn--danger"
+                @click="openLifecycle('damage_scrap')"
+              >
+                损坏报废
+              </button>
+              <button
+                v-if="detail.asset.physical_status === 'available'"
+                type="button"
+                class="gf-btn gf-btn--sm"
+                @click="openLifecycle('internal_damage')"
+              >
+                库内损坏登记
+              </button>
+              <button
+                v-if="detail.asset.physical_status === 'available'"
+                type="button"
+                class="gf-btn gf-btn--sm gf-btn--danger"
+                @click="openLifecycle('obsolete')"
+              >
+                非损坏性淘汰
+              </button>
+              <p v-if="detail.asset.physical_status === 'retired'" class="ops__note">
+                该设备已弃用：编号已锁定，历史记录与事故卷宗永久保留。
+              </p>
+            </div>
 
-          <div v-if="openDisruptions.length > 0" class="ops__disruptions">
-            <h3 class="ops__title">受阻未来预约</h3>
-            <ul class="ops__disruption-list">
-              <li v-for="item in openDisruptions" :key="item.disruption_id" class="ops__disruption">
-                <div class="ops__disruption-meta">
-                  <StatusBadge
-                    :tone="DISRUPTION_STATUS_TONE[item.status]"
-                    :label="DISRUPTION_STATUS_LABELS[item.status]"
-                    size="sm"
-                  />
-                  <strong>{{ item.project_name }}（{{ item.project_code }}）</strong>
-                  <span class="gf-mono">{{ item.planned_start }} → {{ item.planned_end }}</span>
-                </div>
-                <p class="gf-hint">{{ item.reason }}</p>
-                <button
-                  v-if="detail.asset.physical_status === 'available'"
-                  type="button"
-                  class="gf-btn gf-btn--sm"
-                  :disabled="recoveryBusyId === item.disruption_id"
-                  @click="recoverDisruption(item.disruption_id)"
-                >
-                  {{ recoveryBusyId === item.disruption_id ? '复核中…' : '复核放行原预约' }}
-                </button>
-              </li>
-            </ul>
-            <p v-if="recoveryError" class="gf-invalid" role="alert">{{ recoveryError }}</p>
-          </div>
+            <div v-if="openDisruptions.length > 0" class="ops__disruptions">
+              <h3 class="ops__title">受阻未来预约</h3>
+              <ul class="ops__disruption-list">
+                <li v-for="item in openDisruptions" :key="item.disruption_id" class="ops__disruption">
+                  <div class="ops__disruption-meta">
+                    <StatusBadge
+                      :tone="DISRUPTION_STATUS_TONE[item.status]"
+                      :label="DISRUPTION_STATUS_LABELS[item.status]"
+                      size="sm"
+                    />
+                    <strong>{{ item.project_name }}（{{ item.project_code }}）</strong>
+                    <span class="gf-mono">{{ item.planned_start }} → {{ item.planned_end }}</span>
+                  </div>
+                  <p class="gf-hint">{{ item.reason }}</p>
+                  <button
+                    v-if="detail.asset.physical_status === 'available'"
+                    type="button"
+                    class="gf-btn gf-btn--sm"
+                    :disabled="recoveryBusyId === item.disruption_id"
+                    @click="recoverDisruption(item.disruption_id)"
+                  >
+                    {{ recoveryBusyId === item.disruption_id ? '复核中…' : '复核放行原预约' }}
+                  </button>
+                </li>
+              </ul>
+              <p v-if="recoveryError" class="gf-invalid" role="alert">{{ recoveryError }}</p>
+            </div>
+          </section>
 
-          <section class="ops__evidence" aria-labelledby="history-evidence-title">
-            <h3 id="history-evidence-title" class="ops__title">留证照片</h3>
+          <section class="ops" aria-labelledby="history-evidence-title">
+            <header class="ops__head">
+              <h2 id="history-evidence-title" class="gf-section-title">留证照片</h2>
+            </header>
             <ul v-if="evidence.length > 0" class="evidence">
               <li v-for="item in evidence" :key="item.evidence_id" class="evidence__item">
                 <img
@@ -717,7 +730,7 @@ async function submitAmend(): Promise<void> {
             </ul>
             <p v-else class="ops__note">暂无留证照片。</p>
           </section>
-        </section>
+        </div>
       </div>
 
       <p v-if="gaps.length > 0" class="gaps" role="note">
@@ -1072,6 +1085,13 @@ async function submitAmend(): Promise<void> {
   align-items: start;
 }
 
+.history__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gf-space-lg);
+  min-width: 0;
+}
+
 /* ---------- Summary ---------- */
 
 .summary {
@@ -1244,14 +1264,6 @@ async function submitAmend(): Promise<void> {
   font-size: var(--gf-text-badge);
   color: var(--gf-color-ink-secondary);
   line-height: 1.5;
-}
-
-.ops__evidence {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gf-space-sm);
-  padding-top: var(--gf-space-md);
-  border-top: var(--gf-border-width) solid var(--gf-color-hairline);
 }
 
 .evidence {

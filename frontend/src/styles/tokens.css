@@ -23,7 +23,7 @@
   /* Ink hierarchy */
   --gf-color-ink: #181715;
   --gf-color-ink-secondary: #5c5852;
-  --gf-color-ink-muted: #8c877d;
+  --gf-color-ink-muted: #6c675e;
   --gf-color-ink-inverse: #faf9f5;
   --gf-color-ink-inverse-muted: #c3bcae;
 
@@ -75,6 +75,7 @@
   --gf-text-display: 1.5rem; /* 24px */
   --gf-leading-display: 1.25;
   --gf-tracking-display: -0.01em;
+  --gf-text-heading: 1.25rem; /* 20px */
   --gf-text-title: 1.125rem; /* 18px */
   --gf-leading-title: 1.3;
   --gf-tracking-title: -0.005em;
@@ -82,7 +83,7 @@
   --gf-leading-body: 1.55;
   --gf-text-code: 0.8125rem; /* 13px */
   --gf-leading-code: 1.4;
-  --gf-text-badge: 0.6875rem; /* 11px */
+  --gf-text-badge: 0.75rem; /* 12px */
   --gf-leading-badge: 1.2;
   --gf-tracking-badge: 0.02em;
   --gf-text-micro: 0.8125rem; /* 13px */

@@ -7,9 +7,16 @@ import Drawer from '@/components/Drawer.vue'
 import StatePanel from '@/components/StatePanel.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import TableRegion from '@/components/static/TableRegion.vue'
-import { listAccounts, listAssets, listBatches, listProjects } from '@/api'
+import {
+  getAdminOverview,
+  listAccounts,
+  listAssets,
+  listBatches,
+  listProjects,
+} from '@/api'
 import { useResource } from '@/composables/useResource'
 import { useUiStore } from '@/stores/ui'
+import { collectProjectBatches } from '@/utils/dashboard'
 import type {
   AssetView,
   Batch,
@@ -106,13 +113,14 @@ function dayDiff(from: string, to: string): number {
  */
 async function loadDashboard(): Promise<DashboardData> {
   const today = ui.today
-  const [projects, assets, users] = await Promise.all([
+  // getAdminOverview is the sole call here enforcing requireManager(), so non-managers trigger isForbidden.
+  const [, projects, assets, users] = await Promise.all([
+    getAdminOverview(),
     listProjects({ role: 'all' }),
     listAssets(),
     listAccounts(),
   ])
-  const groups = await Promise.all(projects.map((project) => listBatches(project.project_id)))
-  const batches = groups.flat()
+  const { batches, forbiddenProjectIds } = await collectProjectBatches(projects, listBatches)
   const byId = new Map<string, Project>()
   for (const project of projects) byId.set(project.project_id, project)
 
@@ -154,7 +162,10 @@ async function loadDashboard(): Promise<DashboardData> {
   }
 
   const near = projects
-    .filter((project) => project.project_status !== 'archived')
+    .filter(
+      (project) =>
+        project.project_status !== 'archived' && !forbiddenProjectIds.has(project.project_id),
+    )
     .map((project) => ({
       project,
       daysToStart: dayDiff(today, project.planned_start),
@@ -316,17 +327,6 @@ function startLabel(row: NearRow): string {
     <header class="dash__head">
       <div class="dash__titles">
         <h1 class="gf-display">管理员总览</h1>
-        <p class="dash__sub">设备库管理员</p>
-      </div>
-      <div class="dash__head-actions">
-        <RouterLink class="gf-btn" to="/admin/assets">
-          <AppIcon name="box" :size="14" />
-          资产台账
-        </RouterLink>
-        <RouterLink class="gf-btn" to="/projects">
-          <AppIcon name="inbox" :size="14" />
-          项目
-        </RouterLink>
       </div>
     </header>
 
@@ -693,16 +693,6 @@ function startLabel(row: NearRow): string {
   flex-direction: column;
   gap: var(--gf-space-xs);
   min-width: 0;
-}
-
-.dash__sub {
-  font-size: var(--gf-text-micro);
-  color: var(--gf-color-ink-secondary);
-}
-
-.dash__head-actions {
-  display: flex;
-  gap: var(--gf-space-sm);
 }
 
 .dash__section {

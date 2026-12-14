@@ -58,7 +58,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/Review.vue'),
     meta: {
       code: 'P3',
-      title: '项目设备工作台',
+      title: '项目审批',
       roles: ['equipment_manager'],
       screenMode: 'interactive',
       degradation: 'readonly',

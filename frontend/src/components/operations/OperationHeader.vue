@@ -136,13 +136,24 @@ withDefaults(
 }
 
 @media (max-width: 767px) {
+  .op-head {
+    gap: 6px;
+  }
+
   .op-head__title {
-    font-size: var(--gf-text-title);
-    line-height: var(--gf-leading-title);
+    font-size: var(--gf-text-heading);
+    line-height: 1.25;
   }
 
   .op-head__top {
     gap: var(--gf-space-sm);
+  }
+
+  .op-head__desc {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
 }
 </style>

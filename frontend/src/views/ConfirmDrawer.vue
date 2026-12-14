@@ -100,6 +100,13 @@ const previousAsset = computed<AssetView | null>(() => {
   return resource.data.value?.assets.find((item) => item.instance_id === previous) ?? null
 })
 
+function isFieldChanged(
+  field: 'asset_code' | 'type_name' | 'category_code' | 'physical_status' | 'storage_location',
+): boolean {
+  if (!previousAsset.value || !line.value) return false
+  return previousAsset.value[field] !== line.value.asset[field]
+}
+
 const isLead = computed(
   () => Boolean(project.value) && auth.currentUser?.user_id === project.value?.equipment_lead_id,
 )
@@ -309,6 +316,10 @@ async function decide(decision: LeadDecision): Promise<void> {
               :label="LINE_STATUS_LABELS[line.line_status]"
             />
             <StatusBadge
+              v-if="
+                line.lead_confirmation !== 'not_applicable' &&
+                !(line.line_status === 'awaiting_confirmation' && line.lead_confirmation === 'pending')
+              "
               size="sm"
               :tone="LEAD_CONFIRMATION_TONE[line.lead_confirmation]"
               :label="LEAD_CONFIRMATION_LABELS[line.lead_confirmation]"
@@ -387,19 +398,19 @@ async function decide(decision: LeadDecision): Promise<void> {
                 <span class="confirm__side-tag confirm__side-tag--new">新实例</span>
               </header>
               <dl class="confirm__facts">
-                <div class="confirm__fact">
+                <div class="confirm__fact" :class="{ 'is-changed': isFieldChanged('asset_code') }">
                   <dt>资产编号</dt>
                   <dd><span class="gf-code-chip">{{ line.asset.asset_code }}</span></dd>
                 </div>
-                <div class="confirm__fact">
+                <div class="confirm__fact" :class="{ 'is-changed': isFieldChanged('type_name') }">
                   <dt>型号</dt>
                   <dd>{{ line.asset.type_name }}</dd>
                 </div>
-                <div class="confirm__fact">
+                <div class="confirm__fact" :class="{ 'is-changed': isFieldChanged('category_code') }">
                   <dt>类别</dt>
                   <dd>{{ CATEGORY_LABELS[line.asset.category_code] }}</dd>
                 </div>
-                <div class="confirm__fact">
+                <div class="confirm__fact" :class="{ 'is-changed': isFieldChanged('physical_status') }">
                   <dt>物理状态</dt>
                   <dd>
                     <StatusBadge
@@ -409,7 +420,7 @@ async function decide(decision: LeadDecision): Promise<void> {
                     />
                   </dd>
                 </div>
-                <div class="confirm__fact">
+                <div class="confirm__fact" :class="{ 'is-changed': isFieldChanged('storage_location') }">
                   <dt>储位</dt>
                   <dd>{{ line.asset.storage_location }}</dd>
                 </div>
@@ -640,6 +651,25 @@ async function decide(decision: LeadDecision): Promise<void> {
   overflow-wrap: anywhere;
 }
 
+.confirm__fact.is-changed {
+  padding: 2px 6px;
+  margin: -2px -6px;
+  border-radius: var(--gf-radius-xs);
+  background-color: var(--gf-color-primary-subtle);
+}
+
+.confirm__fact.is-changed dd {
+  color: var(--gf-color-primary-ink);
+  font-weight: var(--gf-weight-semibold);
+}
+
+.confirm__fact.is-changed .gf-code-chip {
+  border-color: var(--gf-color-primary);
+  background-color: var(--gf-color-surface);
+  color: var(--gf-color-primary-ink);
+  font-weight: var(--gf-weight-semibold);
+}
+
 .confirm__fallback {
   display: flex;
   flex-direction: column;
@@ -654,9 +684,10 @@ async function decide(decision: LeadDecision): Promise<void> {
 
 .confirm__impact {
   padding: var(--gf-space-md);
+  border: var(--gf-border-width) solid var(--gf-color-hairline);
   border-radius: var(--gf-radius-sm);
-  background-color: var(--gf-color-warning-bg);
-  color: var(--gf-color-warning-ink);
+  background-color: var(--gf-color-surface-soft);
+  color: var(--gf-color-ink-secondary);
   font-size: var(--gf-text-micro);
   line-height: 1.5;
 }
