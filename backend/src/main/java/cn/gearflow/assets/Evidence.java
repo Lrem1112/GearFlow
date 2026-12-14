@@ -20,8 +20,10 @@ class Evidence {
         SELECT evidence_id,purpose,'uploaded' AS upload_status,
         CONCAT('/api/files/',evidence_id) AS object_reference,
         DATE_FORMAT(uploaded_at,'%Y-%m-%dT%H:%i:%s.%f+08:00') AS uploaded_at,
-        IF(target_id IS NULL,NULL,'instance') AS target_type,target_id FROM asset_evidence
+        target_type,target_id FROM asset_evidence
         """;
+    private static final Set<String> PURPOSES =
+        Set.of("baseline", "handover_general", "inspection_general", "damage_closeup");
     private final Path root;
     private final JdbcTemplate db;
     private final Commands commands;
@@ -35,8 +37,7 @@ class Evidence {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     Object upload(@RequestParam MultipartFile file, @RequestParam String purpose) throws IOException {
-        commands.manager();
-        if (!Set.of("baseline","damage_closeup").contains(purpose) || file.isEmpty()) throw ApiError.invalid();
+        if (!PURPOSES.contains(purpose) || file.isEmpty()) throw ApiError.invalid();
         String media;
         try (var stream = ImageIO.createImageInputStream(file.getInputStream())) {
             var readers = ImageIO.getImageReaders(stream);
@@ -62,8 +63,10 @@ class Evidence {
         Path path = root.resolve(id);
         try (var input = file.getInputStream()) {
             Files.copy(input,path);
-            db.update("INSERT INTO asset_evidence(evidence_id,owner_id,purpose,media_type,uploaded_at) VALUES(?,?,?,?,NOW(3))",
-                id,commands.uid(),purpose,media);
+            db.update("""
+                INSERT INTO asset_evidence(evidence_id,owner_id,purpose,media_type,uploaded_at)
+                VALUES(?,?,?,?,NOW(3))
+                """, id,commands.uid(),purpose,media);
         } catch (RuntimeException | IOException e) {
             Files.deleteIfExists(path);
             throw e;
@@ -73,22 +76,61 @@ class Evidence {
 
     @GetMapping("/{id}")
     ResponseEntity<?> load(@PathVariable String id) {
-        commands.manager();
-        var row = one(db.queryForList("""
-            SELECT evidence_id,media_type FROM asset_evidence WHERE evidence_id=? AND
-            (target_id IS NOT NULL OR (owner_id=? AND uploaded_at>NOW()-INTERVAL 24 HOUR))
-            """,id,commands.uid()));
+        var rows = db.queryForList("""
+            SELECT evidence_id,owner_id,media_type,target_type,target_id,
+            (uploaded_at>NOW()-INTERVAL 24 HOUR) AS fresh FROM asset_evidence WHERE evidence_id=?
+            """,id);
+        if (rows.isEmpty()) throw missing();
+        var row = rows.getFirst();
+        Object fresh = row.get("fresh");
+        boolean freshFlag = fresh instanceof Boolean flag ? flag
+            : fresh instanceof Number number && number.intValue() != 0;
+        boolean allowed;
+        if (row.get("target_id") == null) {
+            // Unbound temporary upload: only the uploader, and only within 24 hours.
+            allowed = commands.uid().equals(row.get("owner_id").toString()) && freshFlag;
+        } else {
+            // Bound evidence follows the business object's authorization; managers may
+            // read all bound business evidence, members only their project's evidence.
+            allowed = "equipment_manager".equals(commands.actor().get("system_role"));
+            if (!allowed) {
+                String type = row.get("target_type") == null ? "" : row.get("target_type").toString();
+                if ("handover".equals(type))
+                    allowed = memberOf("""
+                        SELECT 1 FROM handover_record h
+                        JOIN borrow_line l ON l.line_id=h.line_id
+                        JOIN borrow_request r USING(request_id)
+                        JOIN project_member m ON m.project_id=r.project_id AND m.user_id=?
+                        WHERE h.record_id=?
+                        """, commands.uid(), row.get("target_id"));
+                else if ("inspection".equals(type) || "damage".equals(type))
+                    allowed = memberOf("""
+                        SELECT 1 FROM inspection_record i
+                        JOIN borrow_line l ON l.line_id=i.line_id
+                        JOIN borrow_request r USING(request_id)
+                        JOIN project_member m ON m.project_id=r.project_id AND m.user_id=?
+                        WHERE i.inspection_id=?
+                        """, commands.uid(), row.get("target_id"));
+            }
+        }
+        if (!allowed) throw new ApiError(403,"FORBIDDEN","无权读取该照片");
         var file = new FileSystemResource(root.resolve(row.get("evidence_id").toString()));
         if (!file.exists()) throw missing();
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Content-Type-Options","nosniff")
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+            .header("X-Content-Type-Options","nosniff")
             .contentType(MediaType.parseMediaType(row.get("media_type").toString())).body(file);
+    }
+
+    private boolean memberOf(String sql, String userId, Object target) {
+        return !db.queryForList(sql, userId, target).isEmpty();
     }
 
     List<?> list(String id) { return db.queryForList(SELECT+" WHERE target_id=? ORDER BY uploaded_at",id); }
 
     void bind(String id, String purpose, String instance) {
         if (id == null || db.update("""
-            UPDATE asset_evidence SET target_id=? WHERE evidence_id=? AND owner_id=? AND purpose=?
+            UPDATE asset_evidence SET target_type='instance',target_id=?
+            WHERE evidence_id=? AND owner_id=? AND purpose=?
             AND target_id IS NULL AND uploaded_at>NOW()-INTERVAL 24 HOUR
             """,instance,id,commands.uid(),purpose)!=1)
             throw new ApiError(422,"GATE_EVIDENCE_REQUIRED","请上传有效且未绑定的设备照片");

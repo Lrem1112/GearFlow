@@ -53,15 +53,86 @@ class Assets {
             DATE_FORMAT(occurred_at,'%Y-%m-%dT%H:%i:%s.%f+08:00') AS occurred_at
             FROM asset_audit WHERE target_id=? ORDER BY audit_id DESC
             """,id) : List.<Map<String,Object>>of();
-        audit.forEach(row -> row.put("payload",json.readTree(row.get("payload").toString())));
-        return Map.of("asset",asset,"type",catalog.type(asset.get("type_id").toString(),false),
-            "accessories",db.queryForList("SELECT * FROM accessory WHERE instance_id=? ORDER BY name",id),
-            "reservations",db.queryForList("""
-                SELECT reservation_id,line_id,instance_id,planned_start AS start_date,planned_end AS end_date,
-                status AS reservation_status FROM reservation WHERE instance_id=? ORDER BY planned_start
-                """,id),
-            "audit",audit,"evidence",manager?evidence.list(id):List.of(),
-            "handovers",List.of(),"inspections",List.of());
+        audit.forEach(row -> {
+            JsonNode payload = json.readTree(row.get("payload").toString());
+            row.put("payload",payload);
+            row.put("target_type","asset");
+            String note = payload.path("note").asString("");
+            if (note.isBlank()) note = payload.path("reason").asString("");
+            row.put("note",note.isBlank()?row.get("action").toString():note);
+        });
+        var handovers = db.queryForList("""
+            SELECT h.record_id,h.line_id,h.kind,h.operator_id,u.display_name AS operator_name,
+            DATE_FORMAT(h.occurred_at,'%Y-%m-%dT%H:%i:%s.%f+08:00') AS occurred_at,
+            h.location_description,h.note
+            FROM handover_record h
+            JOIN borrow_line l ON l.line_id=h.line_id
+            JOIN account u ON u.user_id=h.operator_id
+            WHERE l.instance_id=? ORDER BY h.occurred_at DESC,h.record_id DESC
+            """,id);
+        handovers.forEach(row -> {
+            var photos = db.queryForList("""
+                SELECT e.evidence_id,CONCAT('/api/files/',e.evidence_id) AS object_reference
+                FROM handover_evidence he JOIN asset_evidence e USING(evidence_id)
+                WHERE he.record_id=? ORDER BY e.uploaded_at
+                """,row.get("record_id"));
+            List<String> ids = photos.stream().map(photo -> photo.get("evidence_id").toString()).toList();
+            row.put("evidence",photos);
+            row.put("evidence_ids",ids);
+            row.put("evidence_id",ids.isEmpty()?null:ids.getFirst());
+        });
+        var inspections = db.queryForList("""
+            SELECT i.inspection_id,i.line_id,i.result,i.inspector_id,
+            DATE_FORMAT(i.inspected_at,'%Y-%m-%dT%H:%i:%s.%f+08:00') AS inspected_at,
+            i.version,i.is_current,i.previous_inspection_id,i.note,i.missing_items,i.damage,
+            i.evidence_ids,
+            DATE_FORMAT(i.amended_at,'%Y-%m-%dT%H:%i:%s.%f+08:00') AS amended_at,
+            i.amended_by,i.amend_reason,i.supplement_evidence_ids,
+            u.display_name AS inspector_name,a.display_name AS amended_by_name
+            FROM inspection_record i
+            JOIN borrow_line l ON l.line_id=i.line_id
+            JOIN account u ON u.user_id=i.inspector_id
+            LEFT JOIN account a ON a.user_id=i.amended_by
+            WHERE l.instance_id=? ORDER BY i.inspected_at DESC,i.inspection_id DESC
+            """,id);
+        inspections.forEach(row -> List.of("missing_items","damage","evidence_ids","supplement_evidence_ids")
+            .forEach(key -> { if (row.get(key)!=null) row.put(key,json.readTree(row.get(key).toString())); }));
+        var losses = db.queryForList("""
+            SELECT c.closure_id,c.line_id,c.reason,c.admin_id,c.lead_id,
+            DATE_FORMAT(c.confirmed_at,'%Y-%m-%dT%H:%i:%s.%f+08:00') AS confirmed_at,c.status
+            FROM loss_closure c JOIN borrow_line l USING(line_id)
+            WHERE l.instance_id=? ORDER BY c.created_at DESC LIMIT 1
+            """,id);
+        var disruptions = db.queryForList("""
+            SELECT d.disruption_id,d.reservation_id,r.line_id,r.instance_id,r.project_id,
+            r.project_code,r.project_name,
+            DATE_FORMAT(r.planned_start,'%Y-%m-%d') AS planned_start,
+            DATE_FORMAT(r.planned_end,'%Y-%m-%d') AS planned_end,
+            d.trigger_event_type,d.reason,d.status,
+            DATE_FORMAT(d.created_at,'%Y-%m-%dT%H:%i:%s.%f+08:00') AS created_at,
+            d.resolved_by,
+            DATE_FORMAT(d.resolved_at,'%Y-%m-%dT%H:%i:%s.%f+08:00') AS resolved_at,
+            d.resolution_note
+            FROM reservation_disruption d JOIN reservation r USING(reservation_id)
+            WHERE r.instance_id=? ORDER BY d.created_at DESC
+            """,id);
+        Map<String,Object> detail = new LinkedHashMap<>();
+        detail.put("asset",asset);
+        detail.put("type",catalog.type(asset.get("type_id").toString(),false));
+        detail.put("accessories",db.queryForList("SELECT * FROM accessory WHERE instance_id=? ORDER BY name",id));
+        detail.put("reservations",db.queryForList("""
+            SELECT reservation_id,line_id,instance_id,
+            DATE_FORMAT(planned_start,'%Y-%m-%d') AS start_date,
+            DATE_FORMAT(planned_end,'%Y-%m-%d') AS end_date,
+            status AS reservation_status FROM reservation WHERE instance_id=? ORDER BY planned_start
+            """,id));
+        detail.put("audit",audit);
+        detail.put("evidence",manager?evidence.list(id):List.of());
+        detail.put("handovers",handovers);
+        detail.put("inspections",inspections);
+        detail.put("loss_closure",losses.isEmpty()?null:losses.getFirst());
+        detail.put("disruptions",disruptions);
+        return detail;
     }
 
     @PostMapping("/assets")
