@@ -7,6 +7,7 @@ todos and AI suggestions.
 """
 import os
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from pathlib import Path
@@ -80,6 +81,21 @@ def approve_current(project_code):
     batch = batch_of(project_code)
     return write("requests/" + batch["request"]["request_id"] + "/approve",
                  {"expected_version": batch["request"]["version"]}, 200)
+
+
+def checked_out_line(lead_account, type_id, name):
+    """Create, approve and check out a single-device project; return as manager."""
+    login()
+    instance, _ = new_asset(type_id)
+    login_as(lead_account)
+    project, _ = create_project(lead_account, name, [instance])
+    login()
+    batch = batch_of(project["project_code"])
+    review_all(batch)
+    approved = approve_current(project["project_code"])
+    line = approved["lines"][0]["line_id"]
+    checkout(approved, [line])
+    return project, line, instance
 
 
 def checkout(batch, line_ids, location="Studio A"):
@@ -337,6 +353,95 @@ if __name__ == "__main__":
     assert swap4["faulty_line_id"] == faulty_line4
     assert sql(f"""SELECT COUNT(*) FROM handover_record
         WHERE line_id='{faulty_line4}' AND kind='receive'""") == "1"
+
+    # --- idempotent replay: simulate a crash after the phase-2 commit but before
+    # --- the result cache write; the same key must recover the original result.
+    sql(f"""UPDATE asset_command SET result=NULL
+        WHERE action='emergency_swap' AND operation_id='{swap_key4}'""")
+    recovered = write("handovers/emergency-swap", swap_body4, 200, key=swap_key4)
+    assert recovered == swap4
+    assert sql(f"""SELECT COUNT(*) FROM emergency_swap
+        WHERE faulty_line_id='{faulty_line4}'""") == "1"
+    assert sql(f"""SELECT COUNT(*) FROM handover_record
+        WHERE line_id='{faulty_line4}' AND kind='receive'""") == "1"
+    assert sql(f"""SELECT COUNT(*) FROM borrow_line
+        WHERE request_id=(SELECT request_id FROM borrow_line
+            WHERE line_id='{faulty_line4}')""") == "2"
+
+    # --- spare-only checks run after the faulty receipt: an unknown spare still
+    # --- leaves the faulty device awaiting inspection and its reservation occupied.
+    _, faulty_line5, faulty5 = checked_out_line(
+        lead_account, cam["type_id"], "Swap missing spare")
+    missing_evidence = upload("handover_general")
+    missing_spare_body = {
+        "faulty_line_id": faulty_line5,
+        "spare_instance_id": str(uuid.uuid4()),
+        "fault_reason": "spare battery missing on location",
+        "lead_confirmed": True,
+        "checkout_proof": {"evidence_ids": [missing_evidence],
+                           "location_description": "Studio D"},
+    }
+    missing = write("handovers/emergency-swap", missing_spare_body, 404, key=key())
+    assert missing["code"] == "NOT_FOUND"
+    assert sql(f"""SELECT physical_status FROM equipment_instance
+        WHERE instance_id='{faulty5}'""") == "awaiting_inspection"
+    assert sql(f"""SELECT status FROM reservation
+        WHERE line_id='{faulty_line5}'""") == "checked_out"
+    assert sql(f"""SELECT COUNT(*) FROM handover_record
+        WHERE line_id='{faulty_line5}' AND kind='receive'""") == "1"
+    assert sql(f"""SELECT COUNT(*) FROM emergency_swap
+        WHERE faulty_line_id='{faulty_line5}'""") == "0"
+
+    # --- a missing checkout proof is likewise a phase-2 failure after the receipt.
+    _, faulty_line6, faulty6 = checked_out_line(
+        lead_account, cam["type_id"], "Swap missing proof")
+    spare6, _ = new_asset(cam["type_id"])
+    no_proof_body = {
+        "faulty_line_id": faulty_line6,
+        "spare_instance_id": spare6,
+        "fault_reason": "video output died on location",
+        "lead_confirmed": True,
+        "checkout_proof": {"evidence_ids": [], "location_description": None},
+    }
+    no_proof = write("handovers/emergency-swap", no_proof_body, 422, key=key())
+    assert no_proof["code"] == "GATE_EVIDENCE_REQUIRED"
+    assert sql(f"""SELECT physical_status FROM equipment_instance
+        WHERE instance_id='{faulty6}'""") == "awaiting_inspection"
+    assert sql(f"""SELECT status FROM reservation
+        WHERE line_id='{faulty_line6}'""") == "checked_out"
+    assert sql(f"""SELECT COUNT(*) FROM handover_record
+        WHERE line_id='{faulty_line6}' AND kind='receive'""") == "1"
+    assert sql(f"""SELECT COUNT(*) FROM emergency_swap
+        WHERE faulty_line_id='{faulty_line6}'""") == "0"
+
+    # --- same-key concurrency: two simultaneous callers share one swap outcome.
+    _, faulty_line7, _ = checked_out_line(
+        lead_account, cam["type_id"], "Swap concurrent retry")
+    spare7, _ = new_asset(cam["type_id"])
+    concurrent_evidence = upload("handover_general")
+    concurrent_body = {
+        "faulty_line_id": faulty_line7,
+        "spare_instance_id": spare7,
+        "fault_reason": "monitor flicker on location",
+        "lead_confirmed": True,
+        "checkout_proof": {"evidence_ids": [concurrent_evidence],
+                           "location_description": "Studio E"},
+    }
+    concurrent_key = key()
+
+    def swap_once(_):
+        return write("handovers/emergency-swap", concurrent_body, 200, key=concurrent_key)
+
+    with ThreadPoolExecutor(2) as pool:
+        outcomes = list(pool.map(swap_once, range(2)))
+    assert outcomes[0] == outcomes[1]
+    assert sql(f"""SELECT COUNT(*) FROM emergency_swap
+        WHERE faulty_line_id='{faulty_line7}'""") == "1"
+    assert sql(f"""SELECT COUNT(*) FROM handover_record
+        WHERE line_id='{faulty_line7}' AND kind='receive'""") == "1"
+    assert sql(f"""SELECT COUNT(*) FROM borrow_line
+        WHERE request_id=(SELECT request_id FROM borrow_line
+            WHERE line_id='{faulty_line7}')""") == "2"
 
     # --- admin users / overview / todos
     login_as(admin_account)

@@ -117,25 +117,19 @@ class Handovers {
             String reason = requiredReason(body, "fault_reason");
             if (!boolField(body, "lead_confirmed"))
                 throw new ApiError(409, "GATE_CONFIRMATION_PENDING", "应急换机须取得项目设备负责人现场确认");
-            if (completedSwap(faultyLineId))
-                throw new ApiError(409, "LINE_STATE_INVALID", "该设备已完成应急换机");
             Map<String,Object> faulty = wf.asset(faultyInstanceId);
             String spareId = text(body, "spare_instance_id", 36);
             if (spareId.equals(faultyInstanceId))
                 throw new ApiError(400, "FORM_INVALID", "备用机不能与原故障机相同");
-            Map<String,Object> spare = wf.asset(spareId);
-            if (!faulty.get("type_id").equals(spare.get("type_id")))
-                throw new ApiError(422, "SPEC_INVALID", "应急换机仅限同型号（SPU 一致）备用机");
-            JsonNode checkoutProof = body.path("checkout_proof");
-            if (!checkoutProof.isObject()) throw ApiError.invalid();
-            List<String> evidence = wf.evidenceIds(checkoutProof);
-            String location = optText(checkoutProof, "location_description", 500);
-            if (evidence.isEmpty() && location == null)
-                throw new ApiError(422, "GATE_EVIDENCE_REQUIRED", "备用机出库需总体照片或位置描述");
-            String today = today();
-            String end = faultyLine.get("planned_end").toString();
-            if (today.compareTo(end) > 0)
-                throw new ApiError(422, "OUT_OF_BOOKING_WINDOW", "原借用周期已结束，请重新提交追加申请");
+            // A retry may arrive after the phase-2 commit but before the idempotency
+            // result was cached. Recover the original result from the swap record so
+            // the caller does not get a 409 for work that already succeeded.
+            Map<String,Object> priorSwap = swapFor(faultyLineId);
+            if (priorSwap != null) {
+                if (!spareId.equals(priorSwap.get("spare_instance_id").toString()))
+                    throw new ApiError(409, "LINE_STATE_INVALID", "该设备已完成应急换机");
+                return swapResult(priorSwap);
+            }
 
             JsonNode receiveProof = body.path("receive_proof");
             List<String> receiveEvidence = receiveProof.isObject() ? wf.evidenceIds(receiveProof) : List.of();
@@ -175,12 +169,32 @@ class Handovers {
             });
 
             // Phase 2: check out the spare. Failure leaves the phase-1 receipt committed;
-            // retries find the receipt marker and only re-run this phase.
+            // retries find the receipt marker and only re-run this phase. Every check
+            // that concerns the spare lives here, so a missing or unusable spare can
+            // never prevent the faulty device from being received (contract #36 item 9).
             return wf.inTx(() -> {
                 wf.lockLine(faultyLineId);
-                if (completedSwap(faultyLineId))
-                    throw new ApiError(409, "LINE_STATE_INVALID", "该设备已完成应急换机");
+                // Same-key concurrency or a crash before the cache write lands here:
+                // the swap record is the source of truth for the original result.
+                Map<String,Object> completedSwap = swapFor(faultyLineId);
+                if (completedSwap != null) {
+                    if (!spareId.equals(completedSwap.get("spare_instance_id").toString()))
+                        throw new ApiError(409, "LINE_STATE_INVALID", "该设备已完成应急换机");
+                    return swapResult(completedSwap);
+                }
                 Map<String,Object> lockedSpare = wf.lockInstance(spareId);
+                if (!faulty.get("type_id").equals(lockedSpare.get("type_id")))
+                    throw new ApiError(422, "SPEC_INVALID", "应急换机仅限同型号（SPU 一致）备用机");
+                JsonNode checkoutProof = body.path("checkout_proof");
+                if (!checkoutProof.isObject()) throw ApiError.invalid();
+                List<String> evidence = wf.evidenceIds(checkoutProof);
+                String location = optText(checkoutProof, "location_description", 500);
+                if (evidence.isEmpty() && location == null)
+                    throw new ApiError(422, "GATE_EVIDENCE_REQUIRED", "备用机出库需总体照片或位置描述");
+                String today = today();
+                String end = faultyLine.get("planned_end").toString();
+                if (today.compareTo(end) > 0)
+                    throw new ApiError(422, "OUT_OF_BOOKING_WINDOW", "原借用周期已结束，请重新提交追加申请");
                 if (!"available".equals(lockedSpare.get("physical_status")))
                     throw new ApiError(409, "GATE_AVAILABILITY", "备用机当前不可出库");
                 wf.validateSelection(List.of(spareId), today, end, null);
@@ -244,9 +258,25 @@ class Handovers {
         return rows.isEmpty() ? null : rows.getFirst().get("record_id").toString();
     }
 
-    private boolean completedSwap(String lineId) {
-        return !db.queryForList(
-            "SELECT 1 FROM emergency_swap WHERE faulty_line_id=?", lineId).isEmpty();
+    /** Completed swap for a faulty line; the source of truth for idempotent replay. */
+    private Map<String,Object> swapFor(String faultyLineId) {
+        var rows = db.queryForList("""
+            SELECT swap_id,faulty_line_id,spare_line_id,spare_instance_id
+            FROM emergency_swap WHERE faulty_line_id=?
+            ORDER BY occurred_at DESC,swap_id DESC LIMIT 1
+            """, faultyLineId);
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    private Map<String,Object> swapResult(Map<String,Object> swap) {
+        Map<String,Object> result = new LinkedHashMap<>();
+        result.put("swap_id", swap.get("swap_id"));
+        result.put("faulty_line_id", swap.get("faulty_line_id"));
+        result.put("spare_line_id", swap.get("spare_line_id"));
+        result.put("spare_reservation_id", db.queryForObject(
+            "SELECT reservation_id FROM reservation WHERE line_id=?", String.class,
+            swap.get("spare_line_id")));
+        return result;
     }
 
     // ------------------------------------------------------------- return
