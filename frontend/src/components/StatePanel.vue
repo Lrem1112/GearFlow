@@ -88,10 +88,12 @@ function copy(): VariantCopy {
   </section>
 
   <section v-else class="state" :class="{ 'state--compact': compact }">
-    <span class="state__icon" :class="`state__icon--${variant}`" aria-hidden="true">
-      <AppIcon :name="copy().icon" :size="18" />
-    </span>
-    <h2 class="state__title">{{ title || copy().title }}</h2>
+    <div class="state__head">
+      <span class="state__icon" :class="`state__icon--${variant}`" aria-hidden="true">
+        <AppIcon :name="copy().icon" :size="18" />
+      </span>
+      <h2 class="state__title">{{ title || copy().title }}</h2>
+    </div>
     <p class="state__reason">{{ reason || copy().reason }}</p>
     <p class="state__next">{{ next || copy().next }}</p>
     <button
@@ -124,7 +126,14 @@ function copy(): VariantCopy {
   padding: var(--gf-space-lg);
 }
 
+.state__head {
+  display: flex;
+  align-items: center;
+  gap: var(--gf-space-md);
+}
+
 .state__icon {
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -133,7 +142,6 @@ function copy(): VariantCopy {
   border-radius: var(--gf-radius-sm);
   background-color: var(--gf-color-surface-soft);
   color: var(--gf-color-ink-secondary);
-  margin-bottom: var(--gf-space-xs);
 }
 
 .state__icon--error {

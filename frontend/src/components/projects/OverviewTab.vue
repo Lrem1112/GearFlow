@@ -1,16 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import StatusBadge from '@/components/StatusBadge.vue'
 import type { ProjectDetail } from '@/types/entities'
-import {
-  PROJECT_STATUS_LABELS,
-  PROJECT_STATUS_TONE,
-  REQUEST_STATUS_LABELS,
-  REQUEST_STATUS_TONE,
-  REQUEST_TYPE_LABELS,
-} from '@/types/labels'
-import { formatDateRange } from '@/utils/format'
 
 const props = defineProps<{
   detail: ProjectDetail
@@ -30,58 +21,28 @@ const memberNames = computed(() =>
     <table class="gf-table overview">
       <tbody>
         <tr>
-          <th scope="row">项目编号</th>
-          <td><span class="gf-code-chip">{{ project.project_code }}</span></td>
-        </tr>
-        <tr>
-          <th scope="row">项目名</th>
-          <td>{{ project.name }}</td>
-        </tr>
-        <tr>
-          <th scope="row">负责人</th>
-          <td>{{ leadName }}</td>
-        </tr>
-        <tr>
-          <th scope="row">档期</th>
-          <td><span class="gf-num">{{ formatDateRange(project.planned_start, project.planned_end) }}</span></td>
-        </tr>
-        <tr>
-          <th scope="row">成员数</th>
+          <th scope="row">项目成员</th>
           <td>
             <span class="overview__members gf-num">{{ detail.members.length }} 人</span>
             <span v-if="memberNames" class="overview__member-names">{{ memberNames }}</span>
           </td>
         </tr>
         <tr>
-          <th scope="row">项目状态</th>
+          <th scope="row">当前批次与进度</th>
           <td>
-            <StatusBadge
-              :tone="PROJECT_STATUS_TONE[project.project_status]"
-              :label="PROJECT_STATUS_LABELS[project.project_status]"
-            />
-          </td>
-        </tr>
-        <tr>
-          <th scope="row">申请状态</th>
-          <td>
-            <StatusBadge
-              v-if="currentRequest"
-              :tone="REQUEST_STATUS_TONE[currentRequest.request_status]"
-              :label="`${REQUEST_STATUS_LABELS[currentRequest.request_status]} · ${REQUEST_TYPE_LABELS[currentRequest.request_type]}`"
-            />
-            <span v-else class="gf-muted">本项目还没有申请</span>
             <span v-if="currentRequest" class="overview__request-code gf-mono">
               {{ currentRequest.request_id }}
             </span>
+            <span>{{ batchProgress }}</span>
           </td>
         </tr>
         <tr>
-          <th scope="row">当前批次进度</th>
-          <td>{{ batchProgress }}</td>
-        </tr>
-        <tr>
-          <th scope="row">下一步动作</th>
+          <th scope="row">下一步建议动作</th>
           <td>{{ detail.next_action }}</td>
+        </tr>
+        <tr v-if="project.description">
+          <th scope="row">项目简介</th>
+          <td>{{ project.description }}</td>
         </tr>
       </tbody>
     </table>
@@ -116,7 +77,7 @@ const memberNames = computed(() =>
 }
 
 .overview__request-code {
-  margin-left: var(--gf-space-sm);
+  margin-right: var(--gf-space-sm);
   color: var(--gf-color-ink-secondary);
 }
 

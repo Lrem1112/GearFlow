@@ -6,15 +6,13 @@ import StatusBadge from '@/components/StatusBadge.vue'
 import type { Batch, BorrowLineView } from '@/types/entities'
 import {
   CATEGORY_LABELS,
-  LEAD_CONFIRMATION_LABELS,
-  LEAD_CONFIRMATION_TONE,
   LINE_STATUS_LABELS,
   LINE_STATUS_TONE,
+  PHYSICAL_STATUS_LABELS,
   REQUEST_STATUS_LABELS,
   REQUEST_STATUS_TONE,
   REQUEST_TYPE_LABELS,
   REVIEW_RESULT_LABELS,
-  REVIEW_RESULT_TONE,
 } from '@/types/labels'
 import { formatDateRangeCompact, formatDateTime } from '@/utils/format'
 
@@ -85,6 +83,37 @@ function canCancel(batch: Batch, line: BorrowLineView): boolean {
   if (status !== 'approved' && status !== 'in_progress') return false
   return line.line_status === 'pending_review' || line.line_status === 'ready_for_checkout'
 }
+
+interface InlineReason {
+  tone: 'danger' | 'warning'
+  text: string
+}
+
+function inlineReason(batch: Batch, line: BorrowLineView): InlineReason | null {
+  if (line.line_status === 'cancelled' || batch.request.request_status !== 'pending_approval') {
+    return null
+  }
+  if (line.lead_confirmation === 'pending') {
+    return { tone: 'warning', text: '已发起调配，待负责人确认后可核查' }
+  }
+  if (line.lead_confirmation === 'rejected') {
+    return { tone: 'danger', text: '负责人已拒绝调配，需重新协调实例' }
+  }
+  const conflict = line.conflicts[0]
+  if (conflict) {
+    return {
+      tone: 'danger',
+      text: `与 ${conflict.project_name}（${formatDateRangeCompact(conflict.start_date, conflict.end_date)}）档期冲突`,
+    }
+  }
+  if (line.asset.physical_status !== 'available') {
+    return {
+      tone: 'danger',
+      text: `当前为${PHYSICAL_STATUS_LABELS[line.asset.physical_status]}，暂不可借用`,
+    }
+  }
+  return null
+}
 </script>
 
 <template>
@@ -101,8 +130,7 @@ function canCancel(batch: Batch, line: BorrowLineView): boolean {
         <col />
         <col class="review-table__col-category" />
         <col class="review-table__col-state" />
-        <col class="review-table__col-state" />
-        <col class="review-table__col-state" />
+        <col class="review-table__col-review" />
         <col class="review-table__col-dates" />
         <col class="review-table__col-actions" />
       </colgroup>
@@ -114,7 +142,6 @@ function canCancel(batch: Batch, line: BorrowLineView): boolean {
           <th scope="col">类别</th>
           <th scope="col">明细状态</th>
           <th scope="col">核查结果</th>
-          <th scope="col">负责人确认</th>
           <th scope="col">日期区间</th>
           <th scope="col" class="review-table__actions-head">操作</th>
         </tr>
@@ -122,7 +149,7 @@ function canCancel(batch: Batch, line: BorrowLineView): boolean {
 
       <tbody v-for="batch in batches" :key="batch.request.request_id">
         <tr class="review-table__group" :class="{ 'is-pending': isPending(batch) }">
-          <th :id="groupId(batch)" scope="colgroup" colspan="8">
+          <th :id="groupId(batch)" scope="colgroup" colspan="7">
             <div class="review-table__group-inner">
               <span class="gf-code-chip">{{ batch.request.request_id }}</span>
               <StatusBadge size="sm" tone="neutral" :label="REQUEST_TYPE_LABELS[batch.request.request_type]" />
@@ -154,6 +181,13 @@ function canCancel(batch: Batch, line: BorrowLineView): boolean {
             <span class="review-table__model" :title="line.asset.type_name">
               {{ line.asset.type_name }}
             </span>
+            <p
+              v-if="inlineReason(batch, line)"
+              class="review-table__inline-note"
+              :class="`is-${inlineReason(batch, line)?.tone}`"
+            >
+              {{ inlineReason(batch, line)?.text }}
+            </p>
           </td>
           <td class="review-table__category">{{ CATEGORY_LABELS[line.asset.category_code] }}</td>
           <td>
@@ -164,18 +198,13 @@ function canCancel(batch: Batch, line: BorrowLineView): boolean {
             />
           </td>
           <td>
-            <StatusBadge
-              size="sm"
-              :tone="REVIEW_RESULT_TONE[line.review_result]"
-              :label="REVIEW_RESULT_LABELS[line.review_result]"
-            />
-          </td>
-          <td>
-            <StatusBadge
-              size="sm"
-              :tone="LEAD_CONFIRMATION_TONE[line.lead_confirmation]"
-              :label="LEAD_CONFIRMATION_LABELS[line.lead_confirmation]"
-            />
+            <span
+              class="review-table__result"
+              :class="line.review_result === 'passed' ? 'is-passed' : 'is-unreviewed'"
+            >
+              <span class="review-table__result-dot" aria-hidden="true" />
+              {{ REVIEW_RESULT_LABELS[line.review_result] }}
+            </span>
           </td>
           <td class="review-table__dates gf-mono">
             {{ formatDateRangeCompact(line.planned_start, line.planned_end) }}
@@ -265,28 +294,32 @@ function canCancel(batch: Batch, line: BorrowLineView): boolean {
    with a 180px floor, the action column is fixed at the widest button group. */
 .review-table {
   width: 100%;
-  min-width: 1084px;
+  min-width: 940px;
   table-layout: fixed;
 }
 
 .review-table__col-code {
-  width: 128px;
+  width: 116px;
 }
 
 .review-table__col-category {
-  width: 88px;
+  width: 80px;
 }
 
 .review-table__col-state {
-  width: 96px;
+  width: 116px;
+}
+
+.review-table__col-review {
+  width: 88px;
 }
 
 .review-table__col-dates {
-  width: 168px;
+  width: 156px;
 }
 
 .review-table__col-actions {
-  width: 232px;
+  width: 204px;
 }
 
 .review-table__group th {
@@ -344,7 +377,10 @@ function canCancel(batch: Batch, line: BorrowLineView): boolean {
 }
 
 .review-table__row td {
-  height: var(--gf-table-row-height);
+  height: auto;
+  min-height: var(--gf-table-row-height);
+  padding-top: var(--gf-space-sm);
+  padding-bottom: var(--gf-space-sm);
 }
 
 .review-table__model {
@@ -354,6 +390,48 @@ function canCancel(batch: Batch, line: BorrowLineView): boolean {
   font-weight: var(--gf-weight-medium);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.review-table__inline-note {
+  margin-top: 2px;
+  font-size: var(--gf-text-badge);
+  line-height: 1.35;
+}
+
+.review-table__inline-note.is-danger {
+  color: var(--gf-color-danger);
+}
+
+.review-table__inline-note.is-warning {
+  color: var(--gf-color-warning-ink);
+}
+
+.review-table__result {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--gf-text-micro);
+  white-space: nowrap;
+}
+
+.review-table__result-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--gf-radius-pill);
+  background-color: var(--gf-color-ink-muted);
+}
+
+.review-table__result.is-passed {
+  color: var(--gf-color-success-ink);
+  font-weight: var(--gf-weight-medium);
+}
+
+.review-table__result.is-passed .review-table__result-dot {
+  background-color: var(--gf-color-success);
+}
+
+.review-table__result.is-unreviewed {
+  color: var(--gf-color-ink-secondary);
 }
 
 .review-table__category {
@@ -376,7 +454,7 @@ function canCancel(batch: Batch, line: BorrowLineView): boolean {
 
 .review-table__actions-head {
   background-color: var(--gf-color-surface-soft);
-  text-align: center;
+  text-align: right;
 }
 
 .review-table__row:hover .review-table__actions-cell {

@@ -142,6 +142,13 @@ onBeforeUnmount(close)
   color: var(--gf-color-primary-ink);
 }
 
+@media (max-width: 768px) {
+  .acc-tip__trigger {
+    min-height: var(--gf-control-height-touch);
+    padding: 0 var(--gf-space-md);
+  }
+}
+
 .acc-tip__panel {
   position: fixed;
   z-index: 50;

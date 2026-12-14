@@ -28,6 +28,7 @@ import type {
 } from '@/types/entities'
 import type { StateVariant } from '@/types/ui'
 import { isConflictError } from '@/utils/errorCopy'
+import { formatDateRangeCompact } from '@/utils/format'
 import {
   LINE_STATUS_LABELS,
   LINE_STATUS_TONE,
@@ -94,10 +95,6 @@ const checkoutEntries = computed(() =>
 )
 const returnEntries = computed(() =>
   entries.value.filter((entry) => entry.line.line_status === 'checked_out'),
-)
-/** Devices the lead already declared for return; P4 receives them. */
-const declaredReturnCount = computed(
-  () => returnEntries.value.filter((entry) => entry.line.return_declaration).length,
 )
 const checkoutGroups = computed<CheckoutGroup[]>(() => {
   const groups = new Map<string, CheckoutGroup>()
@@ -323,7 +320,7 @@ const checkoutGaps = computed<string[]>(() => {
       `${pickedBlockedByNote.value.length} 件有差异备注且未确认负责人接受，本次保持「待出库」`,
     )
   }
-  if (!proofReady.value) gaps.push('总体照片或位置描述（二选一）')
+  if (!proofReady.value) gaps.push('总体照片或位置描述')
   return gaps
 })
 
@@ -351,6 +348,7 @@ function togglePickGroup(group: CheckoutGroup): void {
 /* ---------------- 写操作 ---------------- */
 
 const busy = ref(false)
+const attemptedSubmit = ref(false)
 const formError = ref('')
 const notice = ref('')
 
@@ -488,6 +486,7 @@ async function submitEmergencySwap(): Promise<void> {
 
 async function submitCheckout(): Promise<void> {
   if (busy.value || readOnly.value) return
+  attemptedSubmit.value = true
   formError.value = ''
   notice.value = ''
   const readyLines = checkoutReady.value
@@ -528,6 +527,7 @@ async function submitCheckout(): Promise<void> {
     photos.value = []
     locationText.value = ''
     noteOpen.value = null
+    attemptedSubmit.value = false
     await resource.load()
   } catch (caught) {
     const error = toApiError(caught)
@@ -586,15 +586,10 @@ async function submitCheckout(): Promise<void> {
             />
             <StatusBadge tone="success" :label="`待出库 ${checkoutEntries.length}`" />
             <StatusBadge tone="info" :label="`已出库 ${returnEntries.length}`" />
-            <StatusBadge
-              v-if="declaredReturnCount"
-              tone="warning"
-              :label="`已申请归还 ${declaredReturnCount}`"
-            />
           </template>
           <template #meta>
             <span>负责人 <strong>{{ leadName }}</strong></span>
-            <span class="gf-mono">{{ project.planned_start }} → {{ project.planned_end }}</span>
+            <span class="gf-mono">{{ formatDateRangeCompact(project.planned_start, project.planned_end) }}</span>
           </template>
           <template #actions>
             <RouterLink class="gf-btn gf-btn--sm" :to="`/projects?id=${project.project_id}`">
@@ -723,7 +718,7 @@ async function submitCheckout(): Promise<void> {
                         </td>
                         <td>{{ entry.line.asset.storage_location }}</td>
                         <td class="gf-mono">
-                          {{ entry.line.planned_start }} → {{ entry.line.planned_end }}
+                          {{ formatDateRangeCompact(entry.line.planned_start, entry.line.planned_end) }}
                         </td>
                         <td v-if="!readOnly">
                           <button
@@ -816,8 +811,8 @@ async function submitCheckout(): Promise<void> {
                     </div>
                     <div>
                       <dt>档期</dt>
-                      <dd class="gf-mono">
-                        {{ entry.line.planned_start }} → {{ entry.line.planned_end }}
+                      <dd class="gf-mono p9__card-date">
+                        {{ formatDateRangeCompact(entry.line.planned_start, entry.line.planned_end) }}
                       </dd>
                     </div>
                   </dl>
@@ -905,23 +900,30 @@ async function submitCheckout(): Promise<void> {
           </template>
         </section>
 
-        <section
+        <details
           v-if="returnEntries.length"
           id="p9-panel-swap"
-          class="p9__panel p9__swap-section"
-          aria-labelledby="p9-swap-title"
+          class="p9__panel p9__swap-section p9__swap-details"
         >
-          <header class="p9__group-head">
-            <h2 id="p9-swap-title" class="gf-section-title">
+          <summary class="p9__swap-summary">
+            <span class="gf-section-title" id="p9-swap-title">
               已出库设备 · 现场应急换机
               <span class="p9__group-meta">共 {{ returnEntries.length }} 件在借</span>
-            </h2>
-            <p class="p9__hint">
-              现场发现已出库设备故障时，可由非本项目负责人库管员办理同型号备用机应急替换。
-            </p>
-          </header>
+            </span>
+            <AppIcon name="chevron-down" :size="16" class="p9__swap-chevron" />
+          </summary>
 
-          <div class="p9__table-region" role="region" aria-label="已出库设备列表" tabindex="0">
+          <p class="p9__hint">
+            现场发现已出库设备故障时，可由非本项目负责人库管员办理同型号备用机应急替换。
+          </p>
+
+          <div
+            v-if="!narrow"
+            class="p9__table-region"
+            role="region"
+            aria-label="已出库设备列表"
+            tabindex="0"
+          >
             <table class="gf-table p9__table">
               <thead>
                 <tr>
@@ -939,7 +941,7 @@ async function submitCheckout(): Promise<void> {
                   <td class="gf-mono">{{ entry.line.asset.serial_number }}</td>
                   <td>{{ entry.line.asset.type_name }}</td>
                   <td class="gf-mono">
-                    {{ entry.line.planned_start }} → {{ entry.line.planned_end }}
+                    {{ formatDateRangeCompact(entry.line.planned_start, entry.line.planned_end) }}
                   </td>
                   <td>
                     <StatusBadge
@@ -965,7 +967,49 @@ async function submitCheckout(): Promise<void> {
               </tbody>
             </table>
           </div>
-        </section>
+
+          <ul v-else class="p9__cards">
+            <li v-for="entry in returnEntries" :key="entry.line.line_id" class="p9__card">
+              <div class="p9__card-head">
+                <span class="p9__card-code gf-mono">{{ entry.line.asset.asset_code }}</span>
+                <StatusBadge
+                  v-if="entry.line.return_declaration"
+                  tone="info"
+                  label="已申请归还"
+                  size="sm"
+                />
+                <span v-else class="gf-muted">使用中</span>
+              </div>
+              <dl class="p9__card-meta">
+                <div>
+                  <dt>型号</dt>
+                  <dd>{{ entry.line.asset.type_name }}</dd>
+                </div>
+                <div>
+                  <dt>出厂 SN</dt>
+                  <dd class="gf-mono">{{ entry.line.asset.serial_number }}</dd>
+                </div>
+                <div>
+                  <dt>档期</dt>
+                  <dd class="gf-mono p9__card-date">
+                    {{ formatDateRangeCompact(entry.line.planned_start, entry.line.planned_end) }}
+                  </dd>
+                </div>
+              </dl>
+              <div v-if="!readOnly" class="p9__card-actions">
+                <button
+                  type="button"
+                  class="gf-btn gf-btn--sm"
+                  :disabled="Boolean(swapDisabledReason(entry))"
+                  :title="swapDisabledReason(entry) || undefined"
+                  @click="openSwapDialog(entry)"
+                >
+                  应急换机
+                </button>
+              </div>
+            </li>
+          </ul>
+        </details>
 
       </div>
 
@@ -1086,8 +1130,12 @@ async function submitCheckout(): Promise<void> {
               （含差异备注 <strong class="gf-num">{{ readyNoteCount }}</strong> 件）</template
             >
           </p>
-          <p v-if="checkoutGaps.length" class="p9__actions-gaps">
-            还缺：{{ checkoutGaps.join('；') }}
+          <p
+            v-if="checkoutGaps.length"
+            class="p9__actions-gaps"
+            :class="{ 'is-error': attemptedSubmit || Boolean(formError) }"
+          >
+            还需：{{ checkoutGaps.join('；') }}
           </p>
         </div>
         <button
@@ -1215,6 +1263,7 @@ async function submitCheckout(): Promise<void> {
 }
 
 .p9__group-meta {
+  margin-left: var(--gf-space-xs);
   font-size: var(--gf-text-micro);
   font-weight: var(--gf-weight-regular);
   color: var(--gf-color-ink-secondary);
@@ -1416,6 +1465,10 @@ async function submitCheckout(): Promise<void> {
   overflow-wrap: anywhere;
 }
 
+.p9__card-date {
+  white-space: nowrap;
+}
+
 .p9__card-block {
   display: flex;
   align-items: flex-start;
@@ -1535,6 +1588,10 @@ async function submitCheckout(): Promise<void> {
 
 .p9__actions-gaps {
   font-size: var(--gf-text-micro);
+  color: var(--gf-color-ink-secondary);
+}
+
+.p9__actions-gaps.is-error {
   color: var(--gf-color-danger);
 }
 
@@ -1556,7 +1613,22 @@ async function submitCheckout(): Promise<void> {
 
 @media (max-width: 767px) {
   .p9 {
-    padding-top: var(--gf-space-lg);
+    gap: var(--gf-space-sm);
+    padding-top: var(--gf-space-md);
+  }
+
+  .p9__panel {
+    gap: var(--gf-space-md);
+    padding-top: var(--gf-space-md);
+  }
+
+  .p9__cards {
+    gap: var(--gf-space-sm);
+  }
+
+  .p9__card {
+    gap: 6px;
+    padding: var(--gf-space-sm) var(--gf-space-md);
   }
 
   /* Keep the last row (including an open difference note) scrollable above the
@@ -1571,8 +1643,8 @@ async function submitCheckout(): Promise<void> {
     z-index: 5;
     flex-direction: column;
     align-items: stretch;
-    gap: var(--gf-space-sm);
-    padding: var(--gf-space-sm) 0 calc(var(--gf-space-sm) + env(safe-area-inset-bottom));
+    gap: 6px;
+    padding: var(--gf-space-xs) 0 calc(var(--gf-space-xs) + env(safe-area-inset-bottom));
   }
 
   .p9__actions.is-static {
@@ -1648,6 +1720,30 @@ async function submitCheckout(): Promise<void> {
 .p9__swap-section {
   border-top: var(--gf-border-width) solid var(--gf-color-hairline);
   padding-top: var(--gf-space-lg);
+}
+
+.p9__swap-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gf-space-sm);
+  min-height: var(--gf-control-height);
+  cursor: pointer;
+  list-style: none;
+}
+
+.p9__swap-summary::-webkit-details-marker {
+  display: none;
+}
+
+.p9__swap-chevron {
+  flex: none;
+  color: var(--gf-color-ink-secondary);
+  transition: transform var(--gf-duration-fast) var(--gf-ease-out);
+}
+
+.p9__swap-details[open] .p9__swap-chevron {
+  transform: rotate(180deg);
 }
 
 .p9__swap-form {

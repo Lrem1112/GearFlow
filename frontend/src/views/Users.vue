@@ -244,10 +244,12 @@ async function submit(): Promise<void> {
         </TableRegion>
       </section>
 
-      <section class="users__card" aria-labelledby="users-roles-title">
-        <header class="users__card-head">
-          <h2 id="users-roles-title" class="gf-section-title">全局角色说明</h2>
-        </header>
+      <details class="users__card users__roles-details">
+        <summary class="users__roles-summary">
+          <span id="users-roles-title" class="gf-section-title">全局角色说明</span>
+          <span class="users__roles-hint">点击展开各角色模块范围与权限边界</span>
+          <AppIcon name="chevron-down" :size="16" class="users__roles-chevron" />
+        </summary>
 
         <TableRegion label="全局角色说明表" flat>
           <table class="gf-table users__table users__roles-table">
@@ -277,7 +279,7 @@ async function submit(): Promise<void> {
             </tbody>
           </table>
         </TableRegion>
-      </section>
+      </details>
     </template>
 
     <Drawer v-model="drawerOpen" :title="drawerTitle" :description="drawerDesc" width="520px">
@@ -483,6 +485,37 @@ async function submit(): Promise<void> {
 
 .users__roles-table td:nth-child(3) {
   min-width: 280px;
+}
+
+.users__roles-details {
+  gap: var(--gf-space-md);
+}
+
+.users__roles-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--gf-space-md);
+  cursor: pointer;
+  list-style: none;
+}
+
+.users__roles-summary::-webkit-details-marker {
+  display: none;
+}
+
+.users__roles-hint {
+  font-size: var(--gf-text-micro);
+  color: var(--gf-color-ink-secondary);
+}
+
+.users__roles-chevron {
+  margin-left: auto;
+  color: var(--gf-color-ink-secondary);
+  transition: transform var(--gf-duration-fast) var(--gf-ease-out);
+}
+
+.users__roles-details[open] .users__roles-chevron {
+  transform: rotate(180deg);
 }
 
 /* ---------- Drawer ---------- */

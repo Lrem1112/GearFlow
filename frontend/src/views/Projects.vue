@@ -51,8 +51,6 @@ import {
   DAMAGE_SEVERITY_LABELS,
   DAMAGE_SEVERITY_TONE,
   HANDOVER_KIND_LABELS,
-  INBOX_KIND_LABELS,
-  INBOX_KIND_TONE,
   INSPECTION_RESULT_LABELS,
   INSPECTION_RESULT_TONE,
   LINE_STATUS_LABELS,
@@ -361,7 +359,7 @@ const batchProgress = computed(() => {
 
 const VALID_TABS = new Set(['overview', 'requests', 'lines', 'handover', 'timeline'])
 const activeTab = ref(
-  typeof route.query.tab === 'string' && VALID_TABS.has(route.query.tab) ? route.query.tab : 'overview',
+  typeof route.query.tab === 'string' && VALID_TABS.has(route.query.tab) ? route.query.tab : 'lines',
 )
 watch(
   () => route.query.tab,
@@ -378,6 +376,25 @@ const tabs = computed(() => [
   { id: 'handover', label: '交接与验收' },
   { id: 'timeline', label: '时间线' },
 ])
+
+const primaryProjectAction = computed(() => {
+  if (isLead.value && !narrow.value) {
+    if (detail.value?.project.project_status === 'draft') return 'draft'
+    if (canAppend.value) return 'append'
+    if (detail.value?.project.project_status !== 'archived' && returnableLines.value.length > 0) {
+      return 'return'
+    }
+    if (
+      rejectedRequest.value &&
+      !pendingBatch.value &&
+      detail.value?.project.project_status !== 'archived'
+    ) {
+      return 'reopen'
+    }
+  }
+  if (managerNonMember.value && !narrow.value) return 'review'
+  return null
+})
 
 const editReasonId = useId()
 
@@ -1112,7 +1129,7 @@ const narrow = useNarrow()
           <RouterLink
             v-if="!narrow"
             to="/projects/new"
-            class="gf-btn gf-btn--primary gf-btn--sm"
+            class="gf-btn gf-btn--sm"
             data-testid="p6-new"
           >
             <AppIcon name="plus" :size="14" />
@@ -1157,55 +1174,6 @@ const narrow = useNarrow()
               </li>
             </ul>
             <p v-else class="p6__group-empty">没有你参与的项目。</p>
-          </section>
-
-          <section class="p6__group">
-            <h2 class="p6__group-title">
-              <span>待我确认</span>
-              <span class="p6__count gf-num">{{ inboxItems.length }}</span>
-            </h2>
-            <ul v-if="inboxItems.length" class="p6__items">
-              <li v-for="item in inboxItems" :key="item.inbox_id">
-                <button
-                  v-if="!narrow"
-                  type="button"
-                  class="p6__inbox"
-                  @click="openInboxItem(item)"
-                >
-                  <span class="p6__inbox-top">
-                    <StatusBadge
-                      :tone="INBOX_KIND_TONE[item.kind]"
-                      :label="INBOX_KIND_LABELS[item.kind]"
-                      size="sm"
-                    />
-                    <span class="p6__inbox-time gf-num">
-                      {{ formatDateTime(item.created_at) }}
-                    </span>
-                  </span>
-                  <span class="p6__inbox-summary">{{ item.summary }}</span>
-                  <span class="p6__inbox-detail">{{ item.detail }}</span>
-                  <span class="p6__inbox-go">
-                    去确认
-                    <AppIcon name="arrow-right" :size="14" />
-                  </span>
-                </button>
-                <div v-else class="p6__inbox is-static">
-                  <span class="p6__inbox-top">
-                    <StatusBadge
-                      :tone="INBOX_KIND_TONE[item.kind]"
-                      :label="INBOX_KIND_LABELS[item.kind]"
-                      size="sm"
-                    />
-                    <span class="p6__inbox-time gf-num">
-                      {{ formatDateTime(item.created_at) }}
-                    </span>
-                  </span>
-                  <span class="p6__inbox-summary">{{ item.summary }}</span>
-                  <span class="p6__inbox-detail">{{ item.detail }}</span>
-                </div>
-              </li>
-            </ul>
-            <p v-else class="p6__group-empty">没有待你确认的变更。</p>
           </section>
 
           <section class="p6__group">
@@ -1272,7 +1240,7 @@ const narrow = useNarrow()
           <template v-else-if="detail">
             <header class="p6__detail-head">
               <div class="p6__detail-title">
-                <h2 class="gf-display">{{ detail.project.name }}</h2>
+                <h2 class="p6__detail-name">{{ detail.project.name }}</h2>
                 <span class="gf-code-chip">{{ detail.project.project_code }}</span>
                 <StatusBadge
                   :tone="PROJECT_STATUS_TONE[detail.project.project_status]"
@@ -1341,7 +1309,8 @@ const narrow = useNarrow()
                       path: '/projects/new',
                       query: { project: detail.project.project_id },
                     }"
-                    class="gf-btn gf-btn--primary gf-btn--sm"
+                    class="gf-btn gf-btn--sm"
+                    :class="{ 'gf-btn--primary': primaryProjectAction === 'draft' }"
                   >
                     <AppIcon name="plus" :size="14" />
                     继续填报
@@ -1352,7 +1321,8 @@ const narrow = useNarrow()
                       path: '/projects/new',
                       query: { project: detail.project.project_id, mode: 'append' },
                     }"
-                    class="gf-btn gf-btn--primary gf-btn--sm"
+                    class="gf-btn gf-btn--sm"
+                    :class="{ 'gf-btn--primary': primaryProjectAction === 'append' }"
                     data-testid="p6-append"
                   >
                     <AppIcon name="plus" :size="14" />
@@ -1367,6 +1337,7 @@ const narrow = useNarrow()
                     "
                     type="button"
                     class="gf-btn gf-btn--sm"
+                    :class="{ 'gf-btn--primary': primaryProjectAction === 'return' }"
                     data-testid="p6-return"
                     @click="openReturn"
                   >
@@ -1388,6 +1359,7 @@ const narrow = useNarrow()
                     v-if="rejectedRequest && !pendingBatch && detail.project.project_status !== 'archived' && !narrow"
                     type="button"
                     class="gf-btn gf-btn--sm"
+                    :class="{ 'gf-btn--primary': primaryProjectAction === 'reopen' }"
                     :disabled="reopening"
                     @click="doReopen(rejectedRequest.request_id)"
                   >
@@ -1417,6 +1389,7 @@ const narrow = useNarrow()
                   v-if="managerNonMember && !narrow"
                   :to="{ path: '/admin/review', query: { project: detail.project.project_id } }"
                   class="gf-btn gf-btn--sm"
+                  :class="{ 'gf-btn--primary': primaryProjectAction === 'review' }"
                 >
                   前往项目审批
                   <AppIcon name="arrow-right" :size="14" />
@@ -1877,9 +1850,8 @@ const narrow = useNarrow()
   padding-bottom: var(--gf-space-xs);
   border-bottom: var(--gf-border-width) solid var(--gf-color-hairline);
   color: var(--gf-color-ink-secondary);
-  font-size: var(--gf-text-badge);
+  font-size: var(--gf-text-micro);
   font-weight: var(--gf-weight-semibold);
-  letter-spacing: var(--gf-tracking-badge);
 }
 
 .p6__count {
@@ -1999,6 +1971,14 @@ const narrow = useNarrow()
   flex-wrap: wrap;
   align-items: center;
   gap: var(--gf-space-sm);
+}
+
+.p6__detail-name {
+  font-size: 1.25rem;
+  line-height: 1.3;
+  letter-spacing: var(--gf-tracking-title);
+  font-weight: var(--gf-weight-semibold);
+  color: var(--gf-color-ink);
 }
 
 .p6__detail-desc {

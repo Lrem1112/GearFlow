@@ -305,14 +305,26 @@ svg {
   filter: brightness(0.94);
 }
 
+.gf-btn--danger-outline {
+  background-color: var(--gf-color-surface);
+  border-color: var(--gf-color-danger-border);
+  color: var(--gf-color-danger);
+}
+
+.gf-btn--danger-outline:hover:not(:disabled) {
+  background-color: var(--gf-color-danger-bg);
+  border-color: var(--gf-color-danger);
+}
+
 .gf-btn--quiet {
   border-color: transparent;
-  background-color: transparent;
-  color: var(--gf-color-ink-secondary);
+  background-color: var(--gf-color-surface-soft);
+  color: var(--gf-color-ink);
 }
 
 .gf-btn--quiet:hover:not(:disabled) {
-  background-color: var(--gf-color-surface-soft);
+  background-color: var(--gf-color-neutral-bg);
+  border-color: var(--gf-color-hairline);
   color: var(--gf-color-ink);
 }
 
@@ -504,6 +516,12 @@ svg {
   line-height: var(--gf-leading-code);
   color: var(--gf-color-ink);
   white-space: nowrap;
+}
+
+.gf-table td .gf-code-chip {
+  padding: 0;
+  border: 0;
+  background-color: transparent;
 }
 
 /* ---------- Responsive baseline (desktop 1440 is the design base) ---------- */

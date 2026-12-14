@@ -7,7 +7,7 @@ import Drawer from '@/components/Drawer.vue'
 import StatePanel from '@/components/StatePanel.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import TableRegion from '@/components/static/TableRegion.vue'
-import { listAccounts, listAssets, listBatches, listProjects } from '@/api'
+import { getAdminOverview, isApiError, listAccounts, listAssets, listBatches, listProjects } from '@/api'
 import { useResource } from '@/composables/useResource'
 import { useUiStore } from '@/stores/ui'
 import type {
@@ -106,13 +106,23 @@ function dayDiff(from: string, to: string): number {
  */
 async function loadDashboard(): Promise<DashboardData> {
   const today = ui.today
-  const [projects, assets, users] = await Promise.all([
+  const [, projects, assets, users] = await Promise.all([
+    getAdminOverview(),
     listProjects({ role: 'all' }),
     listAssets(),
     listAccounts(),
   ])
-  const groups = await Promise.all(projects.map((project) => listBatches(project.project_id)))
-  const batches = groups.flat()
+  const settled = await Promise.allSettled(
+    projects.map((project) => listBatches(project.project_id)),
+  )
+  const batches: Batch[] = []
+  for (const outcome of settled) {
+    if (outcome.status === 'fulfilled') {
+      batches.push(...outcome.value)
+    } else if (!isApiError(outcome.reason) || outcome.reason.code !== 'FORBIDDEN') {
+      throw outcome.reason
+    }
+  }
   const byId = new Map<string, Project>()
   for (const project of projects) byId.set(project.project_id, project)
 
@@ -316,17 +326,6 @@ function startLabel(row: NearRow): string {
     <header class="dash__head">
       <div class="dash__titles">
         <h1 class="gf-display">管理员总览</h1>
-        <p class="dash__sub">设备库管理员</p>
-      </div>
-      <div class="dash__head-actions">
-        <RouterLink class="gf-btn" to="/admin/assets">
-          <AppIcon name="box" :size="14" />
-          资产台账
-        </RouterLink>
-        <RouterLink class="gf-btn" to="/projects">
-          <AppIcon name="inbox" :size="14" />
-          项目
-        </RouterLink>
       </div>
     </header>
 
