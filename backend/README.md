@@ -1,6 +1,6 @@
 # GearFlow 后端
 
-Java 21、Spring Boot 4.1.3、Spring MVC、JDBC、Flyway、MySQL 8.4。与 #36 的同源 /api 契约对齐。当前提供认证基础，不含账号管理写接口。
+Java 21、Spring Boot 4.1.3、Spring MVC、JDBC、Flyway、MySQL 8.4。与 #36 的同源 /api 契约对齐。当前提供认证、资产管理和资产照片接口，不含账号管理写接口。
 
 ## 本地运行
 
@@ -21,3 +21,41 @@ docker compose logs -f app
 - GET /api/auth/csrf 补发令牌。GET /api/auth/me 恢复登录态。GET /api/accounts 列出启用账号。POST /api/auth/logout 注销。
 - 会话存于 MySQL，空闲 30 分钟失效。新控制器通过 @RequestAttribute("actor") 获取当前用户并检查业务权限。
 - 在隔离的本机 HTTP 环境中，将首次启动密码设置到当前终端的 BOOTSTRAP_PASSWORD 环境变量，执行 python tests/smoke.py。脚本仅使用 Python 3 标准库，检查登录、令牌轮换、未授权访问和退出。
+
+## 资产模块联调
+
+本模块对应 #36 的 Assets 分组。所有请求需要会话。写入资产、规格、配件和复核记录需要 equipment_manager 权限。业务写请求使用 UUID v4 格式的 Idempotency-Key，同一意图重试时保留原键。相同键、不同参数或目标将返回 409。配件删除兼容契约中未带键的调用。规格比对是只读 POST，仅检查登录和 CSRF。
+
+### 从空库开始
+
+空库不预置型号或设备。联调时可在 backend 目录执行以下命令，导入来自 #38 前端示例的 11 条型号。已有型号不会被覆盖。示例规格只用于功能测试。
+
+```sh
+docker compose cp tests/catalog.sql db:/tmp/catalog.sql
+docker compose exec db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -ugearflow gearflow < /tmp/catalog.sql'
+```
+
+1. GET /api/equipment-types 选择型号。POST /api/files 使用 multipart 字段 file 和 purpose=baseline 上传 JPEG 或 PNG（最大 5 MB、2400 万像素）。返回 evidence_id。未绑定照片限上传者读取和绑定，有效期 24 小时。已绑定照片仅器材管理员读取。私有卷路径为 /app/private-evidence。
+2. POST /api/assets 传 asset_code、type_id、storage_location、condition、serial_number、note、evidence_id。与 #38 保持一致，入库需要外观图。GET /api/assets/{asset_code} 查询详情，后续写操作使用 instance_id。编号和序列号唯一，设备弃用后保留。
+3. 变更设备状态时带上 version 对应的 expected_version，更新型号规格时带上 spec_revision 对应的 expected_revision。后台在实例锁内复核状态和传入的版本。损坏登记可绑定 purpose=damage_closeup 的照片。
+4. 维修完成只更新物理状态。GET /api/disruptions?status=open 列出待复核记录。POST /api/disruptions/{id}/review-recovery 逐条检查设备状态、预约有效性、结束日期和闭区间冲突。
+
+### 跨模块接入点
+
+- 审批通过时由审批模块写入 reservation。按 instance_id 排序锁定 equipment_instance，再校验档期和写入预约。此表的 valid 状态表示已审批待出库，checked_out 表示已出库，released 不占用档期。
+- 交接模块在同一事务锁定实例后调用 Disruptions.assertNotBlocked(lineId)，另行检查日期及物理状态，出库时复制 accessory 为快照。取消预约更新为 released 后调用 closeOnCancel。损坏验收和遗失调用 markAffected，事件名分别为 damage_inspection 和 loss。
+- 收件箱可读 disruption_inbox 视图，按 user_id 过滤。当前资产详情中 handovers 和 inspections 等待交接及验收模块接入，暂为空数组。文件接口仅实现资产用途。未绑定的过期文件已禁止读取和绑定，磁盘清理需接入统一清理任务。
+
+### 验证
+
+Maven test 运行规格单元测试。真实接口测试只在隔离的本地 Compose 项目执行，须在终端设置 DB_PASSWORD、BOOTSTRAP_PASSWORD、COOKIE_SECURE=false 及独立的 COMPOSE_PROJECT_NAME=gfaccept，确保本机 8080 端口空闲。使用测试专用密码。
+
+```sh
+docker compose up --build -d
+# 等待 /actuator/health 返回 UP
+python tests/smoke.py
+python tests/assets.py
+docker compose down
+```
+
+资产测试会导入型号、写入设备和模拟预约，并创建临时成员账号测试权限和停用行为，测试结束后移除该账号。不得连接共享库或生产库。

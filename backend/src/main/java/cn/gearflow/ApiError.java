@@ -36,6 +36,8 @@ class ApiErrors {
         String id = UUID.randomUUID().toString();
         ApiError error = switch (e) {
             case ApiError a -> a;
+            case org.springframework.web.multipart.MaxUploadSizeExceededException x ->
+                new ApiError(413,"PAYLOAD_TOO_LARGE","图片不得超过 5 MB");
             case HttpMessageNotReadableException x -> ApiError.invalid();
             case MethodArgumentNotValidException x -> ApiError.invalid();
             case NoResourceFoundException x -> new ApiError(404,"NOT_FOUND","资源不存在");
