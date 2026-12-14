@@ -246,8 +246,9 @@ async function submit(): Promise<void> {
 
       <details class="users__card users__roles-details">
         <summary class="users__roles-summary">
-          <span id="users-roles-title" class="gf-section-title">全局角色说明</span>
-          <span class="users__roles-hint">点击展开各角色模块范围与权限边界</span>
+          <h2 class="gf-section-title">全局角色说明</h2>
+          <span class="users__roles-hint users__roles-hint--closed">点击展开各角色模块范围与权限边界</span>
+          <span class="users__roles-hint users__roles-hint--open">点击收起角色权限说明</span>
           <AppIcon name="chevron-down" :size="16" class="users__roles-chevron" />
         </summary>
 
@@ -506,6 +507,18 @@ async function submit(): Promise<void> {
 .users__roles-hint {
   font-size: var(--gf-text-micro);
   color: var(--gf-color-ink-secondary);
+}
+
+.users__roles-hint--open {
+  display: none;
+}
+
+.users__roles-details[open] .users__roles-hint--closed {
+  display: none;
+}
+
+.users__roles-details[open] .users__roles-hint--open {
+  display: inline;
 }
 
 .users__roles-chevron {

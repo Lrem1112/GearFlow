@@ -141,7 +141,7 @@ withDefaults(
   }
 
   .op-head__title {
-    font-size: 1.25rem;
+    font-size: var(--gf-text-heading);
     line-height: 1.25;
   }
 

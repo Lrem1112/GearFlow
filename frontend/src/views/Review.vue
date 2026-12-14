@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import AppIcon from '@/components/AppIcon.vue'
@@ -81,11 +81,54 @@ const ready = computed(() => resource.ready.value)
 const empty = computed(() => resource.empty.value)
 
 const descExpanded = ref(false)
+const descEl = ref<HTMLElement | null>(null)
+const descOverflow = ref(false)
+let descObserver: ResizeObserver | null = null
+
+function measureDescOverflow(): void {
+  const el = descEl.value
+  if (!el || descExpanded.value) return
+  descOverflow.value = el.scrollWidth > el.clientWidth + 1
+}
+
+watch(
+  descEl,
+  (el) => {
+    descObserver?.disconnect()
+    descObserver = null
+    if (!el) {
+      descOverflow.value = false
+      return
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      descObserver = new ResizeObserver(() => measureDescOverflow())
+      descObserver.observe(el)
+    }
+    void nextTick().then(measureDescOverflow)
+  },
+  { flush: 'post' },
+)
+
+watch(
+  [() => project.value?.description, descExpanded],
+  async () => {
+    if (descExpanded.value) return
+    await nextTick()
+    measureDescOverflow()
+  },
+  { flush: 'post' },
+)
+
+onBeforeUnmount(() => {
+  descObserver?.disconnect()
+  descObserver = null
+})
 
 watch(projectId, (next, previous) => {
   if (next === previous) return
   feedback.value = null
   descExpanded.value = false
+  descOverflow.value = false
   void resource.load()
 })
 
@@ -708,13 +751,20 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
           </span>
           <template v-if="project.description">
             <span class="review-meta__sep" aria-hidden="true">·</span>
-            <span class="review-meta__desc" :class="{ 'is-expanded': descExpanded }" :title="project.description">
+            <span
+              ref="descEl"
+              class="review-meta__desc"
+              :class="{ 'is-expanded': descExpanded }"
+              :title="project.description"
+            >
               {{ project.description }}
             </span>
             <button
-              v-if="project.description.length > 28"
+              v-if="descExpanded || descOverflow"
               type="button"
               class="review-meta__toggle"
+              data-testid="review-desc-toggle"
+              :aria-expanded="descExpanded"
               @click="descExpanded = !descExpanded"
             >
               {{ descExpanded ? '收起' : '展开介绍' }}

@@ -183,9 +183,14 @@ const noteOpen = ref<string | null>(null)
 
 watch(
   projectId,
-  (id) => {
+  (id, previous) => {
     checkoutPicked.value = []
     noteOpen.value = null
+    if (previous !== undefined) {
+      attemptedSubmit.value = false
+      formError.value = ''
+      notice.value = ''
+    }
     for (const key of Object.keys(accepted)) delete accepted[key]
     if (id) void resource.load()
   },
@@ -491,7 +496,14 @@ async function submitCheckout(): Promise<void> {
   notice.value = ''
   const readyLines = checkoutReady.value
   if (!readyLines.length) {
-    formError.value = '没有可出库的明细：请勾选并核对编号，或补上总体照片 / 位置描述。'
+    formError.value = '请先勾选并核对至少一件可出库设备。'
+    return
+  }
+  if (!proofReady.value) {
+    formError.value =
+      proofMode.value === 'photo'
+        ? '请先上传至少一张总体交接照片，或切换为位置描述。'
+        : '请先填写出库位置或交接说明，或切换为拍照留证。'
     return
   }
   busy.value = true
@@ -906,10 +918,10 @@ async function submitCheckout(): Promise<void> {
           class="p9__panel p9__swap-section p9__swap-details"
         >
           <summary class="p9__swap-summary">
-            <span class="gf-section-title" id="p9-swap-title">
+            <h2 class="gf-section-title">
               已出库设备 · 现场应急换机
               <span class="p9__group-meta">共 {{ returnEntries.length }} 件在借</span>
-            </span>
+            </h2>
             <AppIcon name="chevron-down" :size="16" class="p9__swap-chevron" />
           </summary>
 
@@ -1142,7 +1154,8 @@ async function submitCheckout(): Promise<void> {
           type="button"
           class="gf-btn gf-btn--primary p9__submit"
           data-testid="p9-checkout-submit"
-          :disabled="busy || checkoutReady.length === 0 || !proofReady"
+          :disabled="busy"
+          :aria-disabled="checkoutReady.length === 0 || !proofReady ? 'true' : undefined"
           @click="submitCheckout"
         >
           {{ busy ? '提交中…' : '确认交接出库' }}
@@ -1597,6 +1610,17 @@ async function submitCheckout(): Promise<void> {
 
 .p9__submit {
   flex: none;
+}
+
+.p9__submit[aria-disabled='true'] {
+  background-color: var(--gf-color-surface-soft);
+  border-color: var(--gf-color-hairline-strong);
+  color: var(--gf-color-ink-secondary);
+}
+
+.p9__submit[aria-disabled='true']:hover:not(:disabled) {
+  background-color: var(--gf-color-neutral-bg);
+  border-color: var(--gf-color-hairline-strong);
 }
 
 @media (max-width: 1023px) {

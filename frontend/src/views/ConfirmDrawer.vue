@@ -316,7 +316,10 @@ async function decide(decision: LeadDecision): Promise<void> {
               :label="LINE_STATUS_LABELS[line.line_status]"
             />
             <StatusBadge
-              v-if="LEAD_CONFIRMATION_LABELS[line.lead_confirmation] !== LINE_STATUS_LABELS[line.line_status]"
+              v-if="
+                line.lead_confirmation !== 'not_applicable' &&
+                !(line.line_status === 'awaiting_confirmation' && line.lead_confirmation === 'pending')
+              "
               size="sm"
               :tone="LEAD_CONFIRMATION_TONE[line.lead_confirmation]"
               :label="LEAD_CONFIRMATION_LABELS[line.lead_confirmation]"

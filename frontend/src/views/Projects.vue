@@ -1974,7 +1974,7 @@ const narrow = useNarrow()
 }
 
 .p6__detail-name {
-  font-size: 1.25rem;
+  font-size: var(--gf-text-heading);
   line-height: 1.3;
   letter-spacing: var(--gf-tracking-title);
   font-weight: var(--gf-weight-semibold);

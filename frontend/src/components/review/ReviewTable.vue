@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useId } from 'vue'
+import { computed, useId } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import StatusBadge from '@/components/StatusBadge.vue'
@@ -90,7 +90,11 @@ interface InlineReason {
 }
 
 function inlineReason(batch: Batch, line: BorrowLineView): InlineReason | null {
-  if (line.line_status === 'cancelled' || batch.request.request_status !== 'pending_approval') {
+  if (line.line_status === 'cancelled') return null
+  if (batch.request.request_status !== 'pending_approval') {
+    if (line.lead_confirmation === 'rejected') {
+      return { tone: 'danger', text: '负责人已拒绝调配' }
+    }
     return null
   }
   if (line.lead_confirmation === 'pending') {
@@ -114,6 +118,16 @@ function inlineReason(batch: Batch, line: BorrowLineView): InlineReason | null {
   }
   return null
 }
+
+const batchGroups = computed(() =>
+  props.batches.map((batch) => ({
+    batch,
+    rows: batch.lines.map((line) => ({
+      line,
+      reason: inlineReason(batch, line),
+    })),
+  })),
+)
 </script>
 
 <template>
@@ -147,33 +161,33 @@ function inlineReason(batch: Batch, line: BorrowLineView): InlineReason | null {
         </tr>
       </thead>
 
-      <tbody v-for="batch in batches" :key="batch.request.request_id">
-        <tr class="review-table__group" :class="{ 'is-pending': isPending(batch) }">
-          <th :id="groupId(batch)" scope="colgroup" colspan="7">
+      <tbody v-for="group in batchGroups" :key="group.batch.request.request_id">
+        <tr class="review-table__group" :class="{ 'is-pending': isPending(group.batch) }">
+          <th :id="groupId(group.batch)" scope="colgroup" colspan="7">
             <div class="review-table__group-inner">
-              <span class="gf-code-chip">{{ batch.request.request_id }}</span>
-              <StatusBadge size="sm" tone="neutral" :label="REQUEST_TYPE_LABELS[batch.request.request_type]" />
+              <span class="gf-code-chip">{{ group.batch.request.request_id }}</span>
+              <StatusBadge size="sm" tone="neutral" :label="REQUEST_TYPE_LABELS[group.batch.request.request_type]" />
               <StatusBadge
                 size="sm"
-                :tone="REQUEST_STATUS_TONE[batch.request.request_status]"
-                :label="REQUEST_STATUS_LABELS[batch.request.request_status]"
+                :tone="REQUEST_STATUS_TONE[group.batch.request.request_status]"
+                :label="REQUEST_STATUS_LABELS[group.batch.request.request_status]"
               />
               <span class="review-table__group-count">
-                本批 <strong class="gf-num">{{ batch.review_done }}</strong
-                >/<span class="gf-num">{{ batch.review_total }}</span> 已核查
+                本批 <strong class="gf-num">{{ group.batch.review_done }}</strong
+                >/<span class="gf-num">{{ group.batch.review_total }}</span> 已核查
               </span>
               <span class="review-table__group-time gf-mono">
-                提交 {{ formatDateTime(batch.request.submitted_at) }}
+                提交 {{ formatDateTime(group.batch.request.submitted_at) }}
               </span>
-              <span v-if="isPending(batch)" class="review-table__group-flag">待审批 · 置顶</span>
-              <span v-if="batch.request.reject_reason" class="review-table__group-reason">
-                驳回理由：{{ batch.request.reject_reason }}
+              <span v-if="isPending(group.batch)" class="review-table__group-flag">待审批 · 置顶</span>
+              <span v-if="group.batch.request.reject_reason" class="review-table__group-reason">
+                驳回理由：{{ group.batch.request.reject_reason }}
               </span>
             </div>
           </th>
         </tr>
 
-        <tr v-for="line in batch.lines" :key="line.line_id" class="review-table__row">
+        <tr v-for="{ line, reason } in group.rows" :key="line.line_id" class="review-table__row">
           <td>
             <span class="gf-code-chip">{{ line.asset.asset_code }}</span>
           </td>
@@ -182,11 +196,11 @@ function inlineReason(batch: Batch, line: BorrowLineView): InlineReason | null {
               {{ line.asset.type_name }}
             </span>
             <p
-              v-if="inlineReason(batch, line)"
+              v-if="reason"
               class="review-table__inline-note"
-              :class="`is-${inlineReason(batch, line)?.tone}`"
+              :class="`is-${reason.tone}`"
             >
-              {{ inlineReason(batch, line)?.text }}
+              {{ reason.text }}
             </p>
           </td>
           <td class="review-table__category">{{ CATEGORY_LABELS[line.asset.category_code] }}</td>
@@ -212,7 +226,7 @@ function inlineReason(batch: Batch, line: BorrowLineView): InlineReason | null {
           <td class="review-table__actions-cell">
             <div class="review-table__actions">
               <span v-if="line.line_status === 'cancelled'" class="gf-muted">—</span>
-              <template v-else-if="isPending(batch)">
+              <template v-else-if="isPending(group.batch)">
                 <button
                   v-if="line.review_result === 'passed'"
                   type="button"
@@ -262,7 +276,7 @@ function inlineReason(batch: Batch, line: BorrowLineView): InlineReason | null {
                   查看履历
                 </RouterLink>
                 <button
-                  v-if="canCancel(batch, line)"
+                  v-if="canCancel(group.batch, line)"
                   type="button"
                   class="gf-btn gf-btn--sm gf-btn--quiet"
                   :disabled="actionsDisabled || busyLineId === line.line_id"
@@ -377,8 +391,7 @@ function inlineReason(batch: Batch, line: BorrowLineView): InlineReason | null {
 }
 
 .review-table__row td {
-  height: auto;
-  min-height: var(--gf-table-row-height);
+  height: var(--gf-table-row-height);
   padding-top: var(--gf-space-sm);
   padding-bottom: var(--gf-space-sm);
 }

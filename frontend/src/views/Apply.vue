@@ -288,15 +288,30 @@ const filter = ref<FilterValue>('all')
 const selectedCategory = ref<string>('')
 const searchQuery = ref('')
 
+function matchesSearch(asset: AssetView, q: string): boolean {
+  return (
+    asset.asset_code.toLowerCase().includes(q) ||
+    asset.type_name.toLowerCase().includes(q) ||
+    asset.serial_number.toLowerCase().includes(q) ||
+    asset.storage_location.toLowerCase().includes(q)
+  )
+}
+
+const searchMatchedAssets = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  return q ? assets.value.filter((asset) => matchesSearch(asset, q)) : assets.value
+})
+
 const categoryOptions = computed(() => {
+  const codes = [...new Set(assets.value.map((asset) => asset.category_code))]
   const counts = new Map<string, number>()
-  for (const asset of assets.value) {
+  for (const asset of searchMatchedAssets.value) {
     counts.set(asset.category_code, (counts.get(asset.category_code) ?? 0) + 1)
   }
-  return [...counts.entries()].map(([code, count]) => ({
+  return codes.map((code) => ({
     code,
     label: CATEGORY_LABELS[code as keyof typeof CATEGORY_LABELS] ?? code,
-    count,
+    count: counts.get(code) ?? 0,
   }))
 })
 
@@ -328,7 +343,7 @@ const selectedCategoryCount = computed(
 )
 
 const filterOptions = computed(() => {
-  const inCat = assets.value.filter(inCategory)
+  const inCat = searchMatchedAssets.value.filter(inCategory)
   const selectedInCat = inCat.filter((asset) => isSelected(asset)).length
   return [
     { value: 'all' as const, label: '全部', count: inCat.length },
@@ -338,17 +353,7 @@ const filterOptions = computed(() => {
 })
 
 const visibleAssets = computed(() => {
-  const q = searchQuery.value.trim().toLowerCase()
-  const base = assets.value.filter((asset) => {
-    if (!inCategory(asset)) return false
-    if (!q) return true
-    return (
-      asset.asset_code.toLowerCase().includes(q) ||
-      asset.type_name.toLowerCase().includes(q) ||
-      asset.serial_number.toLowerCase().includes(q) ||
-      asset.storage_location.toLowerCase().includes(q)
-    )
-  })
+  const base = searchMatchedAssets.value.filter(inCategory)
   if (filter.value === 'selected') return base.filter((asset) => isSelected(asset))
   if (filter.value === 'unselected') return base.filter((asset) => !isSelected(asset))
   return base
