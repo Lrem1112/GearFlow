@@ -7,6 +7,7 @@ import Drawer from '@/components/Drawer.vue'
 import StatePanel from '@/components/StatePanel.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import ActionDialog from '@/components/review/ActionDialog.vue'
+import TaskProjectSwitcher from '@/components/operations/TaskProjectSwitcher.vue'
 import ReallocateDrawer from '@/components/review/ReallocateDrawer.vue'
 import ReviewGateAside from '@/components/review/ReviewGateAside.vue'
 import ReviewTable from '@/components/review/ReviewTable.vue'
@@ -48,6 +49,8 @@ interface Feedback {
   tone: 'success' | 'danger' | 'info'
   title: string
   detail: string
+  linkTo?: string
+  linkLabel?: string
 }
 
 const route = useRoute()
@@ -445,6 +448,8 @@ async function approve(): Promise<void> {
       tone: 'success',
       title: `已批准 ${batch.request.request_id}`,
       detail: '本批明细转「待出库」，对应档期已占用；追加批次不改变项目状态。',
+      linkTo: '/admin/handover?project=' + encodeURIComponent(projectId.value),
+      linkLabel: '去交接台',
     }
     await reload()
   } catch (caught) {
@@ -559,6 +564,12 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
 
 <template>
   <div class="gf-page review" :data-ready="ready ? 'true' : 'false'" data-screen="P3">
+    <TaskProjectSwitcher
+      kind="review"
+      :current-id="projectId"
+      :current-label="project ? `${project.project_code} ${project.name}` : ''"
+      :refresh-key="detail"
+    />
     <header class="review__head">
       <div class="review__head-main">
         <div class="review__title-row">
@@ -692,6 +703,15 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
         <strong>{{ feedback.title }}</strong>
         <span>{{ feedback.detail }}</span>
       </span>
+      <RouterLink
+        v-if="feedback.linkTo"
+        class="gf-btn gf-btn--sm review__feedback-link"
+        :to="feedback.linkTo"
+        data-testid="review-feedback-link"
+      >
+        {{ feedback.linkLabel ?? '查看' }}
+        <AppIcon name="arrow-right" :size="14" />
+      </RouterLink>
     </p>
 
     <div v-if="missingProject" class="review__state">
@@ -1031,6 +1051,12 @@ async function onReallocateSelect(instanceId: string): Promise<void> {
 
 .review__feedback-body strong {
   font-size: var(--gf-text-body);
+}
+
+.review__feedback-link {
+  flex: none;
+  margin-left: auto;
+  align-self: center;
 }
 
 .review__gate-toggle {

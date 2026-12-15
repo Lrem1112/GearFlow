@@ -9,9 +9,12 @@ import ActionDialog from '@/components/review/ActionDialog.vue'
 import StatePanel from '@/components/StatePanel.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import EvidenceUploader from '@/components/operations/EvidenceUploader.vue'
+import EvidencePreviewDialog from '@/components/operations/EvidencePreviewDialog.vue'
 import OperationHeader from '@/components/operations/OperationHeader.vue'
+import TaskProjectSwitcher from '@/components/operations/TaskProjectSwitcher.vue'
 import PhotoCarousel from '@/components/operations/PhotoCarousel.vue'
 import { assetSrc } from '@/components/operations/evidence'
+import type { PreviewImage } from '@/components/operations/evidence'
 import { isCommandEnter } from '@/components/operations/imeEnter'
 import { useFieldFocus } from '@/components/operations/useFieldFocus'
 import {
@@ -164,6 +167,23 @@ const checklistEntries = computed(() =>
     ['awaiting_inspection', 'inspected', 'closed_lost'].includes(entry.line.line_status),
   ),
 )
+
+const evidencePreviewOpen = ref(false)
+const evidencePreviewImages = ref<PreviewImage[]>([])
+const evidencePreviewIndex = ref(0)
+
+function openEvidencePreview(
+  items: Array<{ evidence_id: string; object_reference: string }>,
+  index: number,
+): void {
+  evidencePreviewImages.value = items.map((item) => ({
+    id: item.evidence_id,
+    src: assetSrc(item.object_reference, item.evidence_id),
+    caption: `留证 ${item.evidence_id}`,
+  }))
+  evidencePreviewIndex.value = index
+  evidencePreviewOpen.value = true
+}
 
 /* ---------------- 四态 ---------------- */
 
@@ -956,6 +976,12 @@ async function openLoss(): Promise<void> {
     @focusin="onFocusIn"
     @focusout="onFocusOut"
   >
+    <TaskProjectSwitcher
+      kind="inspect"
+      :current-id="projectId"
+      :current-label="project ? `${project.project_code} ${project.name}` : ''"
+      :refresh-key="project"
+    />
     <div v-if="!projectId" class="ins__state">
       <StatePanel
         variant="empty"
@@ -1149,17 +1175,16 @@ async function openLoss(): Promise<void> {
                 </span>
                 <span v-if="group.evidence.length" class="ins__receive-evidence">
                   留证
-                  <a
-                    v-for="item in group.evidence"
+                  <button
+                    v-for="(item, index) in group.evidence"
                     :key="item.evidence_id"
+                    type="button"
                     class="ins__receive-evidence-link"
-                    :href="assetSrc(item.object_reference, item.evidence_id)"
-                    target="_blank"
-                    rel="noreferrer"
-                    :title="item.object_reference"
+                    :title="`点击查看留证图片 ${item.evidence_id}`"
+                    @click="openEvidencePreview(group.evidence, index)"
                   >
                     {{ item.evidence_id }}
-                  </a>
+                  </button>
                 </span>
               </div>
               <table class="gf-table ins__receive-table">
@@ -1826,6 +1851,12 @@ async function openLoss(): Promise<void> {
         </RouterLink>
       </template>
     </Drawer>
+
+    <EvidencePreviewDialog
+      v-model="evidencePreviewOpen"
+      :images="evidencePreviewImages"
+      :initial-index="evidencePreviewIndex"
+    />
   </div>
 </template>
 
@@ -2822,9 +2853,14 @@ async function openLoss(): Promise<void> {
 }
 
 .ins__receive-evidence-link {
+  padding: 0;
+  border: 0;
+  background: none;
   font-family: var(--gf-font-mono);
+  font-size: inherit;
   color: var(--gf-color-primary-ink);
   text-decoration: underline;
+  cursor: pointer;
 }
 
 .ins__receive-group {

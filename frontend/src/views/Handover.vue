@@ -9,6 +9,7 @@ import StatusBadge from '@/components/StatusBadge.vue'
 import DifferenceNote from '@/components/operations/DifferenceNote.vue'
 import EvidenceUploader from '@/components/operations/EvidenceUploader.vue'
 import OperationHeader from '@/components/operations/OperationHeader.vue'
+import TaskProjectSwitcher from '@/components/operations/TaskProjectSwitcher.vue'
 import { useFieldFocus } from '@/components/operations/useFieldFocus'
 import { useNarrow } from '@/components/operations/useNarrow'
 import ActionDialog from '@/components/review/ActionDialog.vue'
@@ -579,6 +580,12 @@ async function submitCheckout(): Promise<void> {
     @focusin="onFocusIn"
     @focusout="onFocusOut"
   >
+    <TaskProjectSwitcher
+      kind="handover"
+      :current-id="projectId"
+      :current-label="project ? `${project.project_code} ${project.name}` : ''"
+      :refresh-key="project"
+    />
     <div v-if="!projectId" class="p9__state">
       <StatePanel
         variant="empty"

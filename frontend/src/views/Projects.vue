@@ -316,6 +316,23 @@ const openLines = computed(() =>
   projectLines.value.filter((line) => !TERMINAL_LINE_STATUSES.includes(line.line_status)),
 )
 
+/** 库管可从项目工作台直达该项目的交接台 / 归还验收（仅在有对应明细时显示入口）。 */
+const handoverReachable = computed(
+  () =>
+    managerNonMember.value &&
+    projectLines.value.some(
+      (line) => line.line_status === 'ready_for_checkout' || line.line_status === 'checked_out',
+    ),
+)
+
+const inspectReachable = computed(
+  () =>
+    managerNonMember.value &&
+    projectLines.value.some(
+      (line) => line.line_status === 'checked_out' || line.line_status === 'awaiting_inspection',
+    ),
+)
+
 
 const canComplete = computed(
   () =>
@@ -1295,7 +1312,7 @@ const narrow = useNarrow()
                 <span>
                   {{
                     managerNonMember
-                      ? '你是设备库管理员但非项目成员：本页只读；审批请前往项目审批。'
+                      ? '你是设备库管理员但非项目成员：本页只读；可在本页前往项目审批、交接台或归还验收处理业务。'
                       : '你是本项目参与者：本页只读；清单调整请联系设备负责人。'
                   }}
                 </span>
@@ -1392,6 +1409,24 @@ const narrow = useNarrow()
                   :class="{ 'gf-btn--primary': primaryProjectAction === 'review' }"
                 >
                   前往项目审批
+                  <AppIcon name="arrow-right" :size="14" />
+                </RouterLink>
+                <RouterLink
+                  v-if="handoverReachable && !narrow"
+                  :to="{ path: '/admin/handover', query: { project: detail.project.project_id } }"
+                  class="gf-btn gf-btn--sm"
+                  data-testid="p6-entry-handover"
+                >
+                  前往交接台
+                  <AppIcon name="arrow-right" :size="14" />
+                </RouterLink>
+                <RouterLink
+                  v-if="inspectReachable && !narrow"
+                  :to="{ path: '/admin/inspect', query: { project: detail.project.project_id } }"
+                  class="gf-btn gf-btn--sm"
+                  data-testid="p6-entry-inspect"
+                >
+                  前往归还验收
                   <AppIcon name="arrow-right" :size="14" />
                 </RouterLink>
               </div>
