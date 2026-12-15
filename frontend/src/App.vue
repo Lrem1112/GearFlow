@@ -1,18 +1,24 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
-import { RouterView, useRoute } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import { RouterView, useRoute, useRouter } from 'vue-router'
 
 import { isDemoToolsEnabled } from './api/config'
 import AppShell from './components/AppShell.vue'
+import StatePanel from './components/StatePanel.vue'
 import DemoTools from './components/demo/DemoTools.vue'
 import { useAuthStore } from './stores/auth'
 import { useUiStore } from './stores/ui'
 
 const route = useRoute()
+const router = useRouter()
 const auth = useAuthStore()
 const ui = useUiStore()
 
-const showShell = computed(() => auth.isAuthenticated && route.name !== 'login')
+const retryingBootstrap = ref(false)
+const showBootstrapError = computed(() => Boolean(auth.bootstrapError) && route.name !== 'login')
+const showShell = computed(
+  () => auth.isAuthenticated && !auth.bootstrapError && route.name !== 'login',
+)
 const showDemoTools = computed(() => isDemoToolsEnabled() && !ui.cleanMode)
 
 watch(
@@ -26,6 +32,30 @@ watch(
 function focusMain(): void {
   document.getElementById('main')?.focus()
 }
+
+async function retryBootstrap(): Promise<void> {
+  if (retryingBootstrap.value) return
+  retryingBootstrap.value = true
+  try {
+    await auth.bootstrapSession(true)
+    if (auth.bootstrapError) return
+    if (!auth.isAuthenticated) {
+      const target =
+        route.name === 'root' || route.name === 'not-found'
+          ? { name: 'login' }
+          : { name: 'login', query: { redirect: route.fullPath } }
+      await router.replace(target)
+      return
+    }
+    const roles = route.meta.roles
+    const roleAllowed = !roles || !auth.role || roles.includes(auth.role)
+    if (route.name === 'root' || route.name === 'not-found' || !roleAllowed) {
+      await router.replace(auth.defaultRoute)
+    }
+  } finally {
+    retryingBootstrap.value = false
+  }
+}
 </script>
 
 <template>
@@ -34,7 +64,17 @@ function focusMain(): void {
   <div class="app-shell">
     <AppShell v-if="showShell" />
     <main id="main" class="app-main" tabindex="-1">
-      <RouterView />
+      <div v-if="showBootstrapError" class="gf-page">
+        <StatePanel
+          variant="error"
+          title="无法连接服务"
+          :reason="auth.bootstrapError?.message || '会话恢复失败，后端服务暂时不可用或网络连接异常。'"
+          next="确认后端服务恢复后点击「重试」，当前页面路径会保留。"
+          :retry-label="retryingBootstrap ? '正在重试…' : '重试'"
+          @retry="retryBootstrap"
+        />
+      </div>
+      <RouterView v-else />
     </main>
   </div>
 

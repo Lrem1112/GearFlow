@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 
 import { isModuleReal } from '../api/config'
+import { type ApiError, isApiError, toApiError } from '../api/errors'
 import { getMe } from '../api/http'
 import type { SystemRole, User } from '../types/entities'
 import { useDataStore } from './data'
@@ -25,6 +26,7 @@ export const useAuthStore = defineStore('auth', () => {
   const currentUserId = ref<string | null>(readStoredUserId())
   const sessionUser = ref<User | null>(null)
   const hydrated = ref(false)
+  const bootstrapError = ref<ApiError | null>(null)
   let bootstrapPromise: Promise<void> | null = null
 
   const currentUser = computed<User | null>(() => {
@@ -71,6 +73,7 @@ export const useAuthStore = defineStore('auth', () => {
   function setSession(user: User): void {
     sessionUser.value = user
     currentUserId.value = user.user_id
+    bootstrapError.value = null
     hydrated.value = true
     if (!isModuleReal('auth')) persist()
   }
@@ -89,6 +92,7 @@ export const useAuthStore = defineStore('auth', () => {
   function clearSession(): void {
     sessionUser.value = null
     currentUserId.value = null
+    bootstrapError.value = null
     persist()
   }
 
@@ -101,20 +105,30 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  function isUnauthenticatedError(caught: unknown): boolean {
+    return isApiError(caught) && (caught.status === 401 || caught.code === 'AUTH_REQUIRED')
+  }
+
   async function bootstrapSession(force = false): Promise<void> {
     if (hydrated.value && !force) return
     if (bootstrapPromise) return bootstrapPromise
     bootstrapPromise = (async () => {
-      if (!isModuleReal('auth')) {
-        ensureValidSession()
-        hydrated.value = true
-        return
-      }
       try {
-        const user = await getMe()
-        setSession(user)
-      } catch {
-        clearSession()
+        if (!isModuleReal('auth')) {
+          bootstrapError.value = null
+          ensureValidSession()
+          return
+        }
+        try {
+          const user = await getMe()
+          setSession(user)
+        } catch (caught) {
+          if (isUnauthenticatedError(caught)) {
+            clearSession()
+          } else {
+            bootstrapError.value = toApiError(caught)
+          }
+        }
       } finally {
         hydrated.value = true
         bootstrapPromise = null
@@ -127,6 +141,7 @@ export const useAuthStore = defineStore('auth', () => {
     currentUserId,
     currentUser,
     hydrated,
+    bootstrapError,
     isAuthenticated,
     role,
     isAdmin,

@@ -85,7 +85,7 @@ function canCancel(batch: Batch, line: BorrowLineView): boolean {
 }
 
 interface InlineReason {
-  tone: 'danger' | 'warning'
+  tone: 'danger' | 'warning' | 'success'
   text: string
 }
 
@@ -94,6 +94,9 @@ function inlineReason(batch: Batch, line: BorrowLineView): InlineReason | null {
   if (batch.request.request_status !== 'pending_approval') {
     if (line.lead_confirmation === 'rejected') {
       return { tone: 'danger', text: '负责人已拒绝调配' }
+    }
+    if (line.lead_confirmation === 'accepted') {
+      return { tone: 'success', text: '负责人已接受调配' }
     }
     return null
   }
@@ -114,6 +117,12 @@ function inlineReason(batch: Batch, line: BorrowLineView): InlineReason | null {
     return {
       tone: 'danger',
       text: `当前为${PHYSICAL_STATUS_LABELS[line.asset.physical_status]}，暂不可借用`,
+    }
+  }
+  if (line.lead_confirmation === 'accepted') {
+    return {
+      tone: 'success',
+      text: line.review_result === 'passed' ? '负责人已接受调配' : '负责人已接受调配，可继续核查',
     }
   }
   return null
@@ -417,6 +426,10 @@ const batchGroups = computed(() =>
 
 .review-table__inline-note.is-warning {
   color: var(--gf-color-warning-ink);
+}
+
+.review-table__inline-note.is-success {
+  color: var(--gf-color-success-ink);
 }
 
 .review-table__result {

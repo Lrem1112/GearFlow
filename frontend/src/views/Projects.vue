@@ -256,9 +256,13 @@ const detailPayload = computed<DetailPayload | null>(() => {
 const detail = computed<ProjectDetail | null>(() => detailPayload.value?.detail ?? null)
 const project = computed<Project | null>(() => detail.value?.project ?? null)
 
-const leadProjects = computed(() => listData.value?.lead ?? [])
-const participantProjects = computed(() => listData.value?.participant ?? [])
-const archivedProjects = computed(() => listData.value?.archived ?? [])
+const leadProjects = computed(() => (ui.mode === 'empty' ? [] : (listData.value?.lead ?? [])))
+const participantProjects = computed(() =>
+  ui.mode === 'empty' ? [] : (listData.value?.participant ?? []),
+)
+const archivedProjects = computed(() =>
+  ui.mode === 'empty' ? [] : (listData.value?.archived ?? []),
+)
 const inboxItems = computed(() => listData.value?.inbox ?? [])
 const detailsMap = computed(() => listData.value?.details ?? {})
 
@@ -1102,26 +1106,8 @@ const narrow = useNarrow()
       @retry="retryAll"
     />
 
-    <div v-else-if="showEmpty" class="p6__empty">
-      <StatePanel
-        variant="empty"
-        title="还没有项目"
-        reason="当前账号下没有负责、参与或已归档的项目。"
-        next="新建立项，提交第一份设备清单。"
-        :show-retry="false"
-      />
-      <RouterLink
-        v-if="!narrow"
-        to="/projects/new"
-        class="gf-btn gf-btn--primary"
-      >
-        <AppIcon name="plus" :size="14" />
-        新建立项
-      </RouterLink>
-    </div>
-
-    <div v-else-if="listData" class="p6__body">
-      <aside class="p6__list" :class="{ 'is-hidden': narrow && selectedId }">
+    <div v-else-if="listData || showEmpty" class="p6__body">
+      <aside class="p6__list" :class="{ 'is-hidden': narrow && !showEmpty && selectedId }">
         <header class="p6__list-head">
           <div class="p6__list-title">
             <h1 class="gf-display">项目工作台</h1>
@@ -1200,13 +1186,32 @@ const narrow = useNarrow()
 
       <section
         class="p6__detail"
-        :class="{ 'is-hidden': narrow && !selectedId }"
+        :class="{ 'is-hidden': narrow && !showEmpty && !selectedId }"
         data-testid="p6-detail"
       >
         <h1 v-if="narrow" class="gf-visually-hidden">项目工作台</h1>
 
+        <div v-if="showEmpty" class="p6__empty">
+          <StatePanel
+            variant="empty"
+            title="还没有项目"
+            reason="当前账号下没有负责、参与或已归档的项目。"
+            next="新建立项，提交第一份设备清单。"
+            :show-retry="false"
+          />
+          <RouterLink
+            v-if="!narrow"
+            :to="{ path: '/projects/new', query: { mode: 'new' } }"
+            class="gf-btn gf-btn--primary"
+            data-testid="p6-empty-new"
+          >
+            <AppIcon name="plus" :size="14" />
+            新建立项
+          </RouterLink>
+        </div>
+
         <StatePanel
-          v-if="!selectedId && !narrow"
+          v-else-if="!selectedId && !narrow"
           variant="empty"
           title="从左侧选择一个项目"
           reason="选择后在这里查看概览、申请、设备明细、交接与验收和时间线。"

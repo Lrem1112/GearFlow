@@ -23,6 +23,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   (event: 'update:modelValue', value: boolean): void
   (event: 'apply', payload: { start: string; end: string }): void
+  (event: 'clear'): void
 }>()
 
 const WEEK = ['一', '二', '三', '四', '五', '六', '日']
@@ -133,7 +134,8 @@ function pick(iso: string): void {
 function clear(): void {
   draftStart.value = null
   draftEnd.value = null
-  focused.value = todayIso()
+  focused.value = props.min ?? todayIso()
+  emit('clear')
 }
 
 function apply(): void {

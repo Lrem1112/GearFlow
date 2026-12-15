@@ -41,7 +41,25 @@ function canCancel(line: BorrowLineView): boolean {
 
 function cancelDisabledReason(line: BorrowLineView): string {
   if (requestStatusOf(line) === 'draft') return '草稿还没提交，直接在立项填报里删改这一行。'
-  return '该明细当前不能取消预约。'
+  if (line.line_status === 'checked_out') {
+    return line.return_declaration
+      ? '已申请归还，等待库管签收，不可取消预约。'
+      : '已出库设备不能取消预约，请走归还或遗失流程。'
+  }
+  switch (line.line_status) {
+    case 'cancelled':
+      return '该明细已取消。'
+    case 'awaiting_inspection':
+      return '设备已签收待验收，不可取消预约。'
+    case 'inspected':
+      return '该明细已完成验收，不可取消预约。'
+    case 'rejected':
+      return '该批次已驳回，无需取消预约。'
+    case 'closed_lost':
+      return '该明细已按遗失关闭，不可取消预约。'
+    default:
+      return '该明细当前不能取消预约。'
+  }
 }
 </script>
 
@@ -56,6 +74,71 @@ function cancelDisabledReason(line: BorrowLineView): string {
     :show-retry="false"
   />
 
+  <div v-else-if="narrow" class="lines-cards" data-testid="lines-cards">
+    <section
+      v-for="batch in batches"
+      :key="batch.request.request_id"
+      class="lines-cards__batch"
+    >
+      <header class="lines-cards__batch-head">
+        <span class="lines__group-code gf-mono">{{ batch.request.request_id }}</span>
+        <span>{{ REQUEST_TYPE_LABELS[batch.request.request_type] }}</span>
+        <StatusBadge
+          :tone="REQUEST_STATUS_TONE[batch.request.request_status]"
+          :label="REQUEST_STATUS_LABELS[batch.request.request_status]"
+          size="sm"
+        />
+        <span class="lines__group-meta gf-num">
+          本批 {{ batch.review_done }}/{{ batch.review_total }} 已核查 · {{ batch.review_total }} 件
+        </span>
+      </header>
+      <ul class="lines-cards__list">
+        <li
+          v-for="line in batch.lines"
+          :key="line.line_id"
+          class="lines-cards__item"
+        >
+          <div class="lines-cards__top">
+            <span class="gf-code-chip">{{ line.asset.asset_code }}</span>
+            <div class="lines-cards__badges">
+              <StatusBadge
+                :tone="LINE_STATUS_TONE[line.line_status]"
+                :label="LINE_STATUS_LABELS[line.line_status]"
+                size="sm"
+              />
+              <StatusBadge
+                v-if="line.disruption"
+                tone="danger"
+                :label="DISRUPTION_STATUS_LABELS[line.disruption.status]"
+                size="sm"
+              />
+            </div>
+          </div>
+          <p class="lines-cards__model">{{ line.asset.type_name }}</p>
+          <div class="lines-cards__meta">
+            <span class="gf-num lines__dates">
+              {{ formatDateRangeCompact(line.planned_start, line.planned_end) }}
+            </span>
+            <StatusBadge
+              :tone="REVIEW_RESULT_TONE[line.review_result]"
+              :label="REVIEW_RESULT_LABELS[line.review_result]"
+              size="sm"
+            />
+            <StatusBadge
+              v-if="line.line_status === 'checked_out' && line.return_declaration"
+              tone="info"
+              label="已申请归还"
+              size="sm"
+            />
+          </div>
+          <p v-if="line.disruption" class="lines-cards__disruption">
+            原预约受阻（{{ DISRUPTION_STATUS_LABELS[line.disruption.status] }}）：{{ line.disruption.reason }}。请等待库管维修复核放行或联系项目负责人改选设备。
+          </p>
+        </li>
+      </ul>
+    </section>
+  </div>
+
   <div v-else class="gf-table-wrap" role="region" tabindex="0" aria-label="项目设备明细">
     <table class="gf-table lines">
       <colgroup>
@@ -64,7 +147,7 @@ function cancelDisabledReason(line: BorrowLineView): string {
         <col style="width: 104px" />
         <col style="width: 150px" />
         <col style="width: 104px" />
-        <col style="width: 136px" />
+        <col style="width: 168px" />
       </colgroup>
       <thead>
         <tr>
@@ -124,18 +207,15 @@ function cancelDisabledReason(line: BorrowLineView): string {
             </td>
             <td>
               <div class="lines__actions">
-                <template v-if="line.line_status === 'checked_out'">
-                  <StatusBadge
-                    v-if="line.return_declaration"
-                    tone="info"
-                    label="已申请归还"
-                    size="sm"
-                  />
-                  <span v-else class="gf-muted">—</span>
-                </template>
+                <StatusBadge
+                  v-if="line.line_status === 'checked_out' && line.return_declaration"
+                  tone="info"
+                  label="已申请归还"
+                  size="sm"
+                />
 
                 <button
-                  v-else-if="canCancel(line)"
+                  v-if="canCancel(line)"
                   type="button"
                   class="gf-btn gf-btn--sm"
                   :disabled="busyLineId === line.line_id"
@@ -145,12 +225,7 @@ function cancelDisabledReason(line: BorrowLineView): string {
                 </button>
 
                 <button
-                  v-else-if="
-                    canAct &&
-                    !narrow &&
-                    requestStatusOf(line) === 'draft' &&
-                    cancellableStatuses.includes(line.line_status)
-                  "
+                  v-else-if="canAct && !narrow"
                   type="button"
                   class="gf-btn gf-btn--sm"
                   disabled
@@ -160,7 +235,12 @@ function cancelDisabledReason(line: BorrowLineView): string {
                   取消预约
                 </button>
 
-                <span v-else class="gf-muted">—</span>
+                <span
+                  v-else-if="!(line.line_status === 'checked_out' && line.return_declaration)"
+                  class="gf-muted"
+                >
+                  —
+                </span>
               </div>
             </td>
           </tr>
@@ -185,6 +265,7 @@ function cancelDisabledReason(line: BorrowLineView): string {
 .lines {
   table-layout: fixed;
   width: 100%;
+  min-width: 760px;
 }
 
 .lines__group th {
@@ -220,7 +301,7 @@ function cancelDisabledReason(line: BorrowLineView): string {
 
 .lines__actions {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--gf-space-xs);
@@ -250,22 +331,90 @@ function cancelDisabledReason(line: BorrowLineView): string {
   text-overflow: ellipsis;
 }
 
-@media (max-width: 1279px) {
-  .col-model {
-    display: none;
-  }
+.lines-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gf-space-md);
+  min-width: 0;
 }
 
-@media (max-width: 768px) {
-  .col-model,
-  .col-review {
-    display: none;
-  }
+.lines-cards__batch {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: var(--gf-border-width) solid var(--gf-color-hairline);
+  border-radius: var(--gf-radius-md);
+  background-color: var(--gf-color-surface);
+  overflow: hidden;
+}
 
-  .lines__group th {
-    height: auto;
-    padding-top: var(--gf-space-sm);
-    padding-bottom: var(--gf-space-sm);
-  }
+.lines-cards__batch-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gf-space-xs) var(--gf-space-sm);
+  padding: var(--gf-space-sm) var(--gf-space-md);
+  background-color: var(--gf-color-surface-soft);
+  border-bottom: var(--gf-border-width) solid var(--gf-color-hairline);
+  color: var(--gf-color-ink-secondary);
+  font-size: var(--gf-text-micro);
+}
+
+.lines-cards__list {
+  display: flex;
+  flex-direction: column;
+}
+
+.lines-cards__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gf-space-xs);
+  min-width: 0;
+  padding: var(--gf-space-md);
+}
+
+.lines-cards__item + .lines-cards__item {
+  border-top: var(--gf-border-width) solid var(--gf-color-hairline);
+}
+
+.lines-cards__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gf-space-xs) var(--gf-space-sm);
+}
+
+.lines-cards__badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gf-space-xs);
+}
+
+.lines-cards__model {
+  color: var(--gf-color-ink);
+  font-weight: var(--gf-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.lines-cards__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gf-space-xs) var(--gf-space-sm);
+  color: var(--gf-color-ink-secondary);
+  font-size: var(--gf-text-micro);
+}
+
+.lines-cards__disruption {
+  margin-top: var(--gf-space-xs);
+  padding: var(--gf-space-sm);
+  border-radius: var(--gf-radius-xs);
+  background-color: var(--gf-color-danger-bg);
+  color: var(--gf-color-danger);
+  font-size: var(--gf-text-micro);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 </style>

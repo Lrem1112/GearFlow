@@ -11,8 +11,12 @@ pnpm dev              # 本地开发
 pnpm typecheck        # vue-tsc --noEmit
 pnpm build            # typecheck + 生产构建
 pnpm preview          # 预览 dist（截图脚本默认连 4173）
+pnpm test:unit        # Vitest 单元测试
+pnpm test:e2e         # Playwright E2E（Mock 桌面/窄屏 + OpenAPI 契约自测）
 node scripts/screenshot.mjs   # 构建期自检截图（不是终版工件）
 ```
+
+> 若本机存在 `.env.local` 且配置了 `VITE_API_MODE=real`、`VITE_ENABLE_DEMO_TOOLS=false`，运行 `pnpm test:e2e` 需显式覆写环境变量为 Mock 模式（PowerShell 示例：`$env:VITE_API_MODE='mock'; $env:VITE_ENABLE_DEMO_TOOLS='true'; pnpm test:e2e`）。
 
 ## 目录
 
