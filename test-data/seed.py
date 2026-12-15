@@ -25,10 +25,9 @@ import urllib.error
 import urllib.request
 import uuid
 import zlib
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from http.cookiejar import CookieJar
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 HERE = Path(__file__).resolve().parent            # 仓库根目录/test-data
 BACKEND = HERE.parent / "backend"                 # 仓库根目录/backend
@@ -37,7 +36,8 @@ BASE = "http://127.0.0.1:8080"
 SYSADMIN_UID = "11111111-1111-4111-8111-111111111111"
 MEMBER1_UID = "22222222-2222-4222-8222-222222222222"
 
-TODAY = datetime.now(ZoneInfo("Asia/Shanghai")).date()
+# 固定 UTC+8，避免 Windows 上 zoneinfo 需要额外安装 tzdata
+TODAY = datetime.now(timezone(timedelta(hours=8))).date()
 ASSETS = {}   # asset_code -> instance_id
 
 
@@ -58,8 +58,18 @@ def read_env():
     return env
 
 
-ENV = read_env()
-PASSWORD = ENV["BOOTSTRAP_PASSWORD"]
+PASSWORD = None
+
+
+def load_config():
+    global PASSWORD
+    path = BACKEND / ".env"
+    if not path.is_file():
+        raise SystemExit("找不到 %s，请确认 GearFlow 仓库路径" % path)
+    password = read_env().get("BOOTSTRAP_PASSWORD")
+    if not password:
+        raise SystemExit("%s 缺少 BOOTSTRAP_PASSWORD" % path)
+    PASSWORD = password
 
 
 def compose(*args):
@@ -112,6 +122,8 @@ def import_catalog_and_accounts():
     """)
     count = sql("SELECT COUNT(*) FROM equipment_type;")
     assert count == "11", "型号目录应为 11 条，实际 " + count
+    accounts = sql("SELECT COUNT(*) FROM account;")
+    assert accounts == "3", "账号应为 3 个（manager / sysadmin / member1），实际 " + accounts
 
 
 # ------------------------------------------------------------------ tiny PNG
@@ -188,7 +200,9 @@ class Client:
     def login(self, account):
         self.call("/api/auth/login", "POST", {"account": account, "password": PASSWORD})
         if not self.cookie("XSRF-TOKEN"):
-            self.call("/api/auth/csrf")
+            raise RuntimeError(
+                "登录后未保存会话 Cookie：请确认 backend/.env 已设置 COOKIE_SECURE=false"
+                "（脚本通过 http://127.0.0.1:8080 访问）")
 
     def upload(self, purpose, index=0):
         image = png_bytes(PURPOSE_COLORS[purpose], index)
@@ -374,7 +388,10 @@ def shift_project_dates(code, start_offset, end_offset):
 
 
 def clear_receive_proof(code, asset_code):
-    """模拟「已签收但未补录归还总体留证」（P4-05）：清掉签收记录的地点与照片。"""
+    """模拟「已签收但未补录归还总体留证」（P4-05）：清掉签收记录的地点与照片。
+
+    公开 API 只允许补录、不能清空，因此这里直接写库构造该历史状态。
+    """
     line_id = line_of(code, asset_code)["line_id"]
     record_id = sql(f"""SELECT record_id FROM handover_record
         WHERE line_id='{line_id}' AND kind='receive'
@@ -561,6 +578,14 @@ def verify_full(codes):
     assert status[c5] == "active" and status[c6] == "active" and status[c7] == "active"
     assert status[c8] == "active" and status[c9] == "completed"
     assert status[c10] == "archived" and status[c11] == "pending_approval" and status[c12] == "active"
+    # 申请 / 明细编号与版本按创建顺序固定（与 README §3.1 一致）
+    for index, code in enumerate(codes, start=1):
+        assert batch(code)["request"]["request_id"] == "REQ-%04d" % index, code
+    line_ids = [line["line_id"] for code in codes for line in batch(code)["lines"]]
+    assert line_ids == ["LINE-%04d" % i for i in range(1, 24)], line_ids
+    versions = {code: batch(code)["request"]["version"] for code in codes}
+    assert versions[c1] == 4 and versions[c2] == 2 and versions[c3] == 2
+    assert versions[c4] == 3 and versions[c11] == 2
     # PRJ-0001 明细状态
     lines1 = {line["asset"]["asset_code"]: line for line in batch(c1)["lines"]}
     assert lines1["CAM-0005"]["review_result"] == "unreviewed"
@@ -587,21 +612,25 @@ def verify_full(codes):
     # 超期未还
     overdue = sql("SELECT COUNT(*) FROM borrow_line WHERE line_status='checked_out' AND planned_end<CURDATE()")
     assert overdue == "1", "应存在 1 条超期未还明细，实际 " + overdue
-    # 收件箱：member1 应有 2 条调配确认
+    # 收件箱：member1 初始 3 条（2 条调配确认 + 1 条预约受阻）
     inbox = mem.call("/api/inbox")
-    kinds = [item["kind"] for item in inbox]
-    assert kinds.count("change_confirmation") == 2, inbox
-    # 管理员总览四项待办均有数据
+    kinds = sorted(item["kind"] for item in inbox)
+    assert kinds == ["change_confirmation", "change_confirmation", "reservation_disrupted"], inbox
+    # 管理员总览初始计数（与 README §3.3 一致）
     overview = mgr.call("/api/admin/overview")
-    for key in ("pending_approval_projects", "pending_approval_requests",
-                "checkout_today_projects", "checkout_today_lines",
-                "awaiting_inspection_projects", "awaiting_inspection_lines",
-                "overdue_return_projects", "overdue_return_lines", "open_disruptions"):
-        assert int(overview[key]) >= 0
-    assert overview["pending_approval_projects"] >= 4
-    assert overview["checkout_today_lines"] >= 1
-    assert overview["awaiting_inspection_lines"] >= 4
-    assert overview["overdue_return_lines"] >= 1
+    expected_overview = {
+        "pending_approval_projects": 4,
+        "pending_approval_requests": 4,
+        "checkout_today_projects": 1,
+        "checkout_today_lines": 3,
+        "awaiting_inspection_projects": 1,
+        "awaiting_inspection_lines": 4,
+        "overdue_return_projects": 1,
+        "overdue_return_lines": 1,
+        "open_disruptions": 1,
+    }
+    for key, value in expected_overview.items():
+        assert int(overview[key]) == value, (key, overview[key])
 
 
 def print_summary():
@@ -630,8 +659,7 @@ def main():
     if not args.yes:
         print("本操作会执行 docker compose down -v，清空数据库与证据卷；确认请加 --yes")
         sys.exit(1)
-    if not (BACKEND / ".env").is_file():
-        raise SystemExit("找不到 %s，请确认 GearFlow 仓库路径" % (BACKEND / ".env"))
+    load_config()
     if args.dataset == "empty":
         seed_empty()
     else:
