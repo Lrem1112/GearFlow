@@ -18,6 +18,8 @@ const props = defineProps<{
   disabled: boolean
   notice: string
   settings: AiGatewaySettings
+  /** Controlled open state of the "API 设置" fold; parent can auto-expand it. */
+  configOpen?: boolean
   /** The drawer already owns the heading; hide the panel's own header there. */
   hideHead?: boolean
 }>()
@@ -31,9 +33,10 @@ const emit = defineEmits<{
   (event: 'modify', suggestionId: string): void
   (event: 'ignore', suggestionId: string): void
   (event: 'settings-save', settings: AiGatewaySettings): void
+  (event: 'update:configOpen', value: boolean): void
 }>()
 
-const configOpen = ref(false)
+const configOpen = ref(props.configOpen ?? false)
 const draft = reactive<AiGatewaySettings>({
   apiKey: props.settings.apiKey,
   baseUrl: props.settings.baseUrl,
@@ -41,9 +44,42 @@ const draft = reactive<AiGatewaySettings>({
 })
 const hasSavedKey = (): boolean => Boolean(props.settings.apiKey)
 
+// Keep the draft in sync when saved settings change externally (e.g. after save).
+watch(
+  () => props.settings,
+  (next) => {
+    draft.apiKey = next.apiKey
+    draft.baseUrl = next.baseUrl
+    draft.model = next.model
+  },
+)
+// Honour an external open request (e.g. the parent auto-expands on AI_KEY_REQUIRED).
+watch(
+  () => props.configOpen,
+  (open) => {
+    configOpen.value = Boolean(open)
+  },
+)
+
+function setConfigOpen(open: boolean): void {
+  configOpen.value = open
+  emit('update:configOpen', open)
+}
+
+function toggleConfig(): void {
+  setConfigOpen(!configOpen.value)
+}
+
+function resetDraft(): void {
+  draft.apiKey = props.settings.apiKey
+  draft.baseUrl = props.settings.baseUrl
+  draft.model = props.settings.model
+  setConfigOpen(false)
+}
+
 function saveSettings(): void {
   emit('settings-save', { ...draft })
-  configOpen.value = false
+  setConfigOpen(false)
 }
 
 const TITLES: Record<Exclude<AiState, 'idle'>, string> = {
@@ -137,7 +173,8 @@ function adoptTitle(suggestion: Suggestion): string {
       <button
         type="button"
         class="ai__config-toggle gf-btn gf-btn--sm"
-        @click="configOpen = !configOpen"
+        :disabled="disabled"
+        @click="toggleConfig"
       >
         <AppIcon name="shield" :size="14" />
         API 设置{{ hasSavedKey() ? '（已配置）' : '' }}
@@ -152,7 +189,7 @@ function adoptTitle(suggestion: Suggestion): string {
             type="password"
             autocomplete="off"
             class="gf-input"
-            placeholder="sk-…（留空则使用服务器默认）"
+            placeholder="sk-…"
           />
         </div>
         <div class="gf-field">
@@ -178,14 +215,15 @@ function adoptTitle(suggestion: Suggestion): string {
           />
         </div>
         <p class="ai__config-hint">
-          Key 仅保存在当前浏览器本地，不会上传到服务器或写入日志；请优先使用 HTTPS 访问。
+          Key 会随本次建议请求发送到服务器代理转发，服务端不持久化、不记日志；请优先使用 HTTPS 访问。
         </p>
         <div class="ai__config-actions">
-          <button type="button" class="gf-btn gf-btn--sm" @click="saveSettings">保存</button>
+          <button type="button" class="gf-btn gf-btn--sm" :disabled="disabled" @click="saveSettings">保存</button>
           <button
             type="button"
             class="gf-btn gf-btn--sm gf-btn--quiet"
-            @click="configOpen = false"
+            :disabled="disabled"
+            @click="resetDraft"
           >
             取消
           </button>

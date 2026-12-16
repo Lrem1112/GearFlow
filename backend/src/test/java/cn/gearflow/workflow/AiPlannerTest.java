@@ -1,5 +1,12 @@
 package cn.gearflow.workflow;
 
+import com.sun.net.httpserver.HttpServer;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,6 +27,29 @@ class AiPlannerTest {
         row.put("structured_specs", specs);
         row.put("spec_revision", revision);
         return row;
+    }
+
+    private static HttpServer server(int status, String body, int delayMs) throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/chat/completions", exchange -> {
+            if (delayMs > 0) {
+                try {
+                    Thread.sleep(delayMs);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(status, bytes.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(bytes);
+            }
+        });
+        return server;
+    }
+
+    private static URI endpoint(HttpServer server) {
+        return URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/chat/completions");
     }
 
     @Test
@@ -171,5 +201,80 @@ class AiPlannerTest {
         AiPlanner.enrichCompatibility(local, types, json, false);
         assertEquals("mismatch", local.get(1).get("compatibility"));
         assertFalse(local.get(2).containsKey("compatibility"));
+    }
+
+    private static final String OK_BODY = """
+        {"choices":[{"message":{"content":"{\\"suggestions\\":[{\\"type_id\\":\\"T-CAM-A7M4\\",\\"quantity\\":1}]}"},"finish_reason":"stop"}]}
+        """;
+
+    @Test
+    void non2xxDegradesWithStatus() throws Exception {
+        var types = List.of(type("T-CAM-A7M4", "CAM", "Sony A7M4", null, 1));
+        HttpServer server = server(401, "{\"error\":\"unauthorized\"}", 0);
+        server.start();
+        try {
+            HttpClient http = HttpClient.newBuilder().build();
+            AiPlanner planner = new AiPlanner(json, http, 5);
+            AiPlanner.PlanFailure failure = assertThrows(AiPlanner.PlanFailure.class,
+                () -> planner.suggest("夜景", types, "sk-x", endpoint(server), "deepseek-chat"));
+            assertEquals(Integer.valueOf(401), failure.httpStatus);
+            assertEquals("error", failure.outcome);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void lengthFinishReasonDegrades() throws Exception {
+        var types = List.of(type("T-CAM-A7M4", "CAM", "Sony A7M4", null, 1));
+        String truncated = """
+            {"choices":[{"message":{"content":"{}"},"finish_reason":"length"}]}
+            """;
+        HttpServer server = server(200, truncated, 0);
+        server.start();
+        try {
+            HttpClient http = HttpClient.newBuilder().build();
+            AiPlanner planner = new AiPlanner(json, http, 5);
+            AiPlanner.PlanFailure failure = assertThrows(AiPlanner.PlanFailure.class,
+                () -> planner.suggest("夜景", types, "sk-x", endpoint(server), "deepseek-chat"));
+            assertEquals("error", failure.outcome);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void oversizedResponseDegrades() throws Exception {
+        var types = List.of(type("T-CAM-A7M4", "CAM", "Sony A7M4", null, 1));
+        String huge = "{\"choices\":[{\"message\":{\"content\":\"" + "a".repeat(AiPlanner.MAX_RESPONSE_BYTES + 10)
+            + "\"},\"finish_reason\":\"stop\"}]}";
+        HttpServer server = server(200, huge, 0);
+        server.start();
+        try {
+            HttpClient http = HttpClient.newBuilder().build();
+            AiPlanner planner = new AiPlanner(json, http, 5);
+            AiPlanner.PlanFailure failure = assertThrows(AiPlanner.PlanFailure.class,
+                () -> planner.suggest("夜景", types, "sk-x", endpoint(server), "deepseek-chat"));
+            assertEquals("error", failure.outcome);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void timeoutDegradesWithoutHttpStatus() throws Exception {
+        var types = List.of(type("T-CAM-A7M4", "CAM", "Sony A7M4", null, 1));
+        HttpServer server = server(200, OK_BODY, 2000);
+        server.start();
+        try {
+            HttpClient http = HttpClient.newBuilder().build();
+            AiPlanner planner = new AiPlanner(json, http, 1);
+            AiPlanner.PlanFailure failure = assertThrows(AiPlanner.PlanFailure.class,
+                () -> planner.suggest("夜景", types, "sk-x", endpoint(server), "deepseek-chat"));
+            assertEquals("timeout", failure.outcome);
+            assertNull(failure.httpStatus);
+        } finally {
+            server.stop(0);
+        }
     }
 }

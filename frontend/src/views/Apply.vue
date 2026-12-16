@@ -888,6 +888,7 @@ const aiInput = computed(() =>
 )
 const aiCanGenerate = computed(() => aiInput.value.length >= 4)
 const aiOpen = ref(false)
+const aiSettingsOpen = ref(false)
 let aiToken = 0
 
 async function runSuggest(): Promise<void> {
@@ -904,10 +905,11 @@ async function runSuggest(): Promise<void> {
   aiIgnored.value = []
   aiNotice.value = ''
   try {
+    const gateway = aiSettings.settings
     const result = await suggest(aiInput.value, target.value?.project_id, {
-      api_key: aiSettings.settings.apiKey,
-      base_url: aiSettings.settings.baseUrl,
-      model: aiSettings.settings.model,
+      ...(gateway.apiKey.trim() ? { api_key: gateway.apiKey } : {}),
+      ...(gateway.baseUrl.trim() ? { base_url: gateway.baseUrl } : {}),
+      ...(gateway.model.trim() ? { model: gateway.model } : {}),
     })
     if (token !== aiToken) return
     aiSuggestions.value = result.suggestions
@@ -921,6 +923,10 @@ async function runSuggest(): Promise<void> {
     aiNotice.value = apiError.message
     if (apiError.code === 'AI_TIMEOUT') aiState.value = 'timeout'
     else if (apiError.code === 'AI_QUOTA_EXCEEDED') aiState.value = 'quota'
+    else if (apiError.code === 'AI_KEY_REQUIRED') {
+      aiState.value = 'error'
+      aiSettingsOpen.value = true
+    }
     else aiState.value = 'error'
   }
 }
@@ -1574,6 +1580,7 @@ onBeforeUnmount(() => {
           :disabled="isReadonly"
           :notice="aiNotice"
           :settings="aiSettings.settings"
+          :config-open="aiSettingsOpen"
           @generate="runSuggest"
           @retry="retryAi"
           @cancel="cancelAi"
@@ -1582,6 +1589,7 @@ onBeforeUnmount(() => {
           @modify="modifySuggestion"
           @ignore="ignoreSuggestion"
           @settings-save="aiSettings.save"
+          @update:config-open="aiSettingsOpen = $event"
         />
       </Drawer>
     </form>

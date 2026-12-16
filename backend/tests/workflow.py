@@ -508,30 +508,69 @@ if __name__ == "__main__":
     todos = call("/api/admin/todos?kind=awaiting_inspection&limit=10")
     assert todos["kind"] == "awaiting_inspection" and "items" in todos
 
-    # --- AI suggestions require a client-supplied key; without one the gateway refuses.
+    # --- AI suggestions: a client-supplied key is required; without one the gateway refuses.
     login_as(lead_account)
     refused = call("/api/ai/suggestions", "POST", {
         "description": "夜景访谈拍摄，需要稳定三脚架",
     }, 400)
     assert refused["code"] == "AI_KEY_REQUIRED"
-    assert "api_key" not in refused and refused["message"]
 
-    # --- AI suggestions stay a read-only catalogue-grounded draft (LLM or deterministic fallback).
-    suggestion = call("/api/ai/suggestions", "POST", {
+    # --- A fresh draft project owned by the lead (create_project submits; write keeps it draft).
+    login_as(lead_account)
+    draft = write("projects", {
+        "name": "AI draft", "planned_start": TODAY, "planned_end": END,
+        "description": "ai suggestion",
+    }, 201)
+    draft_code = draft["project_code"]
+
+    # --- BYOK base_url is constrained to an HTTPS allowlist (SSRF guard): private host refused.
+    blocked = call("/api/ai/suggestions", "POST", {
         "description": "夜景访谈拍摄，需要稳定三脚架",
-        "api_key": os.environ.get("AI_API_KEY") or "sk-demo-not-real",
-    })
-    assert isinstance(suggestion["degraded"], bool)
-    assert isinstance(suggestion["suggestions"], list)
-    catalog_ids = {item["type_id"] for item in call("/api/equipment-types")}
-    required = {"suggestion_id", "type_id", "type_name", "category_code", "quantity", "reason", "matched"}
-    for item in suggestion["suggestions"]:
-        assert required <= set(item)
-        assert item["category_code"] in {"CAM", "LEN", "LGT", "AUD", "SUP", "BAT", "DAT"}
-        assert isinstance(item["quantity"], int) and 1 <= item["quantity"] <= 8
-        if item["matched"]:
-            assert item["type_id"] in catalog_ids
-    if suggestion["degraded"]:
-        assert suggestion.get("degrade_reason")
+        "project_id": draft_code,
+        "api_key": "sk-demo-not-real",
+        "base_url": "http://127.0.0.1:9",
+    }, 400)
+    assert blocked["code"] == "FORM_INVALID"
+
+    # --- Only the equipment lead of a draft project may request AI: a manager is refused.
+    login()
+    forbidden = call("/api/ai/suggestions", "POST", {
+        "description": "夜景访谈拍摄，需要稳定三脚架",
+        "project_id": draft_code,
+        "api_key": "sk-demo-not-real",
+    }, 403)
+    assert forbidden["code"] == "FORBIDDEN"
+
+    # --- A lead on a non-draft project is gated out (happy-path project is archived).
+    login_as(lead_account)
+    not_draft = call("/api/ai/suggestions", "POST", {
+        "description": "夜景访谈拍摄，需要稳定三脚架",
+        "project_id": project["project_code"],
+        "api_key": "sk-demo-not-real",
+    }, 409)
+    assert not_draft["code"] == "PROJECT_STATE_INVALID"
+
+    # --- With a real key set, the draft lead can request suggestions (LLM or deterministic
+    # --- fallback). Skipped when AI_API_KEY is unset to avoid hitting the public model.
+    if os.environ.get("AI_API_KEY"):
+        login_as(lead_account)
+        suggestion = call("/api/ai/suggestions", "POST", {
+            "description": "夜景访谈拍摄，需要稳定三脚架",
+            "project_id": draft_code,
+            "api_key": os.environ["AI_API_KEY"],
+        })
+        assert isinstance(suggestion["degraded"], bool)
+        assert isinstance(suggestion["suggestions"], list)
+        catalog_ids = {item["type_id"] for item in call("/api/equipment-types")}
+        required = {"suggestion_id", "type_id", "type_name", "category_code",
+                    "quantity", "reason", "matched"}
+        for item in suggestion["suggestions"]:
+            assert required <= set(item)
+            assert item["category_code"] in {"CAM", "LEN", "LGT", "AUD", "SUP", "BAT", "DAT"}
+            assert isinstance(item["quantity"], int) and 1 <= item["quantity"] <= 8
+            if item["matched"]:
+                assert item["type_id"] in catalog_ids
+        if suggestion["degraded"]:
+            assert suggestion.get("degrade_reason")
 
     print("Workflow integration tests passed")

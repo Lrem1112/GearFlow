@@ -1,6 +1,8 @@
 package cn.gearflow.workflow;
 
 import cn.gearflow.assets.Catalog;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -27,8 +29,7 @@ class AiPlanner {
     static final int MAX_REASON = 120;
     static final Set<String> CATEGORIES = Set.of("CAM", "LEN", "LGT", "AUD", "SUP", "BAT", "DAT");
     static final String DEFAULT_REASON = "AI 建议，请人工核对";
-
-    private static final String DEFAULT_BASE_URL = "https://api.deepseek.com";
+    static final int MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
     private static final String SYSTEM_PROMPT = String.join("\n",
         "你是 GearFlow 器材借用系统的器材清单建议助手。根据用户的拍摄描述，从给定的器材类型目录中推荐需要的器材类型与数量。",
@@ -45,31 +46,21 @@ class AiPlanner {
 
     private final ObjectMapper json;
     private final HttpClient http;
-    private final String apiKey;
-    private final URI endpoint;
-    private final String model;
     private final Duration timeout;
 
-    AiPlanner(ObjectMapper json, String apiKey, String baseUrl, String model, int timeoutSeconds) {
+    AiPlanner(ObjectMapper json, HttpClient http, int timeoutSeconds) {
         this.json = json;
-        this.apiKey = apiKey;
-        this.model = model;
+        this.http = http;
         int seconds = Math.max(1, Math.min(15, timeoutSeconds));
         this.timeout = Duration.ofSeconds(seconds);
-        String base = baseUrl == null || baseUrl.isBlank() ? DEFAULT_BASE_URL : baseUrl.strip();
-        if (base.endsWith("/")) base = base.substring(0, base.length() - 1);
-        this.endpoint = URI.create(base.endsWith("/chat/completions") ? base : base + "/chat/completions");
-        this.http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(Math.min(5, seconds)))
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build();
     }
 
-    List<Map<String,Object>> suggest(String description, List<Map<String,Object>> types) {
-        HttpRequest request = buildRequest(description, types);
-        HttpResponse<String> response;
+    List<Map<String,Object>> suggest(String description, List<Map<String,Object>> types,
+                                     String apiKey, URI endpoint, String model) {
+        HttpRequest request = buildRequest(description, types, apiKey, endpoint, model);
+        HttpResponse<InputStream> response;
         try {
-            response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
         } catch (HttpTimeoutException e) {
             throw new PlanFailure("timeout", null, "AI 服务响应超时，已降级为本地目录推荐，请人工核对");
         } catch (InterruptedException e) {
@@ -79,12 +70,24 @@ class AiPlanner {
             throw new PlanFailure("error", null, "AI 服务暂不可用，已降级为本地目录推荐，请人工核对");
         }
         int status = response.statusCode();
+        String body;
+        try (InputStream in = response.body()) {
+            byte[] bytes = in.readNBytes(MAX_RESPONSE_BYTES + 1);
+            if (bytes.length > MAX_RESPONSE_BYTES) {
+                throw new PlanFailure("error", status, "AI 服务响应过大，已降级为本地目录推荐，请人工核对");
+            }
+            body = new String(bytes, StandardCharsets.UTF_8);
+        } catch (PlanFailure e) {
+            throw e;
+        } catch (IOException e) {
+            throw new PlanFailure("error", status, "AI 服务暂不可用，已降级为本地目录推荐，请人工核对");
+        }
         if (status < 200 || status >= 300) {
             throw new PlanFailure("error", status, "AI 服务暂不可用，已降级为本地目录推荐，请人工核对");
         }
         String content;
         try {
-            JsonNode root = json.readTree(response.body());
+            JsonNode root = json.readTree(body);
             JsonNode choices = root.path("choices");
             if (!choices.isArray() || choices.size() == 0) {
                 throw new PlanFailure("error", status, "AI 建议无法解析，已降级为本地目录推荐，请人工核对");
@@ -114,7 +117,8 @@ class AiPlanner {
         return picks;
     }
 
-    private HttpRequest buildRequest(String description, List<Map<String,Object>> types) {
+    private HttpRequest buildRequest(String description, List<Map<String,Object>> types,
+                                     String apiKey, URI endpoint, String model) {
         List<Map<String,Object>> catalog = new ArrayList<>();
         for (var row : types) {
             Map<String,Object> item = new LinkedHashMap<>();
