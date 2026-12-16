@@ -27,6 +27,7 @@ import {
   updatePendingRequest,
 } from '@/api'
 import { useResource } from '@/composables/useResource'
+import { useAiSettingsStore } from '@/stores/aiSettings'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import type {
@@ -104,6 +105,7 @@ const ACTIVE_LINE_STATUSES: ReadonlyArray<LineStatus> = [
 
 const auth = useAuthStore()
 const ui = useUiStore()
+const aiSettings = useAiSettingsStore()
 const route = useRoute()
 const router = useRouter()
 
@@ -902,7 +904,11 @@ async function runSuggest(): Promise<void> {
   aiIgnored.value = []
   aiNotice.value = ''
   try {
-    const result = await suggest(aiInput.value, target.value?.project_id)
+    const result = await suggest(aiInput.value, target.value?.project_id, {
+      api_key: aiSettings.settings.apiKey,
+      base_url: aiSettings.settings.baseUrl,
+      model: aiSettings.settings.model,
+    })
     if (token !== aiToken) return
     aiSuggestions.value = result.suggestions
     if (result.degraded && result.degrade_reason) {
@@ -1567,6 +1573,7 @@ onBeforeUnmount(() => {
           :can-generate="aiCanGenerate"
           :disabled="isReadonly"
           :notice="aiNotice"
+          :settings="aiSettings.settings"
           @generate="runSuggest"
           @retry="retryAi"
           @cancel="cancelAi"
@@ -1574,6 +1581,7 @@ onBeforeUnmount(() => {
           @adopt="adoptSuggestion"
           @modify="modifySuggestion"
           @ignore="ignoreSuggestion"
+          @settings-save="aiSettings.save"
         />
       </Drawer>
     </form>

@@ -60,19 +60,18 @@ docker compose exec db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -ugearflow gearf
 
 ## AI 建议（V4 / DeepSeek）
 
-`POST /api/ai/suggestions` 在配置了 `AI_API_KEY` 时调用 DeepSeek 的 OpenAI 兼容接口（`{AI_BASE_URL}/chat/completions`）生成清单建议；未配置时保持现有的确定性目录规划器。在 `backend/.env` 中设置：
+`POST /api/ai/suggestions` 是「自带密钥（BYOK）」网关：**请求体必须携带 `api_key`**（可选 `base_url`、`model` 覆盖默认值），否则返回 400 `AI_KEY_REQUIRED`；后端不再提供服务器级默认 key。前端在「AI 建议」抽屉的「API 设置」里填写并仅保存在浏览器 localStorage。可配置的环境变量：
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `AI_API_KEY` | 空 | DeepSeek API Key；仅保存在服务端，不下发前端，请勿提交 |
 | `AI_BASE_URL` | `https://api.deepseek.com` | 兼容 OpenAI 协议的服务地址，自动拼接 `/chat/completions` |
-| `AI_MODEL` | `deepseek-chat` | 模型名，可按需改为其他可用模型 |
+| `AI_MODEL` | `deepseek-chat` | 默认模型名；请求体 `model` 可覆盖 |
 | `AI_TIMEOUT_SECONDS` | `15` | 单次调用超时（1–15 秒，需小于前端 20 秒超时） |
 | `AI_DAILY_QUOTA` | `20` | 单账号每日调用上限（按 Asia/Shanghai 自然日）；`<=0` 表示不限制 |
 
 - 发送给模型的只有拍摄描述与器材类型目录的最小字段（`type_id`、`category_code`、`name`、`model`），不含项目名、账号、规格等其他数据。
 - 模型输出在服务端按 `equipment_type` 校验：目录外型号 `matched=false`（前端不可一键采纳），命中的 `LEN`/`BAT` 相对首个命中 `CAM` 用 `Catalog.compare` 计算 `compatibility`，`suggestion_id` 由服务端重编号。
-- 超时、网络异常、非 2xx、输出无法解析或输出无可用条目时，均回退到确定性目录规划器并返回 `degraded=true` 与中文 `degrade_reason`，不自动重试；失败的调用同样计入每日配额。
+- 调用失败（无 key / 超时 / 网络异常 / 非 2xx / 输出无法解析）不会阻塞手动选型：无 key 直接 400 `AI_KEY_REQUIRED`，其余失败回退到确定性目录规划器并返回 `degraded=true` 与中文 `degrade_reason`，不自动重试；失败的调用同样计入每日配额。
 - `V4__ai.sql` 新增 `ai_call_log` 记录每次真实模型调用的账号、模型、结果、HTTP 状态与耗时（不记录提示词、描述、响应正文或密钥）；达到配额返回 429 `AI_QUOTA_EXCEEDED`。
 
 ### 验证

@@ -55,6 +55,7 @@ import type {
   SubmitSupplementInput,
   Suggestion,
   SuggestResponse,
+  AiRequestSettings,
   UpdateAccountInput,
   UpdatePendingRequestInput,
   UploadEvidenceInput,
@@ -3054,6 +3055,7 @@ export async function uploadEvidence(input: UploadEvidenceInput): Promise<Eviden
 export async function suggest(
   description: string,
   _projectId?: string,
+  _settings?: AiRequestSettings,
 ): Promise<SuggestResponse> {
   return read(() => {
     actor()

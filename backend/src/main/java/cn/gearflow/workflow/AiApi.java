@@ -19,12 +19,12 @@ class AiApi {
     private final Workflow wf;
     private final JdbcTemplate db;
     private final ObjectMapper json;
-    private final AiPlanner planner;
+    private final String defaultBaseUrl;
     private final String model;
+    private final int timeoutSeconds;
     private final int dailyQuota;
 
     AiApi(Workflow wf, JdbcTemplate db, ObjectMapper json,
-          @Value("${AI_API_KEY:}") String apiKey,
           @Value("${AI_BASE_URL:https://api.deepseek.com}") String baseUrl,
           @Value("${AI_MODEL:deepseek-chat}") String model,
           @Value("${AI_TIMEOUT_SECONDS:15}") int timeoutSeconds,
@@ -32,25 +32,17 @@ class AiApi {
         this.wf = wf;
         this.db = db;
         this.json = json;
+        this.defaultBaseUrl = baseUrl;
         this.model = model == null || model.isBlank() ? "deepseek-chat" : model.strip();
+        this.timeoutSeconds = timeoutSeconds;
         this.dailyQuota = dailyQuota;
-        AiPlanner created = null;
-        if (apiKey != null && !apiKey.isBlank()) {
-            try {
-                created = new AiPlanner(json, apiKey.strip(), baseUrl, this.model, timeoutSeconds);
-            } catch (RuntimeException e) {
-                // Misconfiguration must never block startup or manual selection; keep the local planner.
-                log.warn("AI settings are invalid; falling back to the local catalogue planner");
-            }
-        }
-        this.planner = created;
     }
 
     /**
-     * UC-11 read-only suggestion gateway. With AI_API_KEY configured it calls the
-     * DeepSeek chat completions API and validates the output against equipment_type;
-     * without a key, or when the call fails, it answers with the deterministic
-     * catalogue-only planner (failed calls still count toward the daily quota).
+     * UC-11 read-only suggestion gateway. The client must bring its own gateway
+     * settings (api_key, optionally base_url / model); without a key the endpoint
+     * refuses to run AI. Any runtime failure degrades to the deterministic
+     * catalogue-only planner without blocking manual selection.
      */
     @PostMapping("/ai/suggestions")
     Object suggest(@RequestBody JsonNode body) {
@@ -68,8 +60,17 @@ class AiApi {
             out.put("degrade_reason", "器材目录为空，请先由器材管理员建档");
             return out;
         }
+        String apiKey = optText(body, "api_key", 200);
+        if (apiKey == null) {
+            throw new ApiError(400, "AI_KEY_REQUIRED", "未配置 AI API Key，请先在「API 设置」中填写");
+        }
+        String baseUrl = optText(body, "base_url", 500);
+        String requestModel = optText(body, "model", 100);
+        AiPlanner planner = resolvePlanner(apiKey,
+            baseUrl != null ? baseUrl : defaultBaseUrl,
+            requestModel != null ? requestModel : model);
         if (planner == null) {
-            return response(deterministic(description, types), false, null, null);
+            throw new ApiError(400, "AI_KEY_REQUIRED", "AI 配置无效，请检查 API Key、接口地址与模型名称");
         }
         String userId = wf.uid();
         if (dailyQuota > 0 && dailyUsage(userId) >= dailyQuota) {
@@ -88,6 +89,17 @@ class AiApi {
         }
     }
 
+    private AiPlanner resolvePlanner(String apiKey, String baseUrl, String model) {
+        if (apiKey == null || apiKey.isBlank()) return null;
+        try {
+            return new AiPlanner(json, apiKey, baseUrl, model, timeoutSeconds);
+        } catch (RuntimeException e) {
+            // Misconfiguration must never block manual selection; keep the local planner.
+            log.warn("AI settings are invalid; falling back to the local catalogue planner");
+            return null;
+        }
+    }
+
     private Map<String,Object> response(List<Map<String,Object>> suggestions, boolean degraded,
                                         String degradeReason, Long quotaRemaining) {
         Map<String,Object> out = new LinkedHashMap<>();
@@ -99,6 +111,13 @@ class AiApi {
     }
 
     // ------------------------------------------------------------ quota & log
+
+    private static String optText(JsonNode body, String field, int limit) {
+        JsonNode value = body.path(field);
+        if (!value.isString()) return null;
+        String text = value.asString().strip();
+        return text.isEmpty() || text.length() > limit ? null : text;
+    }
 
     private long dailyUsage(String userId) {
         Long count = db.queryForObject("""

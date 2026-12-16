@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeUnmount, reactive, ref, watch } from 'vue'
 
 import AppIcon from '@/components/AppIcon.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
+import type { AiGatewaySettings } from '@/stores/aiSettings'
 import type { Suggestion } from '@/types/entities'
 import { CATEGORY_LABELS } from '@/types/labels'
 
@@ -16,6 +17,7 @@ const props = defineProps<{
   canGenerate: boolean
   disabled: boolean
   notice: string
+  settings: AiGatewaySettings
   /** The drawer already owns the heading; hide the panel's own header there. */
   hideHead?: boolean
 }>()
@@ -28,7 +30,21 @@ const emit = defineEmits<{
   (event: 'adopt', suggestionId: string): void
   (event: 'modify', suggestionId: string): void
   (event: 'ignore', suggestionId: string): void
+  (event: 'settings-save', settings: AiGatewaySettings): void
 }>()
+
+const configOpen = ref(false)
+const draft = reactive<AiGatewaySettings>({
+  apiKey: props.settings.apiKey,
+  baseUrl: props.settings.baseUrl,
+  model: props.settings.model,
+})
+const hasSavedKey = (): boolean => Boolean(props.settings.apiKey)
+
+function saveSettings(): void {
+  emit('settings-save', { ...draft })
+  configOpen.value = false
+}
 
 const TITLES: Record<Exclude<AiState, 'idle'>, string> = {
   loading: '正在生成建议…',
@@ -116,6 +132,66 @@ function adoptTitle(suggestion: Suggestion): string {
         <p class="ai__sub">只生成可编辑草稿，采纳前不进入清单。</p>
       </div>
     </header>
+
+    <div class="ai__config">
+      <button
+        type="button"
+        class="ai__config-toggle gf-btn gf-btn--sm"
+        @click="configOpen = !configOpen"
+      >
+        <AppIcon name="shield" :size="14" />
+        API 设置{{ hasSavedKey() ? '（已配置）' : '' }}
+        <AppIcon name="chevron-down" :size="14" :class="{ 'is-open': configOpen }" />
+      </button>
+      <div v-if="configOpen" class="ai__config-body">
+        <div class="gf-field">
+          <label class="gf-label" for="ai-api-key">API Key</label>
+          <input
+            id="ai-api-key"
+            v-model="draft.apiKey"
+            type="password"
+            autocomplete="off"
+            class="gf-input"
+            placeholder="sk-…（留空则使用服务器默认）"
+          />
+        </div>
+        <div class="gf-field">
+          <label class="gf-label" for="ai-api-base">接口地址（Base URL）</label>
+          <input
+            id="ai-api-base"
+            v-model="draft.baseUrl"
+            type="text"
+            autocomplete="off"
+            class="gf-input"
+            placeholder="https://api.deepseek.com"
+          />
+        </div>
+        <div class="gf-field">
+          <label class="gf-label" for="ai-api-model">模型名称</label>
+          <input
+            id="ai-api-model"
+            v-model="draft.model"
+            type="text"
+            autocomplete="off"
+            class="gf-input"
+            placeholder="deepseek-chat"
+          />
+        </div>
+        <p class="ai__config-hint">
+          Key 仅保存在当前浏览器本地，不会上传到服务器或写入日志；请优先使用 HTTPS 访问。
+        </p>
+        <div class="ai__config-actions">
+          <button type="button" class="gf-btn gf-btn--sm" @click="saveSettings">保存</button>
+          <button
+            type="button"
+            class="gf-btn gf-btn--sm gf-btn--quiet"
+            @click="configOpen = false"
+          >
+            取消
+          </button>
+        </div>
+      </div>
+    </div>
 
     <div class="ai__body" aria-live="polite">
       <div v-if="state === 'idle'" class="ai__idle">
@@ -343,6 +419,41 @@ function adoptTitle(suggestion: Suggestion): string {
 .ai__sub {
   font-size: var(--gf-text-micro);
   color: var(--gf-color-ink-secondary);
+}
+
+.ai__config {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gf-space-sm);
+}
+
+.ai__config-toggle {
+  align-self: flex-start;
+}
+
+.ai__config-toggle .is-open {
+  transform: rotate(180deg);
+}
+
+.ai__config-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gf-space-sm);
+  padding: var(--gf-space-md);
+  border: var(--gf-border-width) solid var(--gf-color-hairline);
+  border-radius: var(--gf-radius-sm);
+  background-color: var(--gf-color-surface-soft);
+}
+
+.ai__config-hint {
+  font-size: var(--gf-text-badge);
+  color: var(--gf-color-ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.ai__config-actions {
+  display: flex;
+  gap: var(--gf-space-xs);
 }
 
 .ai__body {

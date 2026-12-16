@@ -508,10 +508,18 @@ if __name__ == "__main__":
     todos = call("/api/admin/todos?kind=awaiting_inspection&limit=10")
     assert todos["kind"] == "awaiting_inspection" and "items" in todos
 
-    # --- AI suggestions stay a read-only catalogue-grounded draft (LLM or deterministic fallback).
+    # --- AI suggestions require a client-supplied key; without one the gateway refuses.
     login_as(lead_account)
+    refused = call("/api/ai/suggestions", "POST", {
+        "description": "夜景访谈拍摄，需要稳定三脚架",
+    }, 400)
+    assert refused["code"] == "AI_KEY_REQUIRED"
+    assert "api_key" not in refused and refused["message"]
+
+    # --- AI suggestions stay a read-only catalogue-grounded draft (LLM or deterministic fallback).
     suggestion = call("/api/ai/suggestions", "POST", {
         "description": "夜景访谈拍摄，需要稳定三脚架",
+        "api_key": os.environ.get("AI_API_KEY") or "sk-demo-not-real",
     })
     assert isinstance(suggestion["degraded"], bool)
     assert isinstance(suggestion["suggestions"], list)

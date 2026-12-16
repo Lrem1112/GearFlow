@@ -4,6 +4,7 @@ import type {
   AdminOverview,
   AdminTodoKind,
   AdminTodoPage,
+  AiRequestSettings,
   AmendInspectionInput,
   AssetDetail,
   AssetView,
@@ -834,11 +835,13 @@ export async function uploadEvidence(input: UploadEvidenceInput): Promise<Eviden
 export async function suggest(
   description: string,
   projectId?: string,
+  settings: AiRequestSettings = {},
 ): Promise<SuggestResponse> {
   return request<SuggestResponse>('POST', '/ai/suggestions', {
     body: {
       description,
       ...(projectId ? { project_id: projectId } : {}),
+      ...settings,
     },
     timeoutMs: AI_TIMEOUT_MS,
     timeoutError: new ApiError('AI_TIMEOUT', 'AI 建议生成超时，请手动选择设备或重试', {
