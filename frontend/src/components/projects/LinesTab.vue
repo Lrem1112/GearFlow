@@ -155,13 +155,13 @@ function cancelDisabledReason(line: BorrowLineView): string {
           <th scope="col" class="col-model">型号</th>
           <th scope="col">明细状态</th>
           <th scope="col">计划档期</th>
-          <th scope="col" class="col-review">核查结果</th>
+          <th scope="col">核查结果</th>
           <th scope="col" class="lines__actions-head">操作</th>
         </tr>
       </thead>
       <tbody v-for="batch in batches" :key="batch.request.request_id">
         <tr class="lines__group">
-          <th :colspan="narrow ? 4 : 6" scope="colgroup">
+          <th colspan="6" scope="colgroup">
             <span class="lines__group-code gf-mono">{{ batch.request.request_id }}</span>
             <span>{{ REQUEST_TYPE_LABELS[batch.request.request_type] }}</span>
             <StatusBadge
@@ -198,7 +198,7 @@ function cancelDisabledReason(line: BorrowLineView): string {
                 {{ formatDateRangeCompact(line.planned_start, line.planned_end) }}
               </span>
             </td>
-            <td class="col-review">
+            <td>
               <StatusBadge
                 :tone="REVIEW_RESULT_TONE[line.review_result]"
                 :label="REVIEW_RESULT_LABELS[line.review_result]"
@@ -245,7 +245,7 @@ function cancelDisabledReason(line: BorrowLineView): string {
             </td>
           </tr>
           <tr v-if="line.disruption" class="lines__disruption-row">
-            <td :colspan="narrow ? 4 : 6">
+            <td colspan="6">
               <span class="lines__disruption-text">
                 原预约受阻（{{ DISRUPTION_STATUS_LABELS[line.disruption.status] }}）：{{ line.disruption.reason }}。{{
                   canCancel(line)

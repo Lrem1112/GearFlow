@@ -130,6 +130,8 @@ export const useAuthStore = defineStore('auth', () => {
           }
         }
       } finally {
+        // hydrated 表示「会话恢复已尝试完成」，失败时同样置 true；
+        // 因此失败后的重试必须显式传入 force=true（见 App.vue 的重试按钮）。
         hydrated.value = true
         bootstrapPromise = null
       }

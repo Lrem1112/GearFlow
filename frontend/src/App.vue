@@ -16,6 +16,12 @@ const ui = useUiStore()
 
 const retryingBootstrap = ref(false)
 const showBootstrapError = computed(() => Boolean(auth.bootstrapError) && route.name !== 'login')
+const bootstrapReason = computed(() => {
+  const error = auth.bootstrapError
+  if (!error) return ''
+  // 网络层失败没有 HTTP 状态码，message 是底层英文错误（如 Failed to fetch），统一改为中文提示。
+  return error.status ? error.message : '网络连接异常或后端服务未启动，请检查后重试。'
+})
 const showShell = computed(
   () => auth.isAuthenticated && !auth.bootstrapError && route.name !== 'login',
 )
@@ -68,7 +74,7 @@ async function retryBootstrap(): Promise<void> {
         <StatePanel
           variant="error"
           title="无法连接服务"
-          :reason="auth.bootstrapError?.message || '会话恢复失败，后端服务暂时不可用或网络连接异常。'"
+          :reason="bootstrapReason"
           next="确认后端服务恢复后点击「重试」，当前页面路径会保留。"
           :retry-label="retryingBootstrap ? '正在重试…' : '重试'"
           @retry="retryBootstrap"
