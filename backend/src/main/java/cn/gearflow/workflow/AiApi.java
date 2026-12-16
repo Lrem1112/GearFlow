@@ -62,6 +62,12 @@ class AiApi {
     @PostMapping("/ai/suggestions")
     Object suggest(@RequestBody JsonNode body) {
         wf.actor();
+
+        // 0. CR-16: system admins cannot create projects or act as equipment lead.
+        if (wf.isAdmin()) {
+            throw new ApiError(403, "FORBIDDEN", "系统管理员不能使用 AI 建议");
+        }
+
         String rawDescription = Workflow.text(body, "description", 2000);
         String description = rawDescription.toLowerCase(Locale.ROOT);
 
@@ -70,16 +76,24 @@ class AiApi {
         if (apiKey == null) {
             throw new ApiError(400, "AI_KEY_REQUIRED", "未配置 AI API Key，请先在「API 设置」中填写");
         }
+        if (!isVisibleAscii(apiKey)) {
+            throw new ApiError(400, "FORM_INVALID", "AI API Key 含非法字符");
+        }
         String baseUrl = Workflow.optText(body, "base_url", 500);
         String requestModel = Workflow.optText(body, "model", 64);
         URI endpoint = resolveEndpoint(baseUrl != null ? baseUrl : defaultBaseUrl);
 
-        // 2. UC-11 gate: only the equipment lead of a draft project may request AI.
-        String projectId = Workflow.text(body, "project_id", 64);
-        Map<String,Object> project = wf.project(projectId);
-        wf.requireLead(project);
-        if (!"draft".equals(project.get("project_status").toString())) {
-            throw new ApiError(409, "PROJECT_STATE_INVALID", "只有草稿项目的设备负责人可以生成 AI 建议");
+        // 2. UC-11 gate: when a project is named, the caller must be its equipment lead
+        //    and the project must be in an editable state (draft / append / pending edit).
+        //    Omitted project_id means a brand-new project form still being filled in.
+        String projectId = Workflow.optText(body, "project_id", 64);
+        if (projectId != null) {
+            Map<String,Object> project = wf.project(projectId);
+            wf.requireLead(project);
+            if (!Set.of("draft", "active", "pending_approval")
+                    .contains(project.get("project_status").toString())) {
+                throw new ApiError(409, "PROJECT_STATE_INVALID", "当前项目状态不可生成 AI 建议");
+            }
         }
 
         List<Map<String,Object>> types = db.queryForList("""
@@ -141,6 +155,12 @@ class AiApi {
         if (!"https".equalsIgnoreCase(uri.getScheme())) {
             throw new ApiError(400, "FORM_INVALID", "AI 接口地址必须使用 HTTPS");
         }
+        if (uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null) {
+            throw new ApiError(400, "FORM_INVALID", "AI 接口地址不得包含用户信息、查询参数或片段");
+        }
+        if (uri.getPort() != -1 && uri.getPort() != 443) {
+            throw new ApiError(400, "FORM_INVALID", "AI 接口地址只能使用标准 HTTPS 端口");
+        }
         String host = uri.getHost();
         if (host == null || host.isBlank()) {
             throw new ApiError(400, "FORM_INVALID", "AI 接口地址缺少主机名");
@@ -150,6 +170,15 @@ class AiApi {
             throw new ApiError(400, "FORM_INVALID", "AI 接口地址不在允许的范围内");
         }
         return uri;
+    }
+
+    /** Visible ASCII (0x21..0x7E) only, so it is always safe as an HTTP header value. */
+    private static boolean isVisibleAscii(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c < 0x21 || c > 0x7E) return false;
+        }
+        return true;
     }
 
     /** Reject a literal IP that is loopback/private/link-local; hostnames rely on the allowlist. */

@@ -212,8 +212,7 @@ class AiPlannerTest {
         var types = List.of(type("T-CAM-A7M4", "CAM", "Sony A7M4", null, 1));
         HttpServer server = server(401, "{\"error\":\"unauthorized\"}", 0);
         server.start();
-        try {
-            HttpClient http = HttpClient.newBuilder().build();
+        try (HttpClient http = HttpClient.newBuilder().build()) {
             AiPlanner planner = new AiPlanner(json, http, 5);
             AiPlanner.PlanFailure failure = assertThrows(AiPlanner.PlanFailure.class,
                 () -> planner.suggest("夜景", types, "sk-x", endpoint(server), "deepseek-chat"));
@@ -232,8 +231,7 @@ class AiPlannerTest {
             """;
         HttpServer server = server(200, truncated, 0);
         server.start();
-        try {
-            HttpClient http = HttpClient.newBuilder().build();
+        try (HttpClient http = HttpClient.newBuilder().build()) {
             AiPlanner planner = new AiPlanner(json, http, 5);
             AiPlanner.PlanFailure failure = assertThrows(AiPlanner.PlanFailure.class,
                 () -> planner.suggest("夜景", types, "sk-x", endpoint(server), "deepseek-chat"));
@@ -250,8 +248,7 @@ class AiPlannerTest {
             + "\"},\"finish_reason\":\"stop\"}]}";
         HttpServer server = server(200, huge, 0);
         server.start();
-        try {
-            HttpClient http = HttpClient.newBuilder().build();
+        try (HttpClient http = HttpClient.newBuilder().build()) {
             AiPlanner planner = new AiPlanner(json, http, 5);
             AiPlanner.PlanFailure failure = assertThrows(AiPlanner.PlanFailure.class,
                 () -> planner.suggest("夜景", types, "sk-x", endpoint(server), "deepseek-chat"));
@@ -266,8 +263,7 @@ class AiPlannerTest {
         var types = List.of(type("T-CAM-A7M4", "CAM", "Sony A7M4", null, 1));
         HttpServer server = server(200, OK_BODY, 2000);
         server.start();
-        try {
-            HttpClient http = HttpClient.newBuilder().build();
+        try (HttpClient http = HttpClient.newBuilder().build()) {
             AiPlanner planner = new AiPlanner(json, http, 1);
             AiPlanner.PlanFailure failure = assertThrows(AiPlanner.PlanFailure.class,
                 () -> planner.suggest("夜景", types, "sk-x", endpoint(server), "deepseek-chat"));

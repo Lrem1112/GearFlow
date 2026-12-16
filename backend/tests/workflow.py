@@ -515,7 +515,15 @@ if __name__ == "__main__":
     }, 400)
     assert refused["code"] == "AI_KEY_REQUIRED"
 
-    # --- A fresh draft project owned by the lead (create_project submits; write keeps it draft).
+    # --- system_admin is refused outright (CR-16: admins cannot act as equipment lead).
+    login_as(admin_account)
+    admin_refused = call("/api/ai/suggestions", "POST", {
+        "description": "夜景访谈拍摄，需要稳定三脚架",
+        "api_key": "sk-demo-not-real",
+    }, 403)
+    assert admin_refused["code"] == "FORBIDDEN"
+
+    # --- A fresh draft project owned by the lead (write keeps it draft, no submit).
     login_as(lead_account)
     draft = write("projects", {
         "name": "AI draft", "planned_start": TODAY, "planned_end": END,
@@ -532,7 +540,18 @@ if __name__ == "__main__":
     }, 400)
     assert blocked["code"] == "FORM_INVALID"
 
-    # --- Only the equipment lead of a draft project may request AI: a manager is refused.
+    # --- base_url with userinfo / query / non-standard port is refused.
+    for bad_url in ("https://user@api.deepseek.com", "https://api.deepseek.com:8443",
+                    "https://api.deepseek.com?x=1"):
+        invalid = call("/api/ai/suggestions", "POST", {
+            "description": "夜景访谈拍摄，需要稳定三脚架",
+            "project_id": draft_code,
+            "api_key": "sk-demo-not-real",
+            "base_url": bad_url,
+        }, 400)
+        assert invalid["code"] == "FORM_INVALID", bad_url
+
+    # --- Only the equipment lead of a named project may request AI: a manager is refused.
     login()
     forbidden = call("/api/ai/suggestions", "POST", {
         "description": "夜景访谈拍摄，需要稳定三脚架",
@@ -541,19 +560,20 @@ if __name__ == "__main__":
     }, 403)
     assert forbidden["code"] == "FORBIDDEN"
 
-    # --- A lead on a non-draft project is gated out (happy-path project is archived).
+    # --- A lead on a terminal project is gated out (happy-path project is archived).
     login_as(lead_account)
-    not_draft = call("/api/ai/suggestions", "POST", {
+    not_editable = call("/api/ai/suggestions", "POST", {
         "description": "夜景访谈拍摄，需要稳定三脚架",
         "project_id": project["project_code"],
         "api_key": "sk-demo-not-real",
     }, 409)
-    assert not_draft["code"] == "PROJECT_STATE_INVALID"
+    assert not_editable["code"] == "PROJECT_STATE_INVALID"
 
-    # --- With a real key set, the draft lead can request suggestions (LLM or deterministic
+    # --- With a real key set, the lead can request suggestions (LLM or deterministic
     # --- fallback). Skipped when AI_API_KEY is unset to avoid hitting the public model.
     if os.environ.get("AI_API_KEY"):
         login_as(lead_account)
+        # Draft project form (project_id present).
         suggestion = call("/api/ai/suggestions", "POST", {
             "description": "夜景访谈拍摄，需要稳定三脚架",
             "project_id": draft_code,
@@ -572,5 +592,13 @@ if __name__ == "__main__":
                 assert item["type_id"] in catalog_ids
         if suggestion["degraded"]:
             assert suggestion.get("degrade_reason")
+
+        # New-project form (project_id omitted) is allowed for a non-admin lead.
+        fresh = call("/api/ai/suggestions", "POST", {
+            "description": "夜景访谈拍摄，需要稳定三脚架",
+            "api_key": os.environ["AI_API_KEY"],
+        })
+        assert isinstance(fresh["degraded"], bool)
+        assert isinstance(fresh["suggestions"], list)
 
     print("Workflow integration tests passed")
