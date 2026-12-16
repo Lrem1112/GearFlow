@@ -57,11 +57,12 @@ const aiHint = computed(
   () => AI_DEMO_STATES.find((item) => item.value === ui.aiDemoState)?.hint ?? '',
 )
 
-const followHint = computed(() =>
-  ui.followRealToday
+const followHint = computed(() => {
+  if (ui.realTodayForced) return '真实后端模式固定跟随本机真实日期，不可切换。'
+  return ui.followRealToday
     ? '按本机日期显示，业务数据不变。'
-    : '固定 ' + DEMO_TODAY + '，打开后按本机日期。',
-)
+    : '固定 ' + DEMO_TODAY + '，打开后按本机日期。'
+})
 
 const seedCounts = computed(() => [
   { label: '账号', value: auth.accounts.length },
@@ -417,8 +418,13 @@ onBeforeUnmount(() => {
                 <span class="demo__date-zone">{{ DEMO_TIMEZONE }}</span>
               </p>
             </div>
-            <label class="demo__switch">
-              <input type="checkbox" :checked="ui.followRealToday" @change="onFollowToday" />
+            <label class="demo__switch" :class="{ 'is-disabled': ui.realTodayForced }">
+              <input
+                type="checkbox"
+                :checked="ui.followRealToday"
+                :disabled="ui.realTodayForced"
+                @change="onFollowToday"
+              />
               <span>跟随真实今天</span>
             </label>
             <p class="demo__hint">{{ followHint }}</p>
@@ -779,6 +785,16 @@ onBeforeUnmount(() => {
   width: 14px;
   height: 14px;
   accent-color: var(--gf-color-primary);
+}
+
+.demo__switch.is-disabled {
+  color: var(--gf-color-ink-secondary);
+  cursor: not-allowed;
+}
+
+.demo__switch input:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .demo__confirm {

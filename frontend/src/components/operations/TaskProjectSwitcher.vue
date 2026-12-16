@@ -41,7 +41,7 @@ const ROUTES: Record<TaskKind, string> = {
 }
 const NOUN: Record<TaskKind, string> = {
   review: '待审批项目',
-  inspect: '待验收 / 待签收项目',
+  inspect: '待验收 / 待签收 / 待归档项目',
   handover: '待出库 / 已出库项目',
 }
 
@@ -52,20 +52,29 @@ const selectId = useId()
 const tasks = ref<TaskRow[]>([])
 let loadSeq = 0
 
-function summarize(kind: TaskKind, batches: Batch[]): { detail: string } | null {
+function summarize(
+  kind: TaskKind,
+  project: Project,
+  batches: Batch[],
+): { detail: string } | null {
   const lines = batches.flatMap((batch) => batch.lines)
   if (kind === 'review') {
     const pending = batches.filter((batch) => batch.request.request_status === 'pending_approval')
     if (pending.length === 0) return null
-    return { detail: `待审批 ${pending.length} 项` }
+    return { detail: `待审批 ${pending.length} 批` }
   }
   if (kind === 'inspect') {
     const declaring = lines.filter((line) => line.line_status === 'checked_out').length
     const awaiting = lines.filter((line) => line.line_status === 'awaiting_inspection').length
-    if (declaring + awaiting === 0) return null
+    // 负责人已标记拍摄完毕的项目明细全部终结，仍需库管在归还验收页完成归档。
+    const awaitingArchive = project.project_status === 'completed'
+    if (declaring + awaiting === 0) {
+      return awaitingArchive ? { detail: '待归档' } : null
+    }
     const parts: string[] = []
     if (declaring > 0) parts.push(`待签收 ${declaring} 件`)
     if (awaiting > 0) parts.push(`待验收 ${awaiting} 件`)
+    if (awaitingArchive) parts.push('待归档')
     return { detail: parts.join(' · ') }
   }
   const ready = lines.filter((line) => line.line_status === 'ready_for_checkout').length
@@ -81,12 +90,12 @@ async function loadTasks(): Promise<void> {
   if (!auth.isManager) return
   const seq = ++loadSeq
   try {
-    const projects = await listProjects({ role: 'all' })
+    const projects = await listProjects({ role: 'all', include_archived: false })
     const rows = await Promise.all(
       projects.map(async (project: Project): Promise<TaskRow | null> => {
         try {
           const batches = await listBatches(project.project_id)
-          const summary = summarize(props.kind, batches)
+          const summary = summarize(props.kind, project, batches)
           if (!summary) return null
           return {
             projectId: project.project_id,
@@ -113,9 +122,12 @@ async function loadTasks(): Promise<void> {
 onMounted(() => {
   void loadTasks()
 })
+// 汇总覆盖全部项目，与 currentId 无关：不把 currentId 放进依赖，切换项目时不再重复加载。
 watch(
-  () => [props.kind, props.currentId, props.refreshKey],
-  () => {
+  () => [props.kind, props.refreshKey] as const,
+  ([, nextKey], [, prevKey]) => {
+    // 首屏页面数据从无到有不算业务变更，挂载时已加载过一轮。
+    if (prevKey == null && nextKey != null) return
     void loadTasks()
   },
 )

@@ -328,9 +328,10 @@ const handoverReachable = computed(
 const inspectReachable = computed(
   () =>
     managerNonMember.value &&
-    projectLines.value.some(
-      (line) => line.line_status === 'checked_out' || line.line_status === 'awaiting_inspection',
-    ),
+    (project.value?.project_status === 'completed' ||
+      projectLines.value.some(
+        (line) => line.line_status === 'checked_out' || line.line_status === 'awaiting_inspection',
+      )),
 )
 
 
@@ -1412,7 +1413,7 @@ const narrow = useNarrow()
                   <AppIcon name="arrow-right" :size="14" />
                 </RouterLink>
                 <RouterLink
-                  v-if="handoverReachable && !narrow"
+                  v-if="handoverReachable"
                   :to="{ path: '/admin/handover', query: { project: detail.project.project_id } }"
                   class="gf-btn gf-btn--sm"
                   data-testid="p6-entry-handover"
@@ -1421,7 +1422,7 @@ const narrow = useNarrow()
                   <AppIcon name="arrow-right" :size="14" />
                 </RouterLink>
                 <RouterLink
-                  v-if="inspectReachable && !narrow"
+                  v-if="inspectReachable"
                   :to="{ path: '/admin/inspect', query: { project: detail.project.project_id } }"
                   class="gf-btn gf-btn--sm"
                   data-testid="p6-entry-inspect"

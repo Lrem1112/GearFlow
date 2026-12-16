@@ -526,6 +526,10 @@ public class Workflow {
     }
 
     public boolean projectHasOpenBusiness(String projectId) {
+        // 已完成但尚未归档的项目仍待设备库管理员在归还验收页完成归档，属于在办业务。
+        if (!db.queryForList("""
+            SELECT 1 FROM project WHERE project_id=? AND project_status='completed'
+            """, projectId).isEmpty()) return true;
         if (!db.queryForList("""
             SELECT 1 FROM borrow_request WHERE project_id=? AND request_status='pending_approval'
             """, projectId).isEmpty()) return true;
