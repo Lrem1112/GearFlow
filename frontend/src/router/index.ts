@@ -1,14 +1,20 @@
+import { defineComponent } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 
 import { pinia } from '@/stores'
 import { useAuthStore } from '@/stores/auth'
 
+const RouteRedirectPlaceholder = defineComponent({
+  name: 'RouteRedirectPlaceholder',
+  render: () => null,
+})
+
 const routes: RouteRecordRaw[] = [
   {
     path: '/',
     name: 'root',
-    redirect: () => useAuthStore(pinia).defaultRoute,
+    component: RouteRedirectPlaceholder,
   },
   {
     path: '/login',
@@ -128,7 +134,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
-    redirect: '/',
+    component: RouteRedirectPlaceholder,
   },
 ]
 
@@ -144,10 +150,14 @@ router.beforeEach(async (to) => {
     await auth.bootstrapSession()
   }
   if (to.meta.public) return true
+  if (auth.bootstrapError) return true
   if (!auth.isAuthenticated) {
-    return to.fullPath === '/'
+    return to.name === 'root' || to.name === 'not-found'
       ? { name: 'login' }
       : { name: 'login', query: { redirect: to.fullPath } }
+  }
+  if (to.name === 'root' || to.name === 'not-found') {
+    return auth.defaultRoute
   }
   const roles = to.meta.roles
   if (roles && auth.role && !roles.includes(auth.role)) {

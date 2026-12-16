@@ -2045,7 +2045,7 @@ async function openLoss(): Promise<void> {
 
 .ins__body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 420px;
+  grid-template-columns: minmax(0, 1fr) 440px;
   gap: var(--gf-space-lg);
   align-items: start;
 }
@@ -2054,6 +2054,7 @@ async function openLoss(): Promise<void> {
   display: flex;
   flex-direction: column;
   gap: 0;
+  min-width: 0;
   padding-right: 0;
   border: var(--gf-border-width) solid var(--gf-color-hairline);
   border-radius: var(--gf-radius-md);
@@ -2157,6 +2158,7 @@ async function openLoss(): Promise<void> {
   display: flex;
   flex-direction: column;
   gap: var(--gf-space-lg);
+  min-width: 0;
 }
 
 .ins__detail-head {
@@ -2557,11 +2559,13 @@ async function openLoss(): Promise<void> {
   }
 
   .ins__list {
+    min-width: 0;
     overflow: visible;
     padding-right: 0;
   }
 
   .ins__detail {
+    min-width: 0;
     overflow: visible;
     padding-right: 0;
   }
@@ -2642,10 +2646,6 @@ async function openLoss(): Promise<void> {
   font-size: var(--gf-text-micro);
 }
 
-.ins__body {
-  grid-template-columns: minmax(0, 1fr) 440px;
-}
-
 .ins__list-head {
   display: flex;
   align-items: center;
@@ -2701,6 +2701,8 @@ async function openLoss(): Promise<void> {
 
 .ins__table-wrap {
   flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
@@ -3013,5 +3015,24 @@ async function openLoss(): Promise<void> {
 .ins__missing-input .gf-input {
   width: 72px;
   height: var(--gf-control-height);
+}
+
+@media (max-width: 1023px) {
+  .ins__receive-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ins__proof {
+    min-width: 0;
+  }
+
+  .ins__receive-group {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  .ins__receive-table {
+    min-width: 520px;
+  }
 }
 </style>

@@ -14,6 +14,8 @@ import static cn.gearflow.workflow.Workflow.*;
 @RestController
 @RequestMapping("/api")
 class AdminApi {
+    private static final Set<String> SYSTEM_ROLES =
+        Set.of("system_admin", "equipment_manager", "member");
     private static final String USER_SELECT = """
         SELECT user_id,account,display_name,system_role,enabled,
         DATE_FORMAT(last_login_at,'%Y-%m-%dT%H:%i:%s.%f+08:00') AS last_login_at
@@ -252,9 +254,11 @@ class AdminApi {
     }
 
     private String systemRole(JsonNode body) {
-        String role = text(body, "system_role", 16);
-        if (!Set.of("system_admin", "equipment_manager", "member").contains(role))
-            throw ApiError.invalid();
+        JsonNode value = body.path("system_role");
+        if (!value.isString()) throw new ApiError(400, "FORM_INVALID", "角色不合法");
+        String role = value.asString().strip();
+        if (!SYSTEM_ROLES.contains(role))
+            throw new ApiError(400, "FORM_INVALID", "角色不合法");
         return role;
     }
 

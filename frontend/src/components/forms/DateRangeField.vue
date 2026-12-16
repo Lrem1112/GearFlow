@@ -19,6 +19,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   (event: 'update:start', value: string | null): void
   (event: 'update:end', value: string | null): void
+  (event: 'clear'): void
 }>()
 
 const open = ref(false)
@@ -36,6 +37,12 @@ function onApply(payload: { start: string; end: string }): void {
   emit('update:start', payload.start)
   emit('update:end', payload.end)
   open.value = false
+}
+
+function onClear(): void {
+  emit('update:start', null)
+  emit('update:end', null)
+  emit('clear')
 }
 </script>
 
@@ -62,6 +69,7 @@ function onApply(payload: { start: string; end: string }): void {
       :end="end"
       :min="min"
       @apply="onApply"
+      @clear="onClear"
     />
   </div>
 </template>
