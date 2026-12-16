@@ -1463,10 +1463,13 @@ paths:
           application/json:
             schema:
               type: object
-              required: [description]
+              required: [description, api_key]
               properties:
                 description: { type: string }
-                project_id: { type: string }
+                project_id: { type: string, description: 可选；新建项目表单未落库时不传，传入时校验调用者为该项目设备负责人且项目处于可编辑状态 }
+                api_key: { type: string, description: 客户端自带密钥（BYOK），服务端不持久化 }
+                base_url: { type: string, description: 可选覆盖，仅允许 HTTPS 且域名在白名单内 }
+                model: { type: string, description: 可选模型覆盖，最长 64 字符 }
       responses:
         '200':
           description: 通过台账目录校验的建议列表（含降级标记）
@@ -1474,6 +1477,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SuggestResponse'
+        '400':
+          description: 缺少密钥、密钥/接口地址/模型不合法，或项目状态不满足 UC-11 前置条件
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 系统管理员，或调用者不是该项目设备负责人
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '429':
           $ref: '#/components/responses/Error429'
         '504':

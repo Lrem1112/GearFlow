@@ -55,8 +55,27 @@ docker compose exec db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -ugearflow gearf
 - 核查与审批：BR-10 在服务端强制校验（操作者不能是本项目设备负责人）；整单批准在实例行锁内校验核查、调配确认、可用性与档期后写入 reservation。
 - 交接与验收：出库校验 `planned_start <= today <= planned_end`、受阻状态与有效预约；归还包括负责人申报、库房签收、补录留证；验收区分完好/损坏/缺件，损坏照片必须带 damage_closeup。交接/归还照片必须 `purpose=handover_general` 且上传 24 小时内；过期文件不能绑定。
 - 状态收口：初始申请被驳回时项目进入 `rejected`，`reopen-draft` 回 `draft`、`resubmit` 直接回 `pending_approval`；追加申请也可 `reopen-draft` 后由 `resubmit` 提交，避免草稿无出口。
-- 管理员：`/api/admin/users`（system_admin）、`/api/admin/overview`、`/api/admin/todos`（equipment_manager）；AI 建议只从 equipment_type 目录选型，不臆造型号。当前为「关键词 + 分类首项」的确定性规则推荐，范围限于目录内已有型号；规格兼容校验待后续接入。
+- 管理员：`/api/admin/users`（system_admin）、`/api/admin/overview`、`/api/admin/todos`（equipment_manager）；AI 建议只从 equipment_type 目录选型，不臆造型号，详见下节。
 - 账号创建接口的 `password` 在契约中是可选项；未提供时服务端生成一次性初始密码并在响应的 `initial_password` 字段返回。
+
+## AI 建议（V4 / DeepSeek）
+
+`POST /api/ai/suggestions` 是「自带密钥（BYOK）」网关：**请求体必须携带 `project_id` 与 `api_key`**（`base_url`、`model` 可覆盖默认值），否则返回 400 `AI_KEY_REQUIRED`；后端不再提供服务器级默认 key。仅**草稿项目的设备负责人**可调用（UC-11 / CR-16），`base_url` 强制 HTTPS 且 host 必须在 `AI_ALLOWED_HOSTS` 白名单内（拒绝回环、私网与链路本地地址，防止 SSRF）。前端在「AI 建议」抽屉的「API 设置」里填写，key 仅保存在浏览器 localStorage，但会随请求体发送到服务端代理转发——服务端不持久化、不记日志。可配置的环境变量：
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `AI_BASE_URL` | `https://api.deepseek.com` | 兼容 OpenAI 协议的服务地址，自动拼接 `/chat/completions` |
+| `AI_MODEL` | `deepseek-chat` | 默认模型名；请求体 `model` 可覆盖（最长 64 字符） |
+| `AI_TIMEOUT_SECONDS` | `15` | 单次调用超时（1–15 秒，需小于前端 20 秒超时） |
+| `AI_DAILY_QUOTA` | `20` | 单账号每日调用上限（按 Asia/Shanghai 自然日）；`<=0` 表示不限制 |
+| `AI_ALLOWED_HOSTS` | `api.deepseek.com` | 逗号分隔的允许调用域名白名单（客户端 `base_url` 只能指向这些 host） |
+| `AI_CONNECT_TIMEOUT_SECONDS` | `5` | 连接超时（1–15 秒） |
+
+- 发送给模型的只有拍摄描述与器材类型目录的最小字段（`type_id`、`category_code`、`name`、`model`），不含项目名、账号、规格等其他数据。
+- 模型输出在服务端按 `equipment_type` 校验：目录外型号 `matched=false`（前端不可一键采纳），命中的 `LEN`/`BAT` 相对首个命中 `CAM` 用 `Catalog.compare` 计算 `compatibility`，`suggestion_id` 由服务端重编号。降级规划器同样保留 `compatibility="unknown"`，与 LLM 路径保持一致的「未知兼容性禁止一键采纳」门禁。
+- 调用失败（无 key / 超时 / 网络异常 / 非 2xx / 输出无法解析）不会阻塞手动选型：无 key 直接 400 `AI_KEY_REQUIRED`，其余失败回退到确定性目录规划器并返回 `degraded=true` 与中文 `degrade_reason`，不自动重试；失败的调用同样计入每日配额。
+- 每日配额在短事务内原子检查并预留（`account` 行锁串行化同一账号的并发请求），外部调用前先写入 `pending`、调用后兜底更新结果，避免并发突破额度或残留 `pending`。`HttpClient` 为应用级单例，单次响应体读取上限 2 MB。
+- `V4__ai.sql` 新增 `ai_call_log` 记录每次真实模型调用的账号、模型、结果、HTTP 状态与耗时（不记录提示词、描述、响应正文或密钥）；达到配额返回 429 `AI_QUOTA_EXCEEDED`。
 
 ### 验证
 
@@ -71,4 +90,4 @@ python tests/workflow.py
 docker compose down
 ```
 
-资产测试会导入型号、写入设备和模拟预约，并创建临时成员账号测试权限和停用行为，测试结束后移除该账号。工作流测试覆盖立项→提交→核查→调配确认→审批→出库→归还→签收→验收→完成→归档，以及 BR-10、驳回重提、遗失关闭、应急换机、账号管理与 AI 建议。不得连接共享库或生产库。
+资产测试会导入型号、写入设备和模拟预约，并创建临时成员账号测试权限和停用行为，测试结束后移除该账号。工作流测试覆盖立项→提交→核查→调配确认→审批→出库→归还→签收→验收→完成→归档，以及 BR-10、驳回重提、遗失关闭、应急换机、账号管理与 AI 建议。不得连接共享库或生产库。AI 建议的集成断言不依赖公网：无 key 拒绝、SSRF 白名单拦截、非负责人拒绝、非草稿项目门禁均在本地完成；只有设置了 `AI_API_KEY` 时才真实调用模型（结果不再完全确定），未设置时跳过该段。

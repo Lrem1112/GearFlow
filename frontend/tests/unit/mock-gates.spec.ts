@@ -166,7 +166,11 @@ describe('mock domain gates & business invariants', () => {
     const auth = useAuthStore()
     expect(auth.switchAccount('u-lead-chen')).toBe(true)
 
-    const res = await flushMock(mock.suggest('需要夜景人物访谈双机位和三脚架稳定设备'))
+    const res = await flushMock(
+      mock.suggest('需要夜景人物访谈双机位和三脚架稳定设备', 'PRJ-0001', {
+        api_key: 'sk-test',
+      }),
+    )
     expect(res.degraded).toBe(false)
     expect(res.quota_remaining).toBe(20)
     expect(res.suggestions.length).toBeGreaterThan(0)
@@ -176,5 +180,14 @@ describe('mock domain gates & business invariants', () => {
         expect(item.compatibility).toBe('unknown')
       }
     }
+  })
+
+  it('refuses AI suggestions without a client-supplied key (BYOK)', async () => {
+    const auth = useAuthStore()
+    expect(auth.switchAccount('u-lead-chen')).toBe(true)
+
+    await expect(
+      flushMock(mock.suggest('需要夜景人物访谈双机位')),
+    ).rejects.toMatchObject({ code: 'AI_KEY_REQUIRED' })
   })
 })

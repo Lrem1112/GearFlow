@@ -583,6 +583,13 @@ export interface SuggestResponse {
   quota_remaining?: number
 }
 
+/** Optional client-side override for the AI gateway; sent alongside the description. */
+export interface AiRequestSettings {
+  api_key?: string
+  base_url?: string
+  model?: string
+}
+
 export interface InboxItem {
   inbox_id: string
   kind: InboxKind

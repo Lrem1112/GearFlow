@@ -9,7 +9,7 @@ import static cn.gearflow.assets.Fields.*;
 
 @RestController
 @RequestMapping("/api")
-class Catalog {
+public class Catalog {
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final Commands commands;
@@ -88,7 +88,7 @@ class Catalog {
             body.get("required_video_mode"),rev);
     }
 
-    static Map<String,Object> compare(JsonNode cam, JsonNode target, JsonNode video, int revision) {
+    public static Map<String,Object> compare(JsonNode cam, JsonNode target, JsonNode video, int revision) {
         String status = "unknown";
         String rule = "UNSUPPORTED";
         List<String> fields = List.of();

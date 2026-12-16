@@ -55,6 +55,7 @@ import type {
   SubmitSupplementInput,
   Suggestion,
   SuggestResponse,
+  AiRequestSettings,
   UpdateAccountInput,
   UpdatePendingRequestInput,
   UploadEvidenceInput,
@@ -3054,10 +3055,15 @@ export async function uploadEvidence(input: UploadEvidenceInput): Promise<Eviden
 export async function suggest(
   description: string,
   _projectId?: string,
+  settings?: AiRequestSettings,
 ): Promise<SuggestResponse> {
   return read(() => {
     actor()
     const s = store()
+    // Mirror the real backend: BYOK means no key ⇒ refuse before generating.
+    if (!settings?.api_key?.trim()) {
+      throw new ApiError('AI_KEY_REQUIRED', '未配置 AI API Key，请先在「API 设置」中填写')
+    }
     const text = description.trim().toLowerCase()
     if (text.length < 4) {
       return { suggestions: [], degraded: false, degrade_reason: null, quota_remaining: 20 }
