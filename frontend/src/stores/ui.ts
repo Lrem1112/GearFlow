@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 
+import { getApiMode } from '../api/config'
 import { DEMO_TODAY } from '../types/entities'
 
 /** Page-level demo states every screen renders (05 A.1). */
@@ -42,7 +43,16 @@ function formatToday(): string {
   }).format(new Date())
 }
 
+/**
+ * 真实后端（real / hybrid）模式下前端的「今天」必须与后端一致，固定跟随真实日期；
+ * 只有 mock 演示模式才使用固定演示日 DEMO_TODAY（可在演示工具里手动切换）。
+ */
+function isRealTodayForced(): boolean {
+  return getApiMode() !== 'mock'
+}
+
 function readFollow(): boolean {
+  if (isRealTodayForced()) return true
   try {
     return localStorage.getItem(FOLLOW_KEY) === '1'
   } catch {
@@ -74,6 +84,8 @@ export const useUiStore = defineStore('ui', () => {
   const today = computed(() => (followRealToday.value ? formatToday() : DEMO_TODAY))
   const isDemoToday = computed(() => today.value === DEMO_TODAY)
   const hasDevOverride = computed(() => mode.value !== 'normal' || aiDemoState.value !== 'success')
+  /** 真实后端模式下「跟随真实今天」固定开启，演示工具里的开关应禁用并说明。 */
+  const realTodayForced = computed(() => isRealTodayForced())
 
   function setMode(next: UiMode): void {
     mode.value = next
@@ -100,6 +112,7 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   function setFollowRealToday(value: boolean): void {
+    if (realTodayForced.value && !value) return
     followRealToday.value = value
     try {
       localStorage.setItem(FOLLOW_KEY, value ? '1' : '0')
@@ -127,7 +140,7 @@ export const useUiStore = defineStore('ui', () => {
     mode.value = 'normal'
     aiDemoState.value = 'success'
     inboxOpen.value = false
-    followRealToday.value = false
+    followRealToday.value = realTodayForced.value
     cleanMode.value = false
     try {
       localStorage.removeItem(FOLLOW_KEY)
@@ -146,6 +159,7 @@ export const useUiStore = defineStore('ui', () => {
     today,
     isDemoToday,
     hasDevOverride,
+    realTodayForced,
     setMode,
     resetMode,
     setAiDemoState,

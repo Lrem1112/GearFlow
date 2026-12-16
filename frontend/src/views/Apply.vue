@@ -742,6 +742,7 @@ function submitNext(code: string): string {
     return '回到项目工作台刷新状态，确认项目仍为草稿后再试。'
   }
   if (code === 'GATE_EMPTY') return '至少勾选一件设备后重新提交。'
+  if (code === 'FORM_INVALID') return '请检查必填项与借用档期（开始日期不能早于今天），修正后重新提交。'
   return '检查网络后重试；已填内容会保留。'
 }
 

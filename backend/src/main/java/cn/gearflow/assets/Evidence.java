@@ -87,8 +87,21 @@ class Evidence {
             : fresh instanceof Number number && number.intValue() != 0;
         boolean allowed;
         if (row.get("target_id") == null) {
-            // Unbound temporary upload: only the uploader, and only within 24 hours.
+            // Unbound temporary upload: the uploader within 24 hours, or — for handover
+            // evidence already referenced by a return declaration — managers and that
+            // project's members (the evidence is bound to the receive record on receipt).
             allowed = commands.uid().equals(row.get("owner_id").toString()) && freshFlag;
+            if (!allowed) {
+                var declared = db.queryForList("""
+                    SELECT 1 FROM return_declaration rd
+                    WHERE JSON_CONTAINS(rd.evidence_ids, JSON_QUOTE(?))
+                      AND (?='equipment_manager' OR EXISTS (
+                        SELECT 1 FROM project_member m
+                        WHERE m.project_id=rd.project_id AND m.user_id=?))
+                    LIMIT 1
+                    """, id, commands.actor().get("system_role"), commands.uid());
+                allowed = !declared.isEmpty();
+            }
         } else {
             // Bound evidence follows the business object's authorization; managers may
             // read all bound business evidence, members only their project's evidence.

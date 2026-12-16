@@ -7,6 +7,12 @@ import { getApiBaseUrl, isModuleReal } from '@/api/config'
  * private storage keys served through GET /api/files/{evidence_id}.
  */
 
+export interface PreviewImage {
+  id: string
+  src: string
+  caption?: string
+}
+
 export const MAX_EVIDENCE_BYTES = 5 * 1024 * 1024
 
 export interface PlaceholderPhoto {
