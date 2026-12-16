@@ -508,12 +508,22 @@ if __name__ == "__main__":
     todos = call("/api/admin/todos?kind=awaiting_inspection&limit=10")
     assert todos["kind"] == "awaiting_inspection" and "items" in todos
 
-    # --- AI suggestions resolve against the catalogue only.
+    # --- AI suggestions stay a read-only catalogue-grounded draft (LLM or deterministic fallback).
     login_as(lead_account)
     suggestion = call("/api/ai/suggestions", "POST", {
         "description": "夜景访谈拍摄，需要稳定三脚架",
     })
-    assert suggestion["degraded"] is False
-    assert all(item["matched"] for item in suggestion["suggestions"])
+    assert isinstance(suggestion["degraded"], bool)
+    assert isinstance(suggestion["suggestions"], list)
+    catalog_ids = {item["type_id"] for item in call("/api/equipment-types")}
+    required = {"suggestion_id", "type_id", "type_name", "category_code", "quantity", "reason", "matched"}
+    for item in suggestion["suggestions"]:
+        assert required <= set(item)
+        assert item["category_code"] in {"CAM", "LEN", "LGT", "AUD", "SUP", "BAT", "DAT"}
+        assert isinstance(item["quantity"], int) and 1 <= item["quantity"] <= 8
+        if item["matched"]:
+            assert item["type_id"] in catalog_ids
+    if suggestion["degraded"]:
+        assert suggestion.get("degrade_reason")
 
     print("Workflow integration tests passed")

@@ -1,0 +1,175 @@
+package cn.gearflow.workflow;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
+import static org.junit.jupiter.api.Assertions.*;
+
+class AiPlannerTest {
+    private final ObjectMapper json = new ObjectMapper();
+
+    private static Map<String,Object> type(String id, String category, String name, String specs, int revision) {
+        var row = new LinkedHashMap<String,Object>();
+        row.put("type_id", id);
+        row.put("category_code", category);
+        row.put("name", name);
+        row.put("model", name);
+        row.put("structured_specs", specs);
+        row.put("spec_revision", revision);
+        return row;
+    }
+
+    @Test
+    void matchedRowsUseCatalogueFieldsAndServerIds() {
+        var types = List.of(type("T-CAM-A7M4", "CAM", "Sony A7M4", null, 1));
+        var root = json.readTree("""
+            {"suggestions":[{"type_id":"T-CAM-A7M4","type_name":"胡编型号","category_code":"LEN",
+              "quantity":2,"reason":"主机位","matched":false,"suggestion_id":"X"}]}
+            """);
+        var picks = AiPlanner.normalize(root, types, json);
+        assertEquals(1, picks.size());
+        var pick = picks.getFirst();
+        assertEquals("SUG-01", pick.get("suggestion_id"));
+        assertEquals("T-CAM-A7M4", pick.get("type_id"));
+        assertEquals("Sony A7M4", pick.get("type_name"));
+        assertEquals("CAM", pick.get("category_code"));
+        assertEquals(2, pick.get("quantity"));
+        assertEquals("主机位", pick.get("reason"));
+        assertEquals(true, pick.get("matched"));
+    }
+
+    @Test
+    void unmatchedRowsAreNonAdoptableHintsAndInvalidRowsAreDropped() {
+        var types = List.of(type("T-CAM-A7M4", "CAM", "Sony A7M4", null, 1));
+        var root = json.readTree("""
+            {"suggestions":[
+              {"type_id":"NOT-IN-CATALOG","type_name":"未知转接环","category_code":"LEN","quantity":1,"reason":"可能需要"},
+              {"type_id":"BAD-CAT","type_name":"无类别","category_code":"BAD","quantity":1},
+              {"type_id":"NO-NAME","category_code":"CAM","quantity":1},
+              {"type_id":"","type_name":"外置监视器","category_code":"lgt","quantity":99,"reason":"   "}
+            ]}
+            """);
+        var picks = AiPlanner.normalize(root, types, json);
+        assertEquals(2, picks.size());
+        var hint = picks.get(0);
+        assertEquals(false, hint.get("matched"));
+        assertEquals("NOT-IN-CATALOG", hint.get("type_id"));
+        assertEquals("未知转接环", hint.get("type_name"));
+        assertEquals("LEN", hint.get("category_code"));
+        assertEquals("SUG-01", hint.get("suggestion_id"));
+        var synth = picks.get(1);
+        assertEquals(false, synth.get("matched"));
+        assertEquals("UNMATCHED-01", synth.get("type_id"));
+        assertEquals("外置监视器", synth.get("type_name"));
+        assertEquals("LGT", synth.get("category_code"));
+        assertEquals(8, synth.get("quantity"));
+        assertEquals("SUG-02", synth.get("suggestion_id"));
+        assertEquals(AiPlanner.DEFAULT_REASON, synth.get("reason"));
+    }
+
+    @Test
+    void quantitiesAreClampedAndDeduplicatedThenCappedAtEight() {
+        var types = List.of(type("T-CAM-A7M4", "CAM", "Sony A7M4", null, 1));
+        var duplicate = json.readTree("""
+            {"suggestions":[
+              {"type_id":"T-CAM-A7M4","quantity":0,"reason":"a"},
+              {"type_id":"T-CAM-A7M4","quantity":3,"reason":"b"},
+              {"type_id":"T-CAM-A7M4","quantity":-5,"reason":"c"}
+            ]}
+            """);
+        var deduped = AiPlanner.normalize(duplicate, types, json);
+        assertEquals(1, deduped.size());
+        assertEquals(1, deduped.getFirst().get("quantity"));
+
+        StringBuilder items = new StringBuilder();
+        for (int i = 1; i <= 10; i++) {
+            if (i > 1) items.append(',');
+            items.append("{\"type_id\":\"\",\"type_name\":\"设备").append(i)
+                .append("\",\"category_code\":\"LGT\",\"quantity\":1}");
+        }
+        var capped = AiPlanner.normalize(
+            json.readTree("{\"suggestions\":[" + items + "]}"), types, json);
+        assertEquals(8, capped.size());
+        assertEquals("SUG-01", capped.getFirst().get("suggestion_id"));
+        assertEquals("SUG-08", capped.getLast().get("suggestion_id"));
+    }
+
+    @Test
+    void malformedOutputIsRejected() {
+        var types = List.of(type("T-CAM-A7M4", "CAM", "Sony A7M4", null, 1));
+        assertThrows(IllegalArgumentException.class,
+            () -> AiPlanner.normalize(json.readTree("{}"), types, json));
+        assertThrows(IllegalArgumentException.class,
+            () -> AiPlanner.normalize(json.readTree("{\"suggestions\":{}}"), types, json));
+    }
+
+    @Test
+    void extractsJsonFromFencedOrChattyContent() {
+        assertEquals("{\"suggestions\":[]}",
+            AiPlanner.extractJson("```json\n{\"suggestions\":[]}\n```"));
+        assertEquals("{\"a\":1}", AiPlanner.extractJson("好的，结果如下：{\"a\":1} 完毕"));
+        assertEquals("{\"a\":1}", AiPlanner.extractJson("{\"a\":1}"));
+    }
+
+    @Test
+    void compatibilityComparesMatchedAccessoriesAgainstFirstMatchedCamera() {
+        var types = List.of(
+            type("T-CAM-A7M4", "CAM", "Sony A7M4",
+                "{\"kind\":\"CAM\",\"lens_mount\":\"E\",\"battery_model\":\"FZ100\","
+                    + "\"video_modes_complete\":true,\"video_modes\":[]}", 3),
+            type("T-LEN-E", "LEN", "Lens E", "{\"kind\":\"LEN\",\"mount\":\"E\"}", 2),
+            type("T-LEN-Z", "LEN", "Lens Z", "{\"kind\":\"LEN\",\"mount\":\"Z\"}", 1),
+            type("T-BAT-NONE", "BAT", "No Specs", null, 1)
+        );
+        var root = json.readTree("""
+            {"suggestions":[
+              {"type_id":"T-CAM-A7M4","quantity":1},
+              {"type_id":"T-LEN-E","quantity":1},
+              {"type_id":"T-LEN-Z","quantity":1},
+              {"type_id":"T-BAT-NONE","quantity":2},
+              {"type_id":"NOT-IN-CATALOG","type_name":"未知配件","category_code":"LEN"}
+            ]}
+            """);
+        var picks = AiPlanner.normalize(root, types, json);
+        assertEquals(5, picks.size());
+        assertFalse(picks.get(0).containsKey("compatibility"));
+        assertEquals("match", picks.get(1).get("compatibility"));
+        assertEquals("mismatch", picks.get(2).get("compatibility"));
+        assertEquals("unknown", picks.get(3).get("compatibility"));
+        assertFalse(picks.get(4).containsKey("compatibility"));
+    }
+
+    @Test
+    void compatibilityIsOmittedWithoutMatchedCameraAndUnknownCanBeSkippedForLocalPlanner() {
+        var types = List.of(
+            type("T-CAM-A7M4", "CAM", "Sony A7M4",
+                "{\"kind\":\"CAM\",\"lens_mount\":\"E\",\"battery_model\":\"FZ100\","
+                    + "\"video_modes_complete\":true,\"video_modes\":[]}", 3),
+            type("T-LEN-E", "LEN", "Lens E", "{\"kind\":\"LEN\",\"mount\":\"E\"}", 2),
+            type("T-LEN-Z", "LEN", "Lens Z", "{\"kind\":\"LEN\",\"mount\":\"Z\"}", 1),
+            type("T-BAT-NONE", "BAT", "No Specs", null, 1)
+        );
+        var noCamera = json.readTree("""
+            {"suggestions":[{"type_id":"T-LEN-E","quantity":1}]}
+            """);
+        var picks = AiPlanner.normalize(noCamera, types, json);
+        assertFalse(picks.getFirst().containsKey("compatibility"));
+
+        List<Map<String,Object>> local = new ArrayList<>();
+        local.add(new LinkedHashMap<>(Map.of(
+            "suggestion_id", "SUG-01", "type_id", "T-CAM-A7M4", "type_name", "Sony A7M4",
+            "category_code", "CAM", "quantity", 1, "reason", "r", "matched", true)));
+        local.add(new LinkedHashMap<>(Map.of(
+            "suggestion_id", "SUG-02", "type_id", "T-LEN-Z", "type_name", "Lens Z",
+            "category_code", "LEN", "quantity", 1, "reason", "r", "matched", true)));
+        local.add(new LinkedHashMap<>(Map.of(
+            "suggestion_id", "SUG-03", "type_id", "T-BAT-NONE", "type_name", "No Specs",
+            "category_code", "BAT", "quantity", 1, "reason", "r", "matched", true)));
+        AiPlanner.enrichCompatibility(local, types, json, false);
+        assertEquals("mismatch", local.get(1).get("compatibility"));
+        assertFalse(local.get(2).containsKey("compatibility"));
+    }
+}

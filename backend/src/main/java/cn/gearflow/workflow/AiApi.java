@@ -1,35 +1,154 @@
 package cn.gearflow.workflow;
 
 import cn.gearflow.ApiError;
+import java.sql.Statement;
 import java.util.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.web.bind.annotation.*;
 import tools.jackson.databind.*;
 
 @RestController
 @RequestMapping("/api")
 class AiApi {
+    private static final Logger log = LoggerFactory.getLogger(AiApi.class);
+
     private final Workflow wf;
     private final JdbcTemplate db;
+    private final ObjectMapper json;
+    private final AiPlanner planner;
+    private final String model;
+    private final int dailyQuota;
 
-    AiApi(Workflow wf, JdbcTemplate db) {
+    AiApi(Workflow wf, JdbcTemplate db, ObjectMapper json,
+          @Value("${AI_API_KEY:}") String apiKey,
+          @Value("${AI_BASE_URL:https://api.deepseek.com}") String baseUrl,
+          @Value("${AI_MODEL:deepseek-chat}") String model,
+          @Value("${AI_TIMEOUT_SECONDS:15}") int timeoutSeconds,
+          @Value("${AI_DAILY_QUOTA:20}") int dailyQuota) {
         this.wf = wf;
         this.db = db;
+        this.json = json;
+        this.model = model == null || model.isBlank() ? "deepseek-chat" : model.strip();
+        this.dailyQuota = dailyQuota;
+        AiPlanner created = null;
+        if (apiKey != null && !apiKey.isBlank()) {
+            try {
+                created = new AiPlanner(json, apiKey.strip(), baseUrl, this.model, timeoutSeconds);
+            } catch (RuntimeException e) {
+                // Misconfiguration must never block startup or manual selection; keep the local planner.
+                log.warn("AI settings are invalid; falling back to the local catalogue planner");
+            }
+        }
+        this.planner = created;
     }
+
+    /**
+     * UC-11 read-only suggestion gateway. With AI_API_KEY configured it calls the
+     * DeepSeek chat completions API and validates the output against equipment_type;
+     * without a key, or when the call fails, it answers with the deterministic
+     * catalogue-only planner (failed calls still count toward the daily quota).
+     */
+    @PostMapping("/ai/suggestions")
+    Object suggest(@RequestBody JsonNode body) {
+        wf.actor();
+        String rawDescription = Workflow.text(body, "description", 2000);
+        String description = rawDescription.toLowerCase(Locale.ROOT);
+        List<Map<String,Object>> types = db.queryForList("""
+            SELECT type_id,category_code,name,model,structured_specs,spec_revision
+            FROM equipment_type ORDER BY category_code,type_id
+            """);
+        if (types.isEmpty()) {
+            Map<String,Object> out = new LinkedHashMap<>();
+            out.put("suggestions", List.of());
+            out.put("degraded", true);
+            out.put("degrade_reason", "器材目录为空，请先由器材管理员建档");
+            return out;
+        }
+        if (planner == null) {
+            return response(deterministic(description, types), false, null, null);
+        }
+        String userId = wf.uid();
+        if (dailyQuota > 0 && dailyUsage(userId) >= dailyQuota) {
+            throw new ApiError(429, "AI_QUOTA_EXCEEDED", "今日 AI 建议次数已达上限，请手动选择器材或明天再试");
+        }
+        long callId = reserveCall(userId);
+        long started = System.nanoTime();
+        try {
+            List<Map<String,Object>> picks = planner.suggest(rawDescription, types);
+            finishCall(callId, "success", 200, elapsedMs(started));
+            return response(picks, false, null, quotaRemaining(userId));
+        } catch (AiPlanner.PlanFailure failure) {
+            finishCall(callId, failure.outcome, failure.httpStatus, elapsedMs(started));
+            List<Map<String,Object>> fallback = deterministic(description, types);
+            return response(fallback, true, failure.degradeReason, quotaRemaining(userId));
+        }
+    }
+
+    private Map<String,Object> response(List<Map<String,Object>> suggestions, boolean degraded,
+                                        String degradeReason, Long quotaRemaining) {
+        Map<String,Object> out = new LinkedHashMap<>();
+        out.put("suggestions", suggestions);
+        out.put("degraded", degraded);
+        if (degradeReason != null) out.put("degrade_reason", degradeReason);
+        if (quotaRemaining != null) out.put("quota_remaining", quotaRemaining);
+        return out;
+    }
+
+    // ------------------------------------------------------------ quota & log
+
+    private long dailyUsage(String userId) {
+        Long count = db.queryForObject("""
+            SELECT COUNT(*) FROM ai_call_log WHERE user_id=? AND created_at >= CURDATE()
+            """, Long.class, userId);
+        return count == null ? 0 : count;
+    }
+
+    private long reserveCall(String userId) {
+        var keys = new GeneratedKeyHolder();
+        db.update(connection -> {
+            var ps = connection.prepareStatement(
+                "INSERT INTO ai_call_log(user_id,model,outcome) VALUES(?,?, 'pending')",
+                Statement.RETURN_GENERATED_KEYS);
+            ps.setString(1, userId);
+            ps.setString(2, model);
+            return ps;
+        }, keys);
+        Number key = keys.getKey();
+        return key == null ? 0L : key.longValue();
+    }
+
+    private void finishCall(long callId, String outcome, Integer httpStatus, int latencyMs) {
+        try {
+            db.update("UPDATE ai_call_log SET outcome=?, http_status=?, latency_ms=? WHERE call_id=?",
+                outcome, httpStatus, latencyMs, callId);
+        } catch (RuntimeException e) {
+            // Logging failure must not discard an otherwise valid suggestion result.
+            log.warn("failed to update ai_call_log outcome");
+        }
+    }
+
+    private int elapsedMs(long startedNanos) {
+        long ms = (System.nanoTime() - startedNanos) / 1_000_000;
+        return (int) Math.min(Integer.MAX_VALUE, ms);
+    }
+
+    private Long quotaRemaining(String userId) {
+        if (dailyQuota <= 0) return null;
+        return Math.max(0L, dailyQuota - dailyUsage(userId));
+    }
+
+    // ------------------------------------------------- deterministic planner
 
     /**
      * Deterministic, catalogue-only planner (UC-11). It never invents model ids:
      * every suggestion is resolved against equipment_type, and `matched` records
      * whether the catalogue actually contains the category (BR-27).
      */
-    @PostMapping("/ai/suggestions")
-    Object suggest(@RequestBody JsonNode body) {
-        wf.actor();
-        String description = Workflow.text(body, "description", 2000).toLowerCase(Locale.ROOT);
-        List<Map<String,Object>> types = db.queryForList("""
-            SELECT type_id,category_code,name,model,structured_specs
-            FROM equipment_type ORDER BY category_code,type_id
-            """);
+    private List<Map<String,Object>> deterministic(String description, List<Map<String,Object>> types) {
         List<Map<String,Object>> picks = new ArrayList<>();
         boolean night = description.contains("夜") || description.contains("灯")
             || description.contains("暗");
@@ -47,12 +166,8 @@ class AiApi {
         if (stable) add(picks, types, "SUP", 1, "支撑：液压云台三脚架");
         add(picks, types, "BAT", 2, "防漏配件：按机身数量配双电");
         add(picks, types, "DAT", 2, "防漏配件：高速存储卡");
-
-        Map<String,Object> out = new LinkedHashMap<>();
-        out.put("suggestions", picks);
-        out.put("degraded", types.isEmpty());
-        if (types.isEmpty()) out.put("degrade_reason", "器材目录为空，请先由器材管理员建档");
-        return out;
+        AiPlanner.enrichCompatibility(picks, types, json, false);
+        return picks;
     }
 
     private void add(List<Map<String,Object>> picks, List<Map<String,Object>> types,
