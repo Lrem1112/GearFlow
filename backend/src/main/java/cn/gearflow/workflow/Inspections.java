@@ -25,7 +25,9 @@ class Inspections {
     @PostMapping("/lines/{id}/inspect")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void inspect(@PathVariable String id, @RequestBody JsonNode body) {
-        wf.cmd("inspect", id, body, () -> {
+        wf.cmd("inspect", id, body,
+            wf::requireManager,
+            () -> {
             wf.requireManager();
             doInspect(id, body);
             return null;
@@ -34,7 +36,9 @@ class Inspections {
 
     @PostMapping("/lines/inspect-batch")
     Object inspectBatch(@RequestBody JsonNode body) {
-        return wf.cmd("inspect_batch", "lines", body, () -> {
+        return wf.cmd("inspect_batch", "lines", body,
+            wf::requireManager,
+            () -> {
             wf.requireManager();
             List<String> lineIds = uniqueNonEmpty(body, "line_ids");
             JsonNode result = body.path("result");
@@ -59,7 +63,9 @@ class Inspections {
 
     @PostMapping("/inspections/{id}/amend")
     Object amend(@PathVariable String id, @RequestBody JsonNode body) {
-        return wf.cmd("amend_inspection", id, body, () -> {
+        return wf.cmd("amend_inspection", id, body,
+            wf::requireManager,
+            () -> {
             wf.requireManager();
             var rows = db.queryForList("""
                 SELECT * FROM inspection_record WHERE inspection_id=? AND is_current FOR UPDATE
@@ -85,16 +91,30 @@ class Inspections {
                 updated.put("description", optText(body, "description", 4000) != null
                     ? optText(body, "description", 4000)
                     : damage.path("description").asString(""));
-                String responsibility = optText(body, "responsibility_kind", 16) != null
-                    ? optText(body, "responsibility_kind", 16)
-                    : damage.path("responsibility_kind").asString("");
+                String responsibility = optText(body, "responsibility_kind", 16);
+                if (responsibility == null)
+                    responsibility = damage.path("responsibility_kind").asString("");
+                if (responsibility.isBlank() || !Set.of("user", "no_fault").contains(responsibility))
+                    throw new ApiError(422, "GATE_RESPONSIBILITY_REQUIRED", "请给出责任结论");
                 updated.put("responsibility_kind", responsibility);
-                String responsible = body.hasNonNull("responsible_user_id")
-                    ? body.get("responsible_user_id").asString()
-                    : (damage.hasNonNull("responsible_user_id")
-                        ? damage.get("responsible_user_id").asString() : null);
-                if ("user".equals(responsibility) && responsible == null)
-                    throw new ApiError(422, "GATE_RESPONSIBILITY_REQUIRED", "请选择具体责任人");
+                String responsible;
+                if (body.has("responsible_user_id")) {
+                    responsible = body.get("responsible_user_id").isNull()
+                        ? null
+                        : optText(body, "responsible_user_id", 64);
+                } else {
+                    responsible = damage.hasNonNull("responsible_user_id")
+                        ? damage.get("responsible_user_id").asString() : null;
+                }
+                if ("no_fault".equals(responsibility)) {
+                    responsible = null;
+                } else if ("user".equals(responsibility)) {
+                    if (responsible == null)
+                        throw new ApiError(422, "GATE_RESPONSIBILITY_REQUIRED", "请选择具体责任人");
+                    if (db.queryForList(
+                        "SELECT 1 FROM account WHERE user_id=?", responsible).isEmpty())
+                        throw new ApiError(404, "NOT_FOUND", "责任人不存在");
+                }
                 updated.put("responsible_user_id", responsible);
                 updated.put("created_at", damage.path("created_at").asString(nowStamp()));
                 damage = json.valueToTree(updated);
@@ -129,7 +149,9 @@ class Inspections {
     @PostMapping("/lines/{id}/loss-closure")
     @ResponseStatus(HttpStatus.CREATED)
     Object closeLoss(@PathVariable String id, @RequestBody JsonNode body) {
-        return wf.cmd("close_loss", id, body, () -> {
+        return wf.cmd("close_loss", id, body,
+            wf::requireManager,
+            () -> {
             wf.requireManager();
             String reason = requiredReason(body, "reason");
             wf.lockLine(id);
@@ -165,7 +187,13 @@ class Inspections {
     @PostMapping("/lines/{id}/loss-confirmation")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void confirmLoss(@PathVariable String id, @RequestBody JsonNode body) {
-        wf.cmd("confirm_loss", id, body, () -> {
+        wf.cmd("confirm_loss", id, body,
+            () -> {
+                String requestId = wf.line(id).get("request_id").toString();
+                wf.requireLead(
+                    wf.project(wf.request(requestId).get("project_id").toString()));
+            },
+            () -> {
             String requestId = wf.line(id).get("request_id").toString();
             wf.lockRequest(requestId);
             var rows = db.queryForList("""
@@ -239,13 +267,14 @@ class Inspections {
         if (damageInput != null && !damageInput.isNull()) {
             if (!damageInput.isObject()) throw ApiError.invalid();
             String severity = optText(damageInput, "severity", 16);
-            if (!Set.of("minor", "moderate", "severe").contains(severity))
+            if (severity == null || !Set.of("minor", "moderate", "severe").contains(severity))
                 throw new ApiError(422, "GATE_DAMAGE_INCOMPLETE", "请选择损坏等级");
             String description = optText(damageInput, "description", 4000);
             if (description == null)
                 throw new ApiError(422, "GATE_DAMAGE_INCOMPLETE", "请填写损坏部位与具体故障描述");
             String responsibility = optText(damageInput, "responsibility_kind", 16);
-            if (!Set.of("user", "no_fault").contains(responsibility))
+            if (responsibility == null
+                || !Set.of("user", "no_fault").contains(responsibility))
                 throw new ApiError(422, "GATE_RESPONSIBILITY_REQUIRED", "请给出责任结论");
             String responsible = null;
             if (responsibility.equals("user")) {

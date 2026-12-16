@@ -1,0 +1,74 @@
+services:
+  db:
+    image: mysql:8.4
+    networks:
+      - data_net
+    environment:
+      MYSQL_DATABASE: gearflow
+      MYSQL_USER: gearflow
+      MYSQL_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      TZ: Asia/Shanghai
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -ugearflow gearflow -e 'SELECT 1'"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  backend:
+    build: ./backend
+    networks:
+      - ingress_net
+      - data_net
+    environment:
+      DB_HOST: db
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      BOOTSTRAP_PASSWORD: ${BOOTSTRAP_PASSWORD:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # PR #59 AI gateway (BYOK): no server-side API key is required to boot.
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.deepseek.com}
+      AI_MODEL: ${AI_MODEL:-deepseek-chat}
+      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-15}
+      AI_DAILY_QUOTA: ${AI_DAILY_QUOTA:-20}
+      AI_ALLOWED_HOSTS: ${AI_ALLOWED_HOSTS:-api.deepseek.com}
+      AI_CONNECT_TIMEOUT_SECONDS: ${AI_CONNECT_TIMEOUT_SECONDS:-5}
+    volumes:
+      - private_evidence:/app/private-evidence
+    depends_on:
+      db:
+        condition: service_healthy
+
+  ingress:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_MODE: ${VITE_API_MODE:-real}
+        VITE_ENABLE_DEMO_TOOLS: ${VITE_ENABLE_DEMO_TOOLS:-false}
+    networks:
+      - ingress_net
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:80"
+    volumes:
+      - ${CADDYFILE_PATH:-./deploy/Caddyfile.local}:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-localhost}
+      BACKEND_UPSTREAM: backend:8080
+    depends_on:
+      - backend
+
+networks:
+  ingress_net:
+    driver: bridge
+  data_net:
+    internal: true
+
+volumes:
+  mysql_data:
+  private_evidence:
+  caddy_data:
+  caddy_config:

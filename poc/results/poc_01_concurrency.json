@@ -1,0 +1,300 @@
+{
+  "poc_id": "poc_01_concurrency",
+  "title": "PoC 1：同实例并发批准与单项目待审批唯一性",
+  "started_at": "2026-12-16T19:57:33+08:00",
+  "finished_at": "2026-12-16T19:58:00+08:00",
+  "environment": {
+    "base_url": "http://127.0.0.1:8080",
+    "compose_project": "gfpoc",
+    "python": "3.14.0",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "cwd": "D:\\study\\大三课程\\SAD\\GearFlow"
+  },
+  "summary": {
+    "total": 5,
+    "passed": 5,
+    "failed": 0,
+    "all_passed": true
+  },
+  "cases": [
+    {
+      "case_id": "C1-1",
+      "name": "跨项目并发批准争用同一实例（初始无预约，连续 5 轮）",
+      "passed": true,
+      "duration_ms": 11878.83,
+      "observations": {
+        "rounds": [
+          {
+            "round": 1,
+            "instance_id": "03edfb3d-7f5b-4e96-965f-50bef09c5fb0",
+            "request_a": "REQ-0001",
+            "request_b": "REQ-0002",
+            "winner": "A",
+            "loser": "B",
+            "statuses": {
+              "A": 200,
+              "B": 409
+            },
+            "loser_code": "GATE_CONFLICT",
+            "durations_ms": {
+              "A": 63.23,
+              "B": 77.17
+            },
+            "replayed": {
+              "A": false,
+              "B": false
+            },
+            "valid_reservations": 1,
+            "loser_request_status": "pending_approval",
+            "loser_line_status": "pending_review",
+            "loser_reservations": 0,
+            "winner_request_status": "approved"
+          },
+          {
+            "round": 2,
+            "instance_id": "dc45dd3f-32db-4d60-aa4d-f79f5bcdb794",
+            "request_a": "REQ-0003",
+            "request_b": "REQ-0004",
+            "winner": "B",
+            "loser": "A",
+            "statuses": {
+              "A": 409,
+              "B": 200
+            },
+            "loser_code": "GATE_CONFLICT",
+            "durations_ms": {
+              "A": 66.25,
+              "B": 57.58
+            },
+            "replayed": {
+              "A": false,
+              "B": false
+            },
+            "valid_reservations": 1,
+            "loser_request_status": "pending_approval",
+            "loser_line_status": "pending_review",
+            "loser_reservations": 0,
+            "winner_request_status": "approved"
+          },
+          {
+            "round": 3,
+            "instance_id": "3e5df176-fa4f-4f38-8b57-494d0ee3f217",
+            "request_a": "REQ-0005",
+            "request_b": "REQ-0006",
+            "winner": "A",
+            "loser": "B",
+            "statuses": {
+              "A": 200,
+              "B": 409
+            },
+            "loser_code": "GATE_CONFLICT",
+            "durations_ms": {
+              "A": 68.9,
+              "B": 78.23
+            },
+            "replayed": {
+              "A": false,
+              "B": false
+            },
+            "valid_reservations": 1,
+            "loser_request_status": "pending_approval",
+            "loser_line_status": "pending_review",
+            "loser_reservations": 0,
+            "winner_request_status": "approved"
+          },
+          {
+            "round": 4,
+            "instance_id": "0564610e-3eb3-4e99-93ff-a7df03600efc",
+            "request_a": "REQ-0007",
+            "request_b": "REQ-0008",
+            "winner": "A",
+            "loser": "B",
+            "statuses": {
+              "A": 200,
+              "B": 409
+            },
+            "loser_code": "GATE_CONFLICT",
+            "durations_ms": {
+              "A": 59.0,
+              "B": 68.85
+            },
+            "replayed": {
+              "A": false,
+              "B": false
+            },
+            "valid_reservations": 1,
+            "loser_request_status": "pending_approval",
+            "loser_line_status": "pending_review",
+            "loser_reservations": 0,
+            "winner_request_status": "approved"
+          },
+          {
+            "round": 5,
+            "instance_id": "6796d20b-f4f4-45f3-9712-dadfc3e5a792",
+            "request_a": "REQ-0009",
+            "request_b": "REQ-0010",
+            "winner": "B",
+            "loser": "A",
+            "statuses": {
+              "A": 409,
+              "B": 200
+            },
+            "loser_code": "GATE_CONFLICT",
+            "durations_ms": {
+              "A": 54.56,
+              "B": 47.76
+            },
+            "replayed": {
+              "A": false,
+              "B": false
+            },
+            "valid_reservations": 1,
+            "loser_request_status": "pending_approval",
+            "loser_line_status": "pending_review",
+            "loser_reservations": 0,
+            "winner_request_status": "approved"
+          }
+        ],
+        "aggregate": {
+          "rounds": 5,
+          "winner_distribution": {
+            "A": 3,
+            "B": 2
+          },
+          "loser_code_distribution": {
+            "GATE_CONFLICT": 5
+          },
+          "all_rounds_one_200_one_409": true,
+          "all_rounds_one_valid_reservation": true
+        }
+      }
+    },
+    {
+      "case_id": "C1-2",
+      "name": "多明细禁止部分批准（整单回滚）",
+      "passed": true,
+      "duration_ms": 3530.71,
+      "observations": {
+        "result": {
+          "approval_status": 409,
+          "error_code": "GATE_AVAILABILITY",
+          "good_asset_reservations": {
+            "before": 0,
+            "after": 0
+          },
+          "conflict_asset_reservations": {
+            "before": 1,
+            "after": 1
+          },
+          "multi_request_reservations": 0,
+          "multi_request_status": "pending_approval",
+          "multi_line_states": [
+            "pending_review\tpassed",
+            "pending_review\tpassed"
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "C1-3",
+      "name": "同单内部同实例重叠明细整单拒绝（ISSUE-04）",
+      "passed": true,
+      "duration_ms": 2471.09,
+      "observations": {
+        "result": {
+          "duplicate_line_id": "LINE-POC04-b079a1517a89",
+          "request_line_count": 2,
+          "approval_status": 409,
+          "error_code": "GATE_AVAILABILITY",
+          "new_reservations": 0,
+          "request_status": "pending_approval",
+          "line_status_distribution": {
+            "pending_review": 2
+          },
+          "batch_conflict_count": 2
+        }
+      }
+    },
+    {
+      "case_id": "C1-4",
+      "name": "同实例非重叠相邻档期并发批准",
+      "passed": true,
+      "duration_ms": 3428.06,
+      "observations": {
+        "result": {
+          "windows": {
+            "A": [
+              "2026-12-16",
+              "2026-12-17"
+            ],
+            "B": [
+              "2026-12-18",
+              "2026-12-19"
+            ]
+          },
+          "statuses": {
+            "A": 200,
+            "B": 200
+          },
+          "durations_ms": {
+            "A": 57.3,
+            "B": 41.42
+          },
+          "valid_reservations": 2,
+          "request_statuses": {
+            "A": "approved",
+            "B": "approved"
+          },
+          "line_status_distribution": {
+            "ready_for_checkout": 2
+          }
+        }
+      }
+    },
+    {
+      "case_id": "C1-5",
+      "name": "同项目并发提交与生成列唯一索引直测（ADR-SDD-07）",
+      "passed": true,
+      "duration_ms": 4168.12,
+      "observations": {
+        "concurrent_supplement": {
+          "statuses": {
+            "X": 201,
+            "Y": 409
+          },
+          "durations_ms": {
+            "X": 49.25,
+            "Y": 56.14
+          },
+          "winner_request_id": "REQ-0017",
+          "loser_code": "GATE_PENDING_REQUEST",
+          "pending_after_race": 1
+        },
+        "history_and_third_submit": {
+          "history_after_reject": [
+            "approved\t1",
+            "rejected\t1"
+          ],
+          "third_supplement_status": 201,
+          "third_request_id": "REQ-0018",
+          "pending_after_third": 1
+        },
+        "generated_column_index": {
+          "index_rows": [
+            "borrow_request\t0\tuq_request_project_pending\t1\tproject_id\tA\t16\tNULL\tNULL\t\tBTREE\t\t\tYES\tNULL",
+            "borrow_request\t0\tuq_request_project_pending\t2\tpending_slot\tA\t16\tNULL\tNULL\tYES\tBTREE\t\t\tYES\tNULL"
+          ],
+          "pending_slot_column": "pending_slot\ttinyint\tYES\t\tNULL\tSTORED GENERATED"
+        },
+        "direct_insert": {
+          "attempted_request_id": "REQ-POC-DUP-71d71ff298",
+          "mysql_exit_code": 1,
+          "mysql_error": "ERROR 1062 (23000) at line 1: Duplicate entry 'PRJ-0016-1' for key 'borrow_request.uq_request_project_pending'",
+          "contains_1062": true,
+          "contains_uq_request_project_pending": true,
+          "pending_after_failed_insert": 1
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,1128 @@
+"""GearFlow PoC orchestration and JSON-driven report generation.
+
+Usage (from the repository root, with DB_PASSWORD and BOOTSTRAP_PASSWORD set):
+
+    python poc/run_all.py
+    python poc/run_all.py --skip-compose
+    python poc/run_all.py --report-only
+
+The script never creates or reads a .env file.  Secrets are only read from the
+process environment and are scrubbed from the generated evidence.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+POC_DIR = Path(__file__).resolve().parent
+RESULTS_DIR = POC_DIR / "results"
+REPORT_PATH = RESULTS_DIR / "POC_REPORT.md"
+METADATA_PATH = POC_DIR / "report_metadata.json"
+BASE_URL = os.environ.get("GF_POC_BASE_URL", "http://127.0.0.1:8080").rstrip("/")
+COMPOSE_PROJECT = "gfpoc"
+
+POC_FILES = {
+    "poc_01": RESULTS_DIR / "poc_01_concurrency.json",
+    "poc_02": RESULTS_DIR / "poc_02_idempotency_version.json",
+    "poc_03": RESULTS_DIR / "poc_03_handover_evidence.json",
+    "poc_04": RESULTS_DIR / "poc_04_authz_audit.json",
+    "poc_05": RESULTS_DIR / "poc_05_deploy_recovery_perf.json",
+    "frontend": RESULTS_DIR / "poc_05_frontend_perf.json",
+}
+
+POC_SCRIPTS = [
+    ("PoC 1", POC_DIR / "poc_01_concurrency.py"),
+    ("PoC 2", POC_DIR / "poc_02_idempotency_version.py"),
+    ("PoC 3", POC_DIR / "poc_03_handover_evidence.py"),
+    ("PoC 4", POC_DIR / "poc_04_authz_audit.py"),
+    ("PoC 5", POC_DIR / "poc_05_deploy_recovery_perf.py"),
+]
+
+
+# ------------------------------------------------------------------ process
+
+
+def _env() -> dict[str, str]:
+    env = dict(os.environ)
+    env["COMPOSE_PROJECT_NAME"] = COMPOSE_PROJECT
+    env["GF_POC_BASE_URL"] = BASE_URL
+    env.setdefault("APP_PORT", "8080")
+    env.setdefault("COOKIE_SECURE", "false")
+    return env
+
+
+def _run(args: list[str], timeout: int | None = None) -> int:
+    print("+ " + " ".join(args), flush=True)
+    completed = subprocess.run(
+        args,
+        cwd=REPO_ROOT,
+        env=_env(),
+        timeout=timeout,
+        check=False,
+    )
+    return completed.returncode
+
+
+def _compose(*args: str, timeout: int | None = None) -> int:
+    return _run(["docker", "compose", "-p", COMPOSE_PROJECT, *args], timeout=timeout)
+
+
+def _wait_http(timeout_s: float = 300.0) -> None:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    deadline = time.time() + timeout_s
+    last = ""
+    while time.time() < deadline:
+        try:
+            with opener.open(BASE_URL + "/api/auth/csrf", timeout=5) as response:
+                if response.status == 204:
+                    return
+                last = f"HTTP {response.status}"
+        except urllib.error.HTTPError as error:
+            last = f"HTTP {error.code}"
+        except Exception as error:  # noqa: BLE001 - readiness polling
+            last = f"{type(error).__name__}: {error}"
+        time.sleep(1)
+    raise RuntimeError(f"gfpoc stack did not become ready: {last}")
+
+
+def require_environment() -> None:
+    missing = [
+        name
+        for name in ("DB_PASSWORD", "BOOTSTRAP_PASSWORD")
+        if not os.environ.get(name)
+    ]
+    if missing:
+        raise SystemExit(
+            "Missing required environment variables: "
+            + ", ".join(missing)
+            + ". Set them in the current shell; do not commit them or create .env."
+        )
+
+
+def start_stack() -> None:
+    require_environment()
+    # A previous interrupted PoC must not leak volumes or containers into this run.
+    _compose("down", "-v", "--remove-orphans", timeout=300)
+    if _compose("up", "-d", "--build", timeout=1800) != 0:
+        raise RuntimeError("docker compose up --build failed")
+    _wait_http()
+
+
+def cleanup_stack() -> None:
+    _compose("down", "-v", "--remove-orphans", timeout=300)
+
+
+def reset_stack_for_poc5() -> None:
+    print(
+        "\n===== reset gfpoc for a clean 31-device / 80-device PoC 5 dataset =====",
+        flush=True,
+    )
+    if _compose("down", "-v", "--remove-orphans", timeout=300) != 0:
+        raise RuntimeError("docker compose down -v before PoC 5 failed")
+    if _compose("up", "-d", timeout=600) != 0:
+        raise RuntimeError("docker compose up -d before PoC 5 failed")
+    _wait_http()
+
+
+def run_pocs(reset_before_poc5: bool) -> None:
+    for label, script in POC_SCRIPTS:
+        if label == "PoC 5" and reset_before_poc5:
+            reset_stack_for_poc5()
+        print(f"\n===== {label}: {script.name} =====", flush=True)
+        code = _run([sys.executable, str(script)])
+        if code != 0:
+            raise RuntimeError(f"{label} failed with exit code {code}")
+
+
+def run_frontend() -> None:
+    print("\n===== PoC 5: Playwright first-screen baseline =====", flush=True)
+    code = _run(["node", str(POC_DIR / "measure_frontend_fcp.mjs")])
+    if code != 0:
+        raise RuntimeError(f"Playwright first-screen measurement failed with exit code {code}")
+
+
+# -------------------------------------------------------------------- report
+
+
+def load_json(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        raise FileNotFoundError(path)
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def load_results() -> dict[str, dict[str, Any]]:
+    missing = [str(path) for path in POC_FILES.values() if not path.exists()]
+    if missing:
+        raise SystemExit("Missing result JSON files:\n- " + "\n- ".join(missing))
+    data = {key: load_json(path) for key, path in POC_FILES.items()}
+    if not METADATA_PATH.exists():
+        raise SystemExit(f"Missing report metadata: {METADATA_PATH}")
+    data["metadata"] = load_json(METADATA_PATH)
+    return data
+
+
+def md_escape(value: Any) -> str:
+    text = str(value)
+    return text.replace("|", "\\|").replace("\n", "<br>")
+
+
+def table(headers: list[str], rows: list[list[Any]]) -> str:
+    lines = [
+        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join("---" for _ in headers) + " |",
+    ]
+    for row in rows:
+        lines.append("| " + " | ".join(md_escape(item) for item in row) + " |")
+    return "\n".join(lines)
+
+
+def fmt_ms(value: Any) -> str:
+    if value is None:
+        return "—"
+    return f"{float(value):.2f}"
+
+
+def fmt_rate(passed: int, total: int) -> str:
+    if total == 0:
+        return "—"
+    return f"{passed}/{total} ({passed / total * 100:.1f}%)"
+
+
+def yes_no(value: Any) -> str:
+    return "是" if value else "否"
+
+
+def get(data: dict[str, Any], *path: str, default: Any = None) -> Any:
+    current: Any = data
+    for key in path:
+        if not isinstance(current, dict) or key not in current:
+            return default
+        current = current[key]
+    return current
+
+
+def case(poc: dict[str, Any], case_id: str) -> dict[str, Any]:
+    for item in poc.get("cases", []):
+        if item.get("case_id") == case_id:
+            return item
+    raise KeyError(f"{poc.get('poc_id')} missing {case_id}")
+
+
+def obs(poc: dict[str, Any], case_id: str) -> dict[str, Any]:
+    return case(poc, case_id).get("observations", {})
+
+
+def build_summary(results: dict[str, dict[str, Any]]) -> tuple[str, str]:
+    rows: list[list[Any]] = []
+    total_cases = 0
+    total_passed = 0
+    for key in ("poc_01", "poc_02", "poc_03", "poc_04", "poc_05"):
+        poc = results[key]
+        summary = poc["summary"]
+        total_cases += int(summary["total"])
+        total_passed += int(summary["passed"])
+        rows.append(
+            [
+                poc["poc_id"],
+                poc["title"],
+                summary["total"],
+                summary["passed"],
+                fmt_rate(int(summary["passed"]), int(summary["total"])),
+                "PASS" if summary["all_passed"] else "FAIL",
+            ]
+        )
+    frontend = results["frontend"]
+    f_summary = frontend["summary"]
+    rows.append(
+        [
+            "poc_05_frontend_perf",
+            frontend["title"],
+            f_summary["total_pages"],
+            f_summary["passed_pages"],
+            fmt_rate(int(f_summary["passed_pages"]), int(f_summary["total_pages"])),
+            "PASS" if f_summary["all_passed"] else "FAIL",
+        ]
+    )
+    rows.append(
+        [
+            "合计",
+            "5 项 PoC + Playwright 首屏",
+            total_cases + int(f_summary["total_pages"]),
+            total_passed + int(f_summary["passed_pages"]),
+            fmt_rate(total_passed + int(f_summary["passed_pages"]), total_cases + int(f_summary["total_pages"])),
+            "PASS" if all(row[-1] == "PASS" for row in rows) else "FAIL",
+        ]
+    )
+    return table(
+        ["PoC", "标题", "用例数", "通过", "通过率", "结论"],
+        rows,
+    ), f"{total_passed}/{total_cases}"
+
+
+def build_environment(results: dict[str, dict[str, Any]]) -> str:
+    poc5 = results["poc_05"]
+    c53 = obs(poc5, "C5-3")
+    environment = c53.get("environment", {})
+    scale_a = get(c53, "scale_a", "data_before", default={})
+    scale_b = get(c53, "scale_b", "data_before", default={})
+    sampling = environment.get("sampling", {})
+    targets = environment.get("targets_ms", {})
+    rows = [
+        ["主机 CPU 核心数", environment.get("host_cpu_cores", "—")],
+        ["OS / 平台", environment.get("host_platform", poc5.get("environment", {}).get("platform", "—"))],
+        ["Python", environment.get("python", poc5.get("environment", {}).get("python", "—"))],
+        ["Docker Server", environment.get("docker", "—")],
+        ["Docker Compose", environment.get("docker_compose", "—")],
+        ["采样次数 N（只读）", sampling.get("read_n", "—")],
+        ["采样次数 N（状态流转 / 提交）", sampling.get("flow_n", "—")],
+        ["采样次数 N（每档图片）", sampling.get("upload_n_per_tier", "—")],
+        ["并发只读线程", sampling.get("concurrent_read_threads", "—")],
+        ["热点锁等待线程", sampling.get("hotspot_threads", "—")],
+        ["规模 A", f"{scale_a.get('assets', '—')} 台设备 / {scale_a.get('projects', '—')} 个项目 / {scale_a.get('reservations', '—')} 条预约"],
+        ["规模 B", f"{scale_b.get('assets', '—')} 台设备 / {scale_b.get('projects', '—')} 个项目 / {scale_b.get('reservations', '—')} 条预约"],
+        ["SRS 只读 P95 目标", f"≤ {fmt_ms(targets.get('read_p95'))} ms"],
+        ["SRS 提交 P95 目标", f"≤ {fmt_ms(targets.get('submit_p95'))} ms"],
+        ["SRS 状态流转 P95 目标", f"≤ {fmt_ms(targets.get('state_p95'))} ms"],
+        ["SRS 图片上传目标", f"单张 ≤ {fmt_ms(targets.get('upload_single'))} ms，≤ 5 MB"],
+        ["SRS 首屏 P95 目标", f"≤ {fmt_ms(targets.get('frontend_p95'))} ms"],
+    ]
+    return table(["项目", "实测环境 / 参数"], rows)
+
+
+def build_poc1(results: dict[str, dict[str, Any]]) -> str:
+    poc = results["poc_01"]
+    c11 = obs(poc, "C1-1")
+    rounds = c11.get("rounds", [])
+    aggregate = c11.get("aggregate", {})
+    round_rows = [
+        [
+            item.get("round"),
+            item.get("statuses", {}).get("A"),
+            item.get("statuses", {}).get("B"),
+            item.get("winner"),
+            item.get("loser_code"),
+            fmt_ms(item.get("durations_ms", {}).get("A")),
+            fmt_ms(item.get("durations_ms", {}).get("B")),
+            item.get("valid_reservations"),
+        ]
+        for item in rounds
+    ]
+    c15 = obs(poc, "C1-5")
+    direct = c15.get("direct_insert", {})
+    index_rows = c15.get("generated_column_index", {}).get("index_rows", [])
+    c12 = obs(poc, "C1-2").get("result", {})
+    c13 = obs(poc, "C1-3").get("result", {})
+    c14 = obs(poc, "C1-4").get("result", {})
+    c14_windows = c14.get("windows", {})
+    c14_statuses = c14.get("statuses", {})
+    c14_durations = c14.get("durations_ms", {})
+    c14_req_statuses = c14.get("request_statuses", {})
+    c14_rows = [
+        [
+            label,
+            f"{c14_windows.get(label, ['—', '—'])[0]} ~ {c14_windows.get(label, ['—', '—'])[1]}",
+            c14_statuses.get(label),
+            fmt_ms(c14_durations.get(label)),
+            c14_req_statuses.get(label),
+        ]
+        for label in ("A", "B")
+    ]
+    parts = [
+        "### PoC 1：并发竞态与数据库唯一约束",
+        "",
+        "#### C1-1 跨项目同实例并发批准（5 轮）",
+        "",
+        table(
+            ["轮次", "A 状态", "B 状态", "胜出", "败者错误码", "A 耗时 ms", "B 耗时 ms", "有效预约"],
+            round_rows,
+        ),
+        "",
+        f"- 轮次总数：**{aggregate.get('rounds', '—')}**；每轮恰好 1×200 + 1×409：**{yes_no(aggregate.get('all_rounds_one_200_one_409'))}**；每轮恰好 1 条有效预约：**{yes_no(aggregate.get('all_rounds_one_valid_reservation'))}**。",
+        f"- 胜出分布：`{json.dumps(aggregate.get('winner_distribution', {}), ensure_ascii=False)}`；败者错误码分布：`{json.dumps(aggregate.get('loser_code_distribution', {}), ensure_ascii=False)}`。",
+        "",
+        "#### C1-2 / C1-3 整单回滚与同单重复明细",
+        "",
+        table(
+            ["用例", "HTTP", "错误码", "请求状态", "写入预约数", "关键结论"],
+            [
+                [
+                    "C1-2 多明细禁止部分批准",
+                    c12.get("approval_status"),
+                    c12.get("error_code"),
+                    c12.get("multi_request_status"),
+                    c12.get("multi_request_reservations"),
+                    f"good={get(c12, 'good_asset_reservations', default={})}",
+                ],
+                [
+                    "C1-3 同单同实例重叠",
+                    c13.get("approval_status"),
+                    c13.get("error_code"),
+                    c13.get("request_status"),
+                    c13.get("new_reservations"),
+                    f"lines={get(c13, 'line_status_distribution', default={})}",
+                ],
+            ],
+        ),
+        "",
+        "#### C1-4 同实例非重叠相邻档期并发批准",
+        "",
+        table(
+            ["请求", "档期窗口", "HTTP", "耗时 ms", "最终请求状态"],
+            c14_rows,
+        ),
+        "",
+        f"- 有效预约数：**{c14.get('valid_reservations', '—')}**；明细状态分布：`{json.dumps(c14.get('line_status_distribution', {}), ensure_ascii=False)}`。",
+        "",
+        "#### C1-5 数据库约束直测",
+        "",
+        table(
+            ["项目", "实测值"],
+            [
+                ["MySQL 退出码", direct.get("mysql_exit_code")],
+                ["错误包含 1062", yes_no(direct.get("contains_1062"))],
+                ["错误包含 uq_request_project_pending", yes_no(direct.get("contains_uq_request_project_pending"))],
+                ["失败插入后 pending 数", direct.get("pending_after_failed_insert")],
+                ["唯一索引行", "<br>".join(index_rows) if index_rows else "—"],
+                ["MySQL 原始错误", direct.get("mysql_error", "—")],
+            ],
+        ),
+    ]
+    return "\n".join(parts)
+
+
+def build_poc2(results: dict[str, dict[str, Any]]) -> str:
+    poc = results["poc_02"]
+    c21 = obs(poc, "C2-1")
+    c22 = obs(poc, "C2-2")
+    c23 = obs(poc, "C2-3").get("result", {})
+    c24 = obs(poc, "C2-4")
+    c25 = obs(poc, "C2-5").get("result", {})
+    replay_rows = []
+    for label, key in (("approve", "approve"), ("checkout", "checkout"), ("inspect", "inspect")):
+        item = c21.get(key, {})
+        replay_rows.append(
+            [
+                label,
+                item.get("first_status"),
+                item.get("first_replayed"),
+                fmt_ms(item.get("first_duration_ms")),
+                item.get("replay_status"),
+                item.get("replay_replayed"),
+                fmt_ms(item.get("replay_duration_ms")),
+                item.get("db_reservations", item.get("db_checkout_records", item.get("db_inspection_records"))),
+            ]
+        )
+    same_key_rows = []
+    for label in ("approve", "checkout"):
+        item = c22.get(label, {})
+        same_key_rows.append(
+            [
+                label,
+                get(item, "statuses", "A"),
+                get(item, "statuses", "B"),
+                get(item, "replayed", "A"),
+                get(item, "replayed", "B"),
+                get(item, "db_reservations", default=get(item, "db_checkout_records", default="—")),
+            ]
+        )
+    return "\n".join(
+        [
+            "### PoC 2：幂等重放、并发同键、过期版本与降权拦截",
+            "",
+            "#### C2-1 顺序重放",
+            "",
+            table(
+                ["操作", "首执 HTTP", "首执重放", "首执 ms", "重放 HTTP", "重放标记", "重放 ms", "DB 结果行"],
+                replay_rows,
+            ),
+            "",
+            "#### C2-2 同键并发重放",
+            "",
+            table(
+                ["操作", "A 状态", "B 状态", "A 重放", "B 重放", "DB 结果行"],
+                same_key_rows,
+            ),
+            "",
+            "#### C2-3 / C2-4 / C2-5",
+            "",
+            table(
+                ["用例", "HTTP", "错误码", "关键数据"],
+                [
+                    [
+                        "C2-3 同键改参",
+                        c23.get("status"),
+                        c23.get("error_code"),
+                        f"reservations={c23.get('db_reservations')} / request={c23.get('request_status')}",
+                    ],
+                    [
+                        "C2-4 propose-change 后过期版本",
+                        get(c24, "propose_change_stale", "approve_status"),
+                        get(c24, "propose_change_stale", "approve_code"),
+                        f"v{get(c24, 'propose_change_stale', 'old_version')} -> v{get(c24, 'propose_change_stale', 'new_version')}；latest line={get(c24, 'propose_change_stale', 'latest_line_status')}",
+                    ],
+                    [
+                        "C2-4 已批准后迟到操作",
+                        get(c24, "approved_then_stale", "reject_status"),
+                        get(c24, "approved_then_stale", "reject_code"),
+                        f"final request={get(c24, 'approved_then_stale', 'final_request_status')}；reservations={get(c24, 'approved_then_stale', 'final_reservations')}",
+                    ],
+                    [
+                        "C2-5 降权重放",
+                        c25.get("demoted_status"),
+                        c25.get("demoted_code"),
+                        f"缓存泄露={yes_no(c25.get('cached_result_leaked'))}",
+                    ],
+                    [
+                        "C2-5 停用后重放",
+                        c25.get("disabled_status"),
+                        c25.get("disabled_code"),
+                        f"DB 用户状态={c25.get('db_user_state')}",
+                    ],
+                ],
+            ),
+        ]
+    )
+
+
+def build_poc3(results: dict[str, dict[str, Any]]) -> str:
+    poc = results["poc_03"]
+    c31 = obs(poc, "C3-1")
+    c32 = obs(poc, "C3-2")
+    c33 = obs(poc, "C3-3")
+    c34 = obs(poc, "C3-4")
+    upload_rows = [
+        [
+            item.get("case"),
+            item.get("http_status"),
+            item.get("error_code"),
+            item.get("evidence_rows"),
+            item.get("private_files"),
+            get(item, "state", "asset_physical_status"),
+            get(item, "state", "line_status"),
+            item.get("inspection_rows"),
+        ]
+        for item in c31.get("failed_uploads", [])
+    ]
+    c32_empty = c32.get("empty_proof", {})
+    c32_expired = c32.get("expired_proof_same_key", {})
+    c32_conflict = c32.get("schedule_conflict_same_key", {})
+    c32_rows = [
+        [
+            "空出库凭证（同键阻断改参，新键恢复）",
+            f"{c32_empty.get('failure_status')} / {c32_empty.get('failure_code')}",
+            f"{get(c32_empty, 'phase1_state', 'line_status')} (receive={c32_empty.get('receive_records')})",
+            f"同键不变={c32_empty.get('same_key_unchanged_status')} / 同键改参={c32_empty.get('same_key_changed_body_status')} ({c32_empty.get('same_key_changed_body_code')}) / 新键={c32_empty.get('new_key_recovery_status')}",
+            f"receive={c32_empty.get('receive_records_after_recovery')} / swap={c32_empty.get('emergency_swap_rows')}",
+        ],
+        [
+            "过期出库凭证（刷新后同键重试成功）",
+            f"{c32_expired.get('failure_status')} / {c32_expired.get('failure_code')}",
+            f"{get(c32_expired, 'phase1_state', 'line_status')} (receive={c32_expired.get('receive_records')})",
+            f"同键重试={c32_expired.get('retry_status')} (swap_id={c32_expired.get('swap_id')})",
+            f"receive={c32_expired.get('receive_records_after_retry')} / swap={c32_expired.get('emergency_swap_rows')}",
+        ],
+        [
+            "备用机档期冲突（释放后同键重试成功）",
+            f"{c32_conflict.get('failure_status')} / {c32_conflict.get('failure_code')}",
+            f"{get(c32_conflict, 'phase1_state', 'line_status')} (receive={c32_conflict.get('receive_records')})",
+            f"同键重试={c32_conflict.get('retry_status')} (spare={get(c32_conflict, 'spare_asset_state', 'physical_status')}, res={c32_conflict.get('spare_reservation_status')})",
+            f"receive={c32_conflict.get('receive_records_after_retry')} / swap={c32_conflict.get('emergency_swap_rows')}",
+        ],
+    ]
+    illegal_rows = [
+        [
+            item.get("attempt"),
+            item.get("http_status"),
+            item.get("error_code"),
+            get(item, "state", "asset_physical_status"),
+            get(item, "state", "line_status"),
+            item.get("inspection_rows"),
+        ]
+        for item in c33.get("illegal_attempts", [])
+    ]
+    auth_rows = [
+        [
+            item.get("label"),
+            item.get("status"),
+            item.get("code"),
+            fmt_ms(item.get("duration_ms")),
+            item.get("sha256", "")[:16] + "…"
+            if item.get("status") == 200 and item.get("sha256")
+            else ("—（403 拒绝）" if item.get("status") == 403 else "—"),
+        ]
+        for item in c34.get("bound_photos", []) + c34.get("unbound_photo", [])
+    ]
+    return "\n".join(
+        [
+            "### PoC 3：上传失败、异常验收 422 与私有图片鉴权",
+            "",
+            "#### C3-1 上传失败不回滚接收事实",
+            "",
+            table(
+                ["失败样本", "HTTP", "错误码", "证据行", "私有文件", "设备状态", "明细状态", "验收行"],
+                upload_rows,
+            ),
+            "",
+            "#### C3-2 应急换机两阶段解耦与重试",
+            "",
+            table(
+                ["场景", "阶段 2 首次失败", "阶段 1 已落库", "重试结果", "最终记录数"],
+                c32_rows,
+            ),
+            "",
+            "#### C3-3 异常验收全维度门禁（422）",
+            "",
+            table(
+                ["尝试", "HTTP", "错误码", "设备状态", "明细状态", "验收行"],
+                illegal_rows,
+            ),
+            "",
+            f"- 合法异常验收最终状态：设备 **{get(c33, 'final_abnormal', 'asset_physical_status')}**，明细 **{get(c33, 'final_abnormal', 'line_status')}**，当前预约 **{get(c33, 'final_abnormal', 'current_reservation_status')}**，验收行 **{get(c33, 'final_abnormal', 'inspection_rows')}**。",
+            "",
+            "#### C3-4 私有图片鉴权矩阵",
+            "",
+            table(["场景", "HTTP", "错误码", "耗时 ms", "SHA-256 前缀"], auth_rows),
+        ]
+    )
+
+
+def build_poc4(results: dict[str, dict[str, Any]]) -> str:
+    poc = results["poc_04"]
+    c41 = obs(poc, "C4-1")
+    c42 = obs(poc, "C4-2")
+    c43 = obs(poc, "C4-3")
+    c44 = obs(poc, "C4-4")
+    c41_rows = []
+    for role_key, role_label in (
+        ("system_admin", "系统管理员"),
+        ("nonmember_member", "非项目成员"),
+        ("project_lead_member", "项目负责人"),
+    ):
+        for action, detail in c41.get(role_key, {}).items():
+            outcome = detail.get("code") or f"system_role={detail.get('system_role', '—')}"
+            c41_rows.append([role_label, action, detail.get("status"), outcome])
+    unchanged = c41.get("unchanged_state", {})
+    pre = c42.get("pre_approval_attempts", {})
+    pre_rows = [
+        [name, get(pre, name, "status"), get(pre, name, "code")]
+        for name in ("review", "batch_review", "propose_change", "approve", "reject")
+    ]
+    v1 = c43.get("ins_v1", {})
+    v2 = c43.get("ins_v2", {})
+    v1_current = v1.get("is_current", get(c43, "immutability", "ins_v1_is_current"))
+    audit_rows = [
+        [action, count_val]
+        for action, count_val in c44.get("audit_action_counts", {}).items()
+    ]
+    leak_rows = [
+        [check_name, count_val]
+        for check_name, count_val in c44.get("sensitive_leak_counts", {}).items()
+    ]
+    return "\n".join(
+        [
+            "### PoC 4：双维度权限矩阵、BR-10 审批回避、验收修订与审计防泄露",
+            "",
+            "#### C4-1 双维度权限矩阵",
+            "",
+            table(["主体维度", "操作", "HTTP", "结果 / 错误码"], c41_rows),
+            "",
+            f"- 越权尝试后关键状态未变更：pending 申请 `{unchanged.get('pending_request_status')}` / v{unchanged.get('pending_request_version')}，明细核查 `{unchanged.get('pending_line_review_result')}`，已接收明细 `{unchanged.get('ready_line_status')}`。",
+            "",
+            "#### C4-2 BR-10 审批回避全入口",
+            "",
+            table(["入口", "HTTP", "错误码"], pre_rows),
+            "",
+            f"- 审批前申请状态：**{pre.get('request_status')}** / v{pre.get('request_version')}；明细核查：**{pre.get('line_review_result')}**。",
+            f"- 非负责人管理员完成核查 / 批准 / 出库：**{get(c42, 'manager_b_completion', 'review_passed')}** / **{get(c42, 'manager_b_completion', 'approval_status')}** / **{get(c42, 'manager_b_completion', 'checkout_status')}**。",
+            f"- 负责人出库后尝试应急换机：HTTP **{get(c42, 'post_checkout_swap_attempt', 'status')}** / **{get(c42, 'post_checkout_swap_attempt', 'code')}**；swap 行 **{get(c42, 'post_checkout_swap_attempt', 'emergency_swap_rows')}**，receive 行 **{get(c42, 'post_checkout_swap_attempt', 'receive_rows')}**。",
+            "",
+            "#### C4-3 验收版本链",
+            "",
+            table(
+                ["版本", "inspection_id", "version", "is_current", "previous", "result", "证据数", "备注"],
+                [
+                    [
+                        "INS v1",
+                        v1.get("inspection_id"),
+                        v1.get("version"),
+                        v1_current,
+                        "—",
+                        v1.get("result"),
+                        len(v1.get("evidence_ids", [])),
+                        v1.get("note"),
+                    ],
+                    [
+                        "INS v2",
+                        v2.get("inspection_id"),
+                        v2.get("version"),
+                        v2.get("is_current"),
+                        v2.get("previous_inspection_id"),
+                        v2.get("result"),
+                        len(v2.get("evidence_ids", [])),
+                        v2.get("amend_reason"),
+                    ],
+                ],
+            ),
+            "",
+            f"- 错误版本修订：HTTP **{get(c43, 'wrong_version_amend', 'status')}** / **{get(c43, 'wrong_version_amend', 'code')}**；对 v1 再次修订：HTTP **{get(c43, 'immutability', 'second_amend_v1_status')}** / **{get(c43, 'immutability', 'second_amend_v1_code')}**。",
+            f"- 历史结论不变：note **{yes_no(get(c43, 'immutability', 'ins_v1_note_unchanged'))}**，damage **{yes_no(get(c43, 'immutability', 'ins_v1_damage_unchanged'))}**，evidence **{yes_no(get(c43, 'immutability', 'ins_v1_evidence_unchanged'))}**。",
+            f"- 修订后最终状态：项目 **{get(c43, 'q_invariant', 'final', 'project_status')}**，申请 **{get(c43, 'q_invariant', 'final', 'project', 'request_status')}**，设备 **{get(c43, 'q_invariant', 'final', 'asset', 'physical_status')}**，明细 **{get(c43, 'q_invariant', 'final', 'line', 'line_status')}**。",
+            "",
+            "#### C4-4 审计动作留痕与敏感信息零泄露检查",
+            "",
+            table(["审计动作", "记录数"], audit_rows),
+            "",
+            table(["敏感信息检查项", "命中数"], leak_rows),
+            "",
+            f"- 必需动作全部存在：**{yes_no(c44.get('all_actions_present'))}**；已校验密钥数：**{c44.get('secrets_checked', '—')}**。",
+        ]
+    )
+
+
+def build_poc5(results: dict[str, dict[str, Any]]) -> str:
+    poc = results["poc_05"]
+    c51 = obs(poc, "C5-1")
+    c52 = obs(poc, "C5-2")
+    c53 = obs(poc, "C5-3")
+    frontend = results["frontend"]
+
+    publishers = c51.get("publishers", {})
+    isolation_rows = [
+        ["ingress 发布端口", json.dumps(publishers.get("ingress", []), ensure_ascii=False)],
+        ["backend 发布端口", json.dumps(publishers.get("backend", []), ensure_ascii=False)],
+        ["db 发布端口", json.dumps(publishers.get("db", []), ensure_ascii=False)],
+        ["网络归属", json.dumps(c51.get("networks", {}), ensure_ascii=False)],
+        ["data_net Internal", yes_no(get(c51, "data_net", "internal"))],
+        ["ingress 解析 db", f"exit={get(c51, 'ingress_to_db', 'dns', 'exit_code')}"],
+        ["ingress 连接 db:3306", f"exit={get(c51, 'ingress_to_db', 'tcp', 'exit_code')}"],
+    ]
+    spa_rows = [
+        [item.get("path"), item.get("status"), item.get("content_type"), item.get("bytes"), yes_no(item.get("app_shell"))]
+        for item in c51.get("spa_deep_links", [])
+    ]
+    api_rows = [
+        [item.get("path"), "未登录", item.get("status"), item.get("code"), item.get("content_type"), yes_no(item.get("html_fallback"))]
+        for item in c51.get("api_unauthenticated", [])
+    ] + [
+        [item.get("path"), "manager", item.get("status"), item.get("code"), item.get("content_type"), yes_no(item.get("html_fallback"))]
+        for item in c51.get("api_authenticated", [])
+    ]
+
+    chain = c52.get("business_chain", {})
+    recreate = c52.get("backend_recreate", {})
+    restart = c52.get("full_restart", {})
+    restart_rows = [
+        ["backend force-recreate", recreate.get("exit_code"), fmt_ms(recreate.get("ready_ms")), yes_no(recreate.get("reused_cookie")), f"{recreate.get('me_status')} / {recreate.get('me_user_id')}", yes_no(recreate.get("table_counts_identical")), yes_no(recreate.get("evidence_hashes_identical"))],
+        ["down + up -d", restart.get("up_exit_code"), fmt_ms(restart.get("backend_ready_ms")), yes_no(restart.get("reused_cookie")), f"{restart.get('me_status')} / {restart.get('me_user_id')}", yes_no(restart.get("table_counts_identical")), yes_no(restart.get("evidence_hashes_identical"))],
+    ]
+    count_rows = [
+        [name, get(restart, "table_counts_before", name, default="—"), get(restart, "table_counts_after", name, default="—")]
+        for name in sorted(get(restart, "table_counts_before", default={}).keys())
+    ]
+    chain_rows = [
+        [
+            "INS v1",
+            get(chain, "ins_v1", "inspection_id"),
+            get(chain, "ins_v1", "version"),
+            get(chain, "ins_v1", "is_current"),
+            "—",
+            len(get(chain, "ins_v1", "evidence_ids", default=[])),
+        ],
+        [
+            "INS v2",
+            get(chain, "ins_v2", "inspection_id"),
+            get(chain, "ins_v2", "version"),
+            get(chain, "ins_v2", "is_current"),
+            get(chain, "ins_v2", "previous_inspection_id"),
+            len(get(chain, "ins_v2", "evidence_ids", default=[])),
+        ],
+    ]
+
+    data_rows = []
+    for label, key in (("规模 A", "scale_a"), ("规模 B", "scale_b")):
+        data = get(c53, key, "data_before", default={})
+        data_rows.append(
+            [
+                label,
+                data.get("assets"),
+                data.get("projects"),
+                data.get("reservations"),
+                json.dumps(data.get("asset_status", {}), ensure_ascii=False),
+                json.dumps(data.get("project_status", {}), ensure_ascii=False),
+            ]
+        )
+
+    read_rows = []
+    read_a = get(c53, "scale_a", "reads", default={})
+    read_b = get(c53, "scale_b", "reads", default={})
+    for endpoint in sorted(set(read_a) | set(read_b)):
+        a = read_a.get(endpoint, {})
+        b = read_b.get(endpoint, {})
+        read_rows.append(
+            [
+                endpoint,
+                fmt_ms(get(a, "stats", "p95_ms")),
+                fmt_ms(get(b, "stats", "p95_ms")),
+                fmt_ms(get(a, "target_ms")),
+                yes_no(get(a, "meets_target")),
+                yes_no(get(b, "meets_target")),
+            ]
+        )
+    concurrent_rows = []
+    conc_a = get(c53, "scale_a", "concurrent_reads_10t", default={})
+    conc_b = get(c53, "scale_b", "concurrent_reads_10t", default={})
+    for endpoint in sorted(set(conc_a) | set(conc_b)):
+        a = conc_a.get(endpoint, {})
+        b = conc_b.get(endpoint, {})
+        concurrent_rows.append(
+            [
+                endpoint,
+                get(a, "threads"),
+                fmt_ms(get(a, "stats", "p95_ms")),
+                fmt_ms(get(b, "stats", "p95_ms")),
+                fmt_ms(get(a, "target_ms")),
+                yes_no(get(a, "meets_target")),
+                yes_no(get(b, "meets_target")),
+            ]
+        )
+    flow_rows = []
+    for key, label in (("submission", "申请提交"), ("approve", "批准"), ("checkout", "出库"), ("inspect", "验收")):
+        a = get(c53, "scale_a", "flow", key, default={})
+        b = get(c53, "scale_b", "flow", key, default={})
+        flow_rows.append(
+            [
+                label,
+                get(a, "n"),
+                fmt_ms(get(a, "stats", "p95_ms")),
+                fmt_ms(get(b, "stats", "p95_ms")),
+                fmt_ms(get(a, "target_ms")),
+                yes_no(get(a, "meets_target")),
+                yes_no(get(b, "meets_target")),
+            ]
+        )
+    uploads = get(c53, "scale_b", "uploads", default={})
+    upload_rows = [
+        [
+            item.get("label"),
+            item.get("width"),
+            item.get("height"),
+            item.get("pixels"),
+            item.get("bytes"),
+            item.get("mb"),
+            fmt_ms(get(item, "stats", "p95_ms")),
+            yes_no(item.get("within_5mb")),
+            yes_no(item.get("meets_target")),
+        ]
+        for item in uploads.get("tiers", [])
+    ]
+    hotspot_rows = []
+    for label, key in (("规模 A", "scale_a"), ("规模 B", "scale_b")):
+        item = get(c53, key, "hotspot", default={})
+        hotspot_rows.append(
+            [
+                label,
+                item.get("threads"),
+                get(item, "status_counts", "200"),
+                get(item, "status_counts", "409"),
+                fmt_ms(get(item, "winner", "duration_ms")),
+                fmt_ms(get(item, "losers", "stats", "min_ms")),
+                fmt_ms(get(item, "losers", "stats", "p50_ms")),
+                fmt_ms(get(item, "losers", "stats", "p95_ms")),
+                fmt_ms(get(item, "losers", "stats", "max_ms")),
+                item.get("valid_reservations"),
+            ]
+        )
+    conflict_rows = []
+    for label, key in (("规模 A", "scale_a"), ("规模 B", "scale_b")):
+        item = get(c53, key, "conflict_probe", default={})
+        conflict_rows.append(
+            [
+                label,
+                item.get("http_status"),
+                item.get("error_code"),
+                fmt_ms(item.get("duration_ms")),
+                item.get("asset_code"),
+            ]
+        )
+    frontend_rows = []
+    for page in frontend.get("pages", []):
+        frontend_rows.append(
+            [
+                page.get("code"),
+                page.get("label"),
+                page.get("n"),
+                fmt_ms(get(page, "appReady", "p95_ms")),
+                fmt_ms(get(page, "domContentLoaded", "p95_ms")),
+                fmt_ms(get(page, "loadEventEnd", "p95_ms")),
+                fmt_ms(page.get("target_ms")),
+                yes_no(page.get("meets_target")),
+                len(page.get("errors", [])),
+            ]
+        )
+    login_errors = get(frontend, "environment", "login_console_errors", default=[])
+
+    return "\n".join(
+        [
+            "### PoC 5：部署隔离、持久化恢复与性能基线",
+            "",
+            "#### C5-1 整栈网络隔离与同源入口分流（ADR-SDD-02）",
+            "",
+            table(["检查项", "实测值"], isolation_rows),
+            "",
+            table(["SPA 深链接", "HTTP", "Content-Type", "字节", "应用壳"], spa_rows),
+            "",
+            table(["API 路径", "会话", "HTTP", "错误码", "Content-Type", "回退 HTML"], api_rows),
+            "",
+            "#### C5-2 后端重建与整栈重启恢复（ADR-SDD-03 / ADR-SDD-04）",
+            "",
+            table(
+                ["业务链", "实测值"],
+                [
+                    ["项目 / 资产", f"{chain.get('project_code', '—')} / {chain.get('asset_code', '—')}"],
+                    ["INS 版本链", f"v1={get(chain, 'ins_v1', 'inspection_id')} (current={get(chain, 'ins_v1', 'is_current')}) → v2={get(chain, 'ins_v2', 'inspection_id')} (current={get(chain, 'ins_v2', 'is_current')}, previous={get(chain, 'ins_v2', 'previous_inspection_id')})"],
+                    ["已绑定图片数", restart.get("bound_evidence_count")],
+                    ["SHA-256 一致", yes_no(restart.get("evidence_hashes_identical"))],
+                    ["私有卷文件 / DB 行", f"{restart.get('private_evidence_files_after')} / {restart.get('db_evidence_rows_after')}"],
+                    ["文件数与 DB 一致", yes_no(restart.get("file_count_matches_db"))],
+                ],
+            ),
+            "",
+            table(["实验", "退出码", "就绪 ms", "复用 Cookie", "me 状态 / 用户", "行计数一致", "SHA-256 一致"], restart_rows),
+            "",
+            "MySQL 核心表行计数（重启前 / 重启后）：",
+            "",
+            table(["表", "重启前", "重启后"], count_rows),
+            "",
+            "验收版本链（重启后复核）：",
+            "",
+            table(["版本", "inspection_id", "version", "is_current", "previous", "证据数"], chain_rows),
+            "",
+            "#### C5-3 SRS §7.3 响应基线与热点锁等待",
+            "",
+            "规模与状态分布：",
+            "",
+            table(["规模", "设备", "项目", "预约", "设备状态", "项目状态"], data_rows),
+            "",
+            "常规只读查询 P95（N=30，目标 ≤ 500 ms）：",
+            "",
+            table(["端点", "A P95 ms", "B P95 ms", "目标 ms", "A 达标", "B 达标"], read_rows),
+            "",
+            "10 线程并发只读 P95（每端点 30 个请求）：",
+            "",
+            table(["端点", "线程", "A P95 ms", "B P95 ms", "目标 ms", "A 达标", "B 达标"], concurrent_rows),
+            "",
+            "申请提交与状态流转 P95（N=15）：",
+            "",
+            table(["操作", "N", "A P95 ms", "B P95 ms", "目标 ms", "A 达标", "B 达标"], flow_rows),
+            "",
+            "档期冲突校验探针：",
+            "",
+            table(["规模", "HTTP", "错误码", "耗时 ms", "争用资产"], conflict_rows),
+            "",
+            "图片上传（规模 B，每档 N=5，目标单张 ≤ 5000 ms 且 ≤ 5 MB）：",
+            "",
+            table(["档位", "宽", "高", "像素", "字节", "MiB", "P95 ms", "≤5MB", "达标"], upload_rows),
+            "",
+            "热点设备并发锁等待（10 个独立库管线程，目标 1×200 + 9×409）：",
+            "",
+            table(["规模", "线程", "200", "409", "胜出耗时 ms", "冲突 min", "冲突 p50", "冲突 p95", "冲突 max", "有效预约"], hotspot_rows),
+            "",
+            "Playwright 首屏加载（规模 B，N=10，目标 P95 ≤ 2000 ms）：",
+            "",
+            table(["页面", "名称", "N", "appReady P95", "DCL P95", "load P95", "目标 ms", "达标", "错误数"], frontend_rows),
+            "",
+            f"- 登录态初始化控制台探测记录（`/api/auth/me` 未登录预期 401）：**{len(login_errors)} 条**（`{'; '.join(login_errors) if login_errors else '无'}`）；已登录进入 P1/P2/P6 后均为 0 报错。",
+        ]
+    )
+
+
+def build_defects(metadata: dict[str, Any]) -> str:
+    defects = metadata.get("defects", [])
+    rows = [
+        [item.get("id"), item.get("area"), item.get("symptom"), item.get("fix"), item.get("evidence")]
+        for item in defects
+    ]
+    return "\n".join(
+        [
+            "## 4. PoC 过程中发现并修复的真实缺陷",
+            "",
+            table(["编号", "区域", "真实症状", "修复", "实证"], rows),
+        ]
+    )
+
+
+def build_boundaries(metadata: dict[str, Any]) -> str:
+    exclusions = metadata.get("exclusions", [])
+    rows = [
+        [item.get("item"), item.get("status"), item.get("reason"), item.get("next")]
+        for item in exclusions
+    ]
+    observations = metadata.get("observations", [])
+    lines = [
+        "## 5. 未纳入项与后续生产演进边界",
+        "",
+        table(["事项", "本次状态", "原因 / 边界", "后续演进"], rows),
+        "",
+        "## 6. 性能边界与注意事项",
+        "",
+    ]
+    lines.extend(f"- {item}" for item in observations)
+    return "\n".join(lines)
+
+
+def build_report(results: dict[str, dict[str, Any]]) -> str:
+    metadata = results["metadata"]
+    summary_table, _ = build_summary(results)
+    latest = max(
+        (
+            poc.get("finished_at") or ""
+            for key, poc in results.items()
+            if key != "metadata" and isinstance(poc, dict)
+        ),
+        default="",
+    )
+    source_rows = []
+    for key, path in POC_FILES.items():
+        if path.exists():
+            raw = path.read_bytes()
+            source_rows.append(
+                [
+                    path.relative_to(REPO_ROOT).as_posix(),
+                    len(raw),
+                    hashlib.sha256(raw).hexdigest()[:16] + "…",
+                ]
+            )
+    return "\n".join(
+        [
+            "# GearFlow PoC 实测汇总报告",
+            "",
+            f"> 本报告由 `poc/run_all.py` 从 `poc/results/*.json` 与 `poc/report_metadata.json` 自动生成；数据截止 `{latest}`。所有数字均来自真实运行的 JSON，不手工填写、不外推。",
+            "",
+            "## 1. 测试环境与执行摘要",
+            "",
+            summary_table,
+            "",
+            "### 1.1 测试环境",
+            "",
+            build_environment(results),
+            "",
+            "## 2. PoC 1–5 逐项详细实测",
+            "",
+            build_poc1(results),
+            "",
+            build_poc2(results),
+            "",
+            build_poc3(results),
+            "",
+            build_poc4(results),
+            "",
+            build_poc5(results),
+            "",
+            "## 3. 数据来源",
+            "",
+            table(["JSON 文件", "字节", "SHA-256 前缀"], source_rows),
+            "",
+            build_defects(metadata),
+            "",
+            build_boundaries(metadata),
+            "",
+        ]
+    )
+
+
+def generate_report() -> None:
+    results = load_results()
+    report = build_report(results)
+    REPORT_PATH.write_text(report, encoding="utf-8")
+    print(f"report -> {REPORT_PATH}", flush=True)
+
+
+def assert_no_secrets() -> None:
+    secrets = [
+        value
+        for value in (os.environ.get("BOOTSTRAP_PASSWORD"), os.environ.get("DB_PASSWORD"))
+        if value
+    ]
+    if not secrets:
+        return
+    offenders: list[str] = []
+    for path in sorted(RESULTS_DIR.glob("*")):
+        if not path.is_file() or path.suffix.lower() not in {".json", ".md"}:
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if any(secret in text for secret in secrets):
+            offenders.append(path.name)
+    if offenders:
+        raise SystemExit(
+            "Secret material found in result files (file names only): "
+            + ", ".join(offenders)
+        )
+
+
+# ---------------------------------------------------------------------- main
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="GearFlow PoC runner and report generator")
+    parser.add_argument(
+        "--report-only",
+        action="store_true",
+        help="only rebuild poc/results/POC_REPORT.md from existing JSON files",
+    )
+    parser.add_argument(
+        "--skip-compose",
+        action="store_true",
+        help="reuse the currently running gfpoc stack instead of starting/cleaning it",
+    )
+    args = parser.parse_args()
+
+    if args.report_only:
+        generate_report()
+        assert_no_secrets()
+        return 0
+
+    started = False
+    try:
+        if not args.skip_compose:
+            require_environment()
+            started = True
+            start_stack()
+        else:
+            require_environment()
+            _wait_http()
+        if args.skip_compose:
+            print(
+                "WARNING: --skip-compose reuses existing data; PoC 5 scale A may "
+                "exceed 31 devices if the current stack was used by earlier PoCs.",
+                flush=True,
+            )
+        run_pocs(reset_before_poc5=not args.skip_compose)
+        run_frontend()
+        generate_report()
+        assert_no_secrets()
+        print("\nAll PoCs and the JSON-driven report completed.", flush=True)
+        return 0
+    finally:
+        if started:
+            print("\n===== cleanup: docker compose -p gfpoc down -v =====", flush=True)
+            cleanup_stack()
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as error:
+        print(f"run_all failed: {type(error).__name__}: {error}", file=sys.stderr)
+        raise

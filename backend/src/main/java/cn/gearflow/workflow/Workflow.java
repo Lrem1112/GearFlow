@@ -30,8 +30,6 @@ public class Workflow {
     public static final Set<String> OPEN_LINES =
         Set.of("pending_review", "awaiting_confirmation", "ready_for_checkout",
             "checked_out", "awaiting_inspection");
-    public static final Set<String> OCCUPYING_REQUESTS =
-        Set.of("pending_approval", "approved", "in_progress");
 
     static final String LINE_SELECT = """
         SELECT l.line_id,l.request_id,l.instance_id,
@@ -129,6 +127,12 @@ public class Workflow {
 
     @Transactional
     public Object cmd(String action, String target, JsonNode body, Supplier<Object> work) {
+        return cmd(action, target, body, () -> {}, work);
+    }
+
+    @Transactional
+    public Object cmd(String action, String target, JsonNode body, Runnable authorize,
+                      Supplier<Object> work) {
         String key = idempotencyKey();
         String hash = fingerprint(target, body);
         db.update("""
@@ -141,6 +145,9 @@ public class Workflow {
             """, uid(), action, key);
         if (!hash.equals(prior.get("fingerprint").toString()))
             throw new ApiError(409, "IDEMPOTENCY_CONFLICT", "同一操作编号的内容或目标发生变化");
+        // Re-check identity on every invocation, including replays, so a demoted actor
+        // cannot reuse an old Idempotency-Key to obtain a cached result.
+        authorize.run();
         if (prior.get("result") != null) {
             response.setHeader("X-Idempotency-Replayed", "true");
             JsonNode value = json.readTree(prior.get("result").toString()).get("value");
@@ -159,9 +166,17 @@ public class Workflow {
      * {@link #cacheCurrentResult}; the write below remains a fallback.
      */
     public Object cmdIndependent(String action, String target, JsonNode body, Supplier<Object> work) {
+        return cmdIndependent(action, target, body, () -> {}, work);
+    }
+
+    public Object cmdIndependent(String action, String target, JsonNode body, Runnable authorize,
+                                 Supplier<Object> work) {
         String key = idempotencyKey();
         String hash = fingerprint(target, body);
         JsonNode cached = tx.execute(status -> {
+            // Identity must be checked before writing asset_command or returning a
+            // cached result, so rejected callers leave no idempotency rows behind.
+            authorize.run();
             db.update("""
                 INSERT INTO asset_command(actor_id,action,operation_id,fingerprint) VALUES(?,?,?,?)
                 ON DUPLICATE KEY UPDATE operation_id=operation_id
@@ -677,14 +692,11 @@ public class Workflow {
             DATE_FORMAT(l.planned_end,'%Y-%m-%d') AS end_date,'request' AS kind
             FROM borrow_line l JOIN borrow_request r USING(request_id)
             JOIN project p USING(project_id)
-            WHERE l.instance_id=? AND l.line_id<>?
-              AND r.request_status IN ('pending_approval','approved','in_progress')
-              AND l.line_status IN ('pending_review','awaiting_confirmation','ready_for_checkout',
-                'checked_out','awaiting_inspection')
+            WHERE l.request_id=? AND l.line_id<>? AND l.instance_id=?
+              AND r.request_status='pending_approval'
+              AND l.line_status IN ('pending_review','awaiting_confirmation')
               AND l.planned_start<=? AND l.planned_end>=?
-              AND NOT EXISTS (SELECT 1 FROM reservation v
-                WHERE v.line_id=l.line_id AND v.status<>'released')
-            """, instanceId, lineId, end, start);
+            """, line.get("request_id"), lineId, instanceId, end, start);
         hits.addAll(pending);
         return hits;
     }
@@ -876,7 +888,7 @@ public class Workflow {
                 JOIN borrow_request r USING(request_id)
                 JOIN project p USING(project_id)
                 JOIN equipment_instance i ON i.instance_id=l.instance_id
-                WHERE l.instance_id=? AND r.request_status IN ('pending_approval','approved','in_progress')
+                WHERE l.instance_id=? AND r.request_status IN ('approved','in_progress')
                   AND l.line_status IN ('pending_review','awaiting_confirmation','ready_for_checkout',
                     'checked_out','awaiting_inspection')
                   AND l.planned_start<=? AND l.planned_end>=?

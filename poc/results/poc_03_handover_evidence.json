@@ -1,0 +1,342 @@
+{
+  "poc_id": "poc_03_handover_evidence",
+  "title": "PoC 3：交接与证据解耦",
+  "started_at": "2026-12-16T19:58:15+08:00",
+  "finished_at": "2026-12-16T19:58:50+08:00",
+  "environment": {
+    "base_url": "http://127.0.0.1:8080",
+    "compose_project": "gfpoc",
+    "python": "3.14.0",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "cwd": "D:\\study\\大三课程\\SAD\\GearFlow"
+  },
+  "summary": {
+    "total": 4,
+    "passed": 4,
+    "failed": 0,
+    "all_passed": true
+  },
+  "cases": [
+    {
+      "case_id": "C3-1",
+      "name": "接收实物后图片上传失败不回滚接收事实",
+      "passed": true,
+      "duration_ms": 7220.25,
+      "observations": {
+        "baseline": {
+          "asset_evidence_rows": 26,
+          "private_evidence_files": 26,
+          "state": {
+            "asset_physical_status": "awaiting_inspection",
+            "line_status": "awaiting_inspection",
+            "reservation_status": "checked_out"
+          }
+        },
+        "failed_uploads": [
+          {
+            "case": "text_disguised_png",
+            "http_status": 400,
+            "error_code": "FORM_INVALID",
+            "duration_ms": 41.54,
+            "evidence_rows": 26,
+            "private_files": 26,
+            "state": {
+              "asset_physical_status": "awaiting_inspection",
+              "line_status": "awaiting_inspection",
+              "reservation_status": "checked_out"
+            },
+            "inspection_rows": 0
+          },
+          {
+            "case": "truncated_png",
+            "http_status": 400,
+            "error_code": "FORM_INVALID",
+            "duration_ms": 41.87,
+            "evidence_rows": 26,
+            "private_files": 26,
+            "state": {
+              "asset_physical_status": "awaiting_inspection",
+              "line_status": "awaiting_inspection",
+              "reservation_status": "checked_out"
+            },
+            "inspection_rows": 0
+          },
+          {
+            "case": "oversize_5_2mb",
+            "http_status": 413,
+            "error_code": "PAYLOAD_TOO_LARGE",
+            "duration_ms": 88.03,
+            "evidence_rows": 26,
+            "private_files": 26,
+            "state": {
+              "asset_physical_status": "awaiting_inspection",
+              "line_status": "awaiting_inspection",
+              "reservation_status": "checked_out"
+            },
+            "inspection_rows": 0
+          }
+        ],
+        "final": {
+          "asset_evidence_rows": 26,
+          "private_evidence_files": 26,
+          "state": {
+            "asset_physical_status": "awaiting_inspection",
+            "line_status": "awaiting_inspection",
+            "reservation_status": "checked_out"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "C3-2",
+      "name": "应急换机两阶段解耦不回滚",
+      "passed": true,
+      "duration_ms": 9331.47,
+      "observations": {
+        "empty_proof": {
+          "failure_status": 422,
+          "failure_code": "GATE_EVIDENCE_REQUIRED",
+          "phase1_state": {
+            "asset_physical_status": "awaiting_inspection",
+            "line_status": "awaiting_inspection",
+            "reservation_status": "checked_out"
+          },
+          "receive_records": 1,
+          "same_key_unchanged_status": 422,
+          "same_key_unchanged_code": "GATE_EVIDENCE_REQUIRED",
+          "same_key_changed_body_status": 409,
+          "same_key_changed_body_code": "IDEMPOTENCY_CONFLICT",
+          "new_key_recovery_status": 200,
+          "receive_records_after_recovery": 1,
+          "emergency_swap_rows": 1
+        },
+        "expired_proof_same_key": {
+          "failure_status": 422,
+          "failure_code": "GATE_EVIDENCE_REQUIRED",
+          "phase1_state": {
+            "asset_physical_status": "awaiting_inspection",
+            "line_status": "awaiting_inspection",
+            "reservation_status": "checked_out"
+          },
+          "receive_records": 1,
+          "retry_status": 200,
+          "receive_records_after_retry": 1,
+          "emergency_swap_rows": 1,
+          "swap_id": "SWP-0002"
+        },
+        "schedule_conflict_same_key": {
+          "failure_status": 409,
+          "failure_code": "GATE_CONFLICT",
+          "phase1_state": {
+            "asset_physical_status": "awaiting_inspection",
+            "line_status": "awaiting_inspection",
+            "reservation_status": "checked_out"
+          },
+          "receive_records": 1,
+          "retry_status": 200,
+          "receive_records_after_retry": 1,
+          "emergency_swap_rows": 1,
+          "spare_asset_state": {
+            "physical_status": "in_use",
+            "version": "2"
+          },
+          "spare_reservation_status": "checked_out"
+        }
+      }
+    },
+    {
+      "case_id": "C3-3",
+      "name": "异常验收全维度证据门禁",
+      "passed": true,
+      "duration_ms": 13824.59,
+      "observations": {
+        "illegal_attempts": [
+          {
+            "attempt": "1_missing_severity",
+            "http_status": 422,
+            "error_code": "GATE_DAMAGE_INCOMPLETE",
+            "state": {
+              "asset_physical_status": "awaiting_inspection",
+              "line_status": "awaiting_inspection",
+              "reservation_status": "checked_out"
+            },
+            "inspection_rows": 0
+          },
+          {
+            "attempt": "2_missing_description",
+            "http_status": 422,
+            "error_code": "GATE_DAMAGE_INCOMPLETE",
+            "state": {
+              "asset_physical_status": "awaiting_inspection",
+              "line_status": "awaiting_inspection",
+              "reservation_status": "checked_out"
+            },
+            "inspection_rows": 0
+          },
+          {
+            "attempt": "3_user_without_responsible",
+            "http_status": 422,
+            "error_code": "GATE_RESPONSIBILITY_REQUIRED",
+            "state": {
+              "asset_physical_status": "awaiting_inspection",
+              "line_status": "awaiting_inspection",
+              "reservation_status": "checked_out"
+            },
+            "inspection_rows": 0
+          },
+          {
+            "attempt": "4_general_without_closeup",
+            "http_status": 422,
+            "error_code": "GATE_EVIDENCE_REQUIRED",
+            "state": {
+              "asset_physical_status": "awaiting_inspection",
+              "line_status": "awaiting_inspection",
+              "reservation_status": "checked_out"
+            },
+            "inspection_rows": 0
+          },
+          {
+            "attempt": "5a_random_nonexistent_evidence",
+            "http_status": 422,
+            "error_code": "GATE_EVIDENCE_REQUIRED",
+            "state": {
+              "asset_physical_status": "awaiting_inspection",
+              "line_status": "awaiting_inspection",
+              "reservation_status": "checked_out"
+            },
+            "inspection_rows": 0
+          },
+          {
+            "attempt": "5b_evidence_bound_elsewhere",
+            "http_status": 422,
+            "error_code": "GATE_EVIDENCE_REQUIRED",
+            "state": {
+              "asset_physical_status": "awaiting_inspection",
+              "line_status": "awaiting_inspection",
+              "reservation_status": "checked_out"
+            },
+            "inspection_rows": 0
+          },
+          {
+            "attempt": "6_expired_closeup",
+            "http_status": 422,
+            "error_code": "GATE_EVIDENCE_REQUIRED",
+            "state": {
+              "asset_physical_status": "awaiting_inspection",
+              "line_status": "awaiting_inspection",
+              "reservation_status": "checked_out"
+            },
+            "inspection_rows": 0
+          }
+        ],
+        "final_abnormal": {
+          "http_status": 204,
+          "asset_physical_status": "under_repair",
+          "line_status": "inspected",
+          "current_reservation_status": "released",
+          "future_reservation_status": "valid",
+          "future_disruption": [
+            "open",
+            "damage_inspection",
+            "RES-0024"
+          ],
+          "inspection_rows": 1
+        }
+      }
+    },
+    {
+      "case_id": "C3-4",
+      "name": "私有图片鉴权矩阵",
+      "passed": true,
+      "duration_ms": 3572.58,
+      "observations": {
+        "bound_photos": [
+          {
+            "label": "handover/manager",
+            "status": 200,
+            "code": null,
+            "duration_ms": 40.03,
+            "sha256": "6c80d8592a53eb1d659fec40b6106502f7b40acabbe58b496500a8a299d1485d"
+          },
+          {
+            "label": "inspection/manager",
+            "status": 200,
+            "code": null,
+            "duration_ms": 37.43,
+            "sha256": "6c80d8592a53eb1d659fec40b6106502f7b40acabbe58b496500a8a299d1485d"
+          },
+          {
+            "label": "handover/project_member",
+            "status": 200,
+            "code": null,
+            "duration_ms": 30.18,
+            "sha256": "6c80d8592a53eb1d659fec40b6106502f7b40acabbe58b496500a8a299d1485d"
+          },
+          {
+            "label": "inspection/project_member",
+            "status": 200,
+            "code": null,
+            "duration_ms": 15.69,
+            "sha256": "6c80d8592a53eb1d659fec40b6106502f7b40acabbe58b496500a8a299d1485d"
+          },
+          {
+            "label": "handover/nonmember",
+            "status": 403,
+            "code": "FORBIDDEN",
+            "duration_ms": 33.19,
+            "sha256": "ffc2cb2d970becbf9a96ef50bf5144ca883ec6d819f49288e8dbcfd99bfbb0b1"
+          },
+          {
+            "label": "inspection/nonmember",
+            "status": 403,
+            "code": "FORBIDDEN",
+            "duration_ms": 31.35,
+            "sha256": "7bff8308082d1c3e98dd8db23c64b26097bef6a4bb0fd4b71f5c884af1bf9339"
+          },
+          {
+            "label": "handover/system_admin",
+            "status": 403,
+            "code": "FORBIDDEN",
+            "duration_ms": 30.01,
+            "sha256": "77b5f5d7ef8359d0ce35537ea55513fb4f34d8837f213a114361f988b09fccec"
+          },
+          {
+            "label": "inspection/system_admin",
+            "status": 403,
+            "code": "FORBIDDEN",
+            "duration_ms": 30.2,
+            "sha256": "4c4ab2fa8f48050668f58831cca5388c0378a1703e7342acb1ef30d532ad524e"
+          }
+        ],
+        "unbound_photo": [
+          {
+            "label": "unbound/uploader_within_24h",
+            "status": 200,
+            "code": null,
+            "duration_ms": 11.57,
+            "sha256": "5988dcd26a170b1b9fd992b10e4337255a8df83380d1153caa68f0edf93539ae"
+          },
+          {
+            "label": "unbound/other_member_within_24h",
+            "status": 403,
+            "code": "FORBIDDEN",
+            "duration_ms": 27.15,
+            "sha256": "3ac1bc4209bfd6eba963ffab6c2681cfbf92a41024b392e8d007196ac992f20e"
+          },
+          {
+            "label": "unbound/uploader_after_25h",
+            "status": 403,
+            "code": "FORBIDDEN",
+            "duration_ms": 28.34,
+            "sha256": "0fa12c1bdce4dec76423f089df5d100487956b32db03b0293413b7257c6a909d"
+          }
+        ],
+        "hashes": {
+          "handover_upload": "6c80d8592a53eb1d659fec40b6106502f7b40acabbe58b496500a8a299d1485d",
+          "inspection_upload": "6c80d8592a53eb1d659fec40b6106502f7b40acabbe58b496500a8a299d1485d",
+          "unbound_upload": "5988dcd26a170b1b9fd992b10e4337255a8df83380d1153caa68f0edf93539ae"
+        }
+      }
+    }
+  ]
+}
