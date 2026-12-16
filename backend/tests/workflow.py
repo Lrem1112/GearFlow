@@ -485,6 +485,23 @@ if __name__ == "__main__":
     assert sql("""SELECT COUNT(*) FROM asset_command
         WHERE action='update_account' AND result LIKE '%updated-pass-456%'""") == "0"
 
+    mgr_created = write("admin/users", {
+        "account": "em" + suffix, "display_name": "Equipment Manager",
+        "system_role": "equipment_manager", "password": "manager-pass-789",
+    }, 201)
+    assert mgr_created["system_role"] == "equipment_manager"
+
+    promoted = write("admin/users/" + created["user_id"], {
+        "account": created["account"], "display_name": "Promoted Manager",
+        "system_role": "equipment_manager", "enabled": True,
+    }, 200, "PUT")
+    assert promoted["system_role"] == "equipment_manager"
+
+    write("admin/users", {
+        "account": "bad" + suffix, "display_name": "Bad Role",
+        "system_role": "invalid_role", "password": "invalid-pass-123",
+    }, 400)
+
     login()
     overview = call("/api/admin/overview")
     assert overview["open_disruptions"] >= 0 and overview["computed_at"].endswith("+08:00")

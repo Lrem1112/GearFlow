@@ -654,6 +654,29 @@ function markAllTouched(): void {
   touched.end = true
 }
 
+const dateErrorText = computed(() =>
+  [showError('start') ? errors.value.start : '', showError('end') ? errors.value.end : '']
+    .filter(Boolean)
+    .join(' '),
+)
+
+function onDateStartUpdate(value: string | null): void {
+  form.start = value ?? ''
+  touched.start = true
+}
+
+function onDateEndUpdate(value: string | null): void {
+  form.end = value ?? ''
+  touched.end = true
+}
+
+function onDateClear(): void {
+  form.start = ''
+  form.end = ''
+  touched.start = true
+  touched.end = true
+}
+
 function onEnter(event: KeyboardEvent): void {
   if (isImeComposing(event)) {
     event.preventDefault()
@@ -1291,15 +1314,16 @@ onBeforeUnmount(() => {
                   :disabled="isReadonly"
                   :invalid="showError('start') || showError('end')"
                   :describedby="showError('start') || showError('end') ? 'apply-date-error' : undefined"
-                  @update:start="form.start = $event ?? ''"
-                  @update:end="form.end = $event ?? ''"
+                  @update:start="onDateStartUpdate"
+                  @update:end="onDateEndUpdate"
+                  @clear="onDateClear"
                 />
                 <p
                   v-if="showError('start') || showError('end')"
                   id="apply-date-error"
                   class="gf-invalid"
                 >
-                  {{ errors.start || errors.end }}
+                  {{ dateErrorText }}
                 </p>
               </div>
 
