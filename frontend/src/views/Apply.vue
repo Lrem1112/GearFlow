@@ -398,18 +398,15 @@ function addDays(value: string, days: number): string {
   ).padStart(2, '0')}`
 }
 
-const conflictHits = computed<ConflictHit[]>(() => {
-  if (!datesValid.value || selectedIds.value.length === 0) return []
-  const selected = new Set(selectedIds.value)
-  const codeOf = new Map(assets.value.map((asset) => [asset.instance_id, asset.asset_code]))
+/** 收集给定实例集合在当前所选档期内与其他项目有效占用重叠的记录。 */
+function collectRawConflicts(ids: ReadonlySet<string>): RawConflict[] {
   const raw: RawConflict[] = []
-
   for (const projectDetail of otherDetails.value) {
     for (const batch of projectDetail.batches) {
       if (batch.request.request_id === targetBatch.value?.request.request_id) continue
       if (['draft', 'cancelled', 'rejected'].includes(batch.request.request_status)) continue
       for (const line of batch.lines) {
-        if (!selected.has(line.instance_id)) continue
+        if (!ids.has(line.instance_id)) continue
         if (!ACTIVE_LINE_STATUSES.includes(line.line_status)) continue
         if (!overlaps(form.start, form.end, line.planned_start, line.planned_end)) continue
         raw.push({
@@ -425,6 +422,19 @@ const conflictHits = computed<ConflictHit[]>(() => {
       }
     }
   }
+  return raw
+}
+
+/** 指定实例在已填档期内是否与其它项目的有效占用冲突（与列表行内「档期冲突」判定同源）。 */
+function hasScheduleConflict(instanceId: string): boolean {
+  if (!datesValid.value) return false
+  return collectRawConflicts(new Set([instanceId])).length > 0
+}
+
+const conflictHits = computed<ConflictHit[]>(() => {
+  if (!datesValid.value || selectedIds.value.length === 0) return []
+  const codeOf = new Map(assets.value.map((asset) => [asset.instance_id, asset.asset_code]))
+  const raw = collectRawConflicts(new Set(selectedIds.value))
 
   const grouped = new Map<string, RawConflict[]>()
   for (const hit of raw) {
@@ -941,24 +951,40 @@ function adoptSuggestion(id: string): void {
     aiNotice.value = '配件仅作防漏提示：请在右侧清单手动勾选电池 / 存储卡。'
     return
   }
-  const candidates = assets.value
-    .filter(
-      (asset) =>
-        asset.type_id === suggestion.type_id &&
-        asset.physical_status === 'available' &&
-        !isSelected(asset),
-    )
-    .slice(0, Math.max(1, suggestion.quantity))
+  if (!datesValid.value) {
+    aiNotice.value = '请先选好借用档期，再采纳建议：只会加入档期不冲突的实例。'
+    return
+  }
+  const available = assets.value.filter(
+    (asset) =>
+      asset.type_id === suggestion.type_id &&
+      asset.physical_status === 'available' &&
+      !isSelected(asset),
+  )
+  const conflictFree = available.filter((asset) => !hasScheduleConflict(asset.instance_id))
+  const conflictCount = available.length - conflictFree.length
+  const candidates = conflictFree.slice(0, Math.max(1, suggestion.quantity))
   if (candidates.length === 0) {
-    aiNotice.value = `没有可用的 ${suggestion.type_name} 实例；请更换型号或调整档期。`
+    aiNotice.value =
+      conflictCount > 0
+        ? `没有可用的 ${suggestion.type_name} 实例：同型号可用实例在所选档期内都有档期冲突，请调整档期或手动选择其他型号。`
+        : `没有可用的 ${suggestion.type_name} 实例；请更换型号或调整档期。`
     return
   }
   selectedIds.value = [...selectedIds.value, ...candidates.map((asset) => asset.instance_id)]
   aiAdopted.value = [...aiAdopted.value, suggestion.suggestion_id]
+  const notes: string[] = []
+  if (candidates.length < suggestion.quantity) {
+    notes.push(
+      conflictCount > 0
+        ? `建议 ${suggestion.quantity} 个，仅 ${candidates.length} 个档期不冲突`
+        : `建议 ${suggestion.quantity} 个，可用不足`,
+    )
+  } else if (conflictCount > 0) {
+    notes.push(`已跳过 ${conflictCount} 个档期冲突实例`)
+  }
   aiNotice.value = `已采纳 ${candidates.length} 个 ${suggestion.type_name} 实例${
-    candidates.length < suggestion.quantity
-      ? `（建议 ${suggestion.quantity} 个，可用不足）`
-      : ''
+    notes.length > 0 ? `（${notes.join('；')}）` : ''
   }。`
 }
 
