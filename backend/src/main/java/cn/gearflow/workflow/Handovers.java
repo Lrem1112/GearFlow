@@ -26,7 +26,9 @@ class Handovers {
     @PostMapping("/handovers/checkout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void checkout(@RequestBody JsonNode body) {
-        wf.cmd("checkout", "handovers", body, () -> {
+        wf.cmd("checkout", "handovers", body,
+            wf::requireManager,
+            () -> {
             wf.requireManager();
             List<String> lineIds = uniqueNonEmpty(body, "line_ids");
             JsonNode proof = body.path("proof");
@@ -36,6 +38,7 @@ class Handovers {
             if (evidence.isEmpty() && location == null)
                 throw new ApiError(422, "GATE_EVIDENCE_REQUIRED", "出库需总体照片或位置描述（二选一）");
 
+            lockRequests(requestIdsForLines(lineIds));
             lockLines(lineIds);
             List<Map<String,Object>> rows = lineIds.stream().map(wf::line).toList();
             Map<String,String> instances = new TreeMap<>();
@@ -107,7 +110,16 @@ class Handovers {
 
     @PostMapping("/handovers/emergency-swap")
     Object emergencySwap(@RequestBody JsonNode body) {
-        return wf.cmdIndependent("emergency_swap", "handovers", body, () -> {
+        return wf.cmdIndependent("emergency_swap", "handovers", body,
+            () -> {
+                wf.requireManager();
+                Map<String,Object> faultyLine = wf.line(text(body, "faulty_line_id", 64));
+                Map<String,Object> request =
+                    wf.request(faultyLine.get("request_id").toString());
+                wf.requireNonLeadManager(
+                    wf.project(request.get("project_id").toString()));
+            },
+            () -> {
             Map<String,Object> faultyLine = wf.line(text(body, "faulty_line_id", 64));
             String faultyLineId = faultyLine.get("line_id").toString();
             String faultyInstanceId = faultyLine.get("instance_id").toString();
@@ -260,7 +272,9 @@ class Handovers {
     @PostMapping("/projects/{code}/return-declarations")
     @ResponseStatus(HttpStatus.CREATED)
     Object declareReturn(@PathVariable String code, @RequestBody JsonNode body) {
-        return wf.cmd("declare_return", code, body, () -> {
+        return wf.cmd("declare_return", code, body,
+            () -> wf.requireLead(wf.project(code)),
+            () -> {
             Map<String,Object> project = wf.project(code);
             wf.requireLead(project);
             if ("archived".equals(project.get("project_status")))
@@ -313,7 +327,9 @@ class Handovers {
     @PostMapping("/handovers/receive")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void receive(@RequestBody JsonNode body) {
-        wf.cmd("receive", "handovers", body, () -> {
+        wf.cmd("receive", "handovers", body,
+            wf::requireManager,
+            () -> {
             wf.requireManager();
             List<String> lineIds = uniqueNonEmpty(body, "line_ids");
             JsonNode input = body.path("input");
@@ -365,7 +381,9 @@ class Handovers {
     @PostMapping("/handovers/return-evidence")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void returnEvidence(@RequestBody JsonNode body) {
-        wf.cmd("return_evidence", "handovers", body, () -> {
+        wf.cmd("return_evidence", "handovers", body,
+            wf::requireManager,
+            () -> {
             wf.requireManager();
             List<String> lineIds = uniqueNonEmpty(body, "line_ids");
             JsonNode input = body.path("input");
@@ -409,6 +427,22 @@ class Handovers {
     }
 
     // ------------------------------------------------------------ helpers
+
+    private List<String> requestIdsForLines(List<String> lineIds) {
+        if (lineIds.isEmpty()) return List.of();
+        String marks = String.join(",", Collections.nCopies(lineIds.size(), "?"));
+        return db.queryForList(
+            "SELECT DISTINCT request_id FROM borrow_line WHERE line_id IN (" + marks
+                + ") ORDER BY request_id",
+            String.class, lineIds.toArray());
+    }
+
+    private void lockRequests(List<String> requestIds) {
+        if (requestIds.isEmpty()) return;
+        String marks = String.join(",", Collections.nCopies(requestIds.size(), "?"));
+        db.queryForList("SELECT request_id FROM borrow_request WHERE request_id IN (" + marks
+            + ") ORDER BY request_id FOR UPDATE", requestIds.toArray());
+    }
 
     private void lockLines(List<String> lineIds) {
         String marks = String.join(",", Collections.nCopies(lineIds.size(), "?"));

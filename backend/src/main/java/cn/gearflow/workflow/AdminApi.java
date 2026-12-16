@@ -44,7 +44,9 @@ class AdminApi {
     @PostMapping("/admin/users")
     @ResponseStatus(HttpStatus.CREATED)
     Object createUser(@RequestBody JsonNode body) {
-        return wf.cmd("create_account", "users", body, () -> {
+        return wf.cmd("create_account", "users", body,
+            wf::requireSystemAdmin,
+            () -> {
             wf.requireSystemAdmin();
             String account = account(body);
             String display = text(body, "display_name", 100);
@@ -80,7 +82,9 @@ class AdminApi {
 
     @PutMapping("/admin/users/{id}")
     Object updateUser(@PathVariable String id, @RequestBody JsonNode body) {
-        return wf.cmd("update_account", id, body, () -> {
+        return wf.cmd("update_account", id, body,
+            wf::requireSystemAdmin,
+            () -> {
             wf.requireSystemAdmin();
             Map<String,Object> user = wf.one(db.queryForList(USER_SELECT + " WHERE user_id=?", id));
             String account = account(body);

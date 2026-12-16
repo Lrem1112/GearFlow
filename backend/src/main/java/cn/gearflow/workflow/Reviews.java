@@ -25,7 +25,9 @@ class Reviews {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void review(@PathVariable String id, @RequestBody(required = false) JsonNode body) {
         JsonNode input = body == null ? json.createObjectNode() : body;
-        wf.cmd("record_review", id, input, () -> {
+        wf.cmd("record_review", id, input,
+            () -> requireNonLeadManagerForLine(id),
+            () -> {
             String requestId = wf.line(id).get("request_id").toString();
             Map<String,Object> request = wf.lockRequest(requestId);
             wf.lockLine(id);
@@ -33,7 +35,9 @@ class Reviews {
             Map<String,Object> project = wf.project(request.get("project_id").toString());
             wf.requireNonLeadManager(project);
             if (!"pending_approval".equals(request.get("request_status")))
-                throw new ApiError(409, "BATCH_STATE_INVALID", "只有待审批批次可以核查");
+                throw new ApiError(409, "BATCH_STATE_INVALID", "只有待审批批次可以核查",
+                    Map.of("current_version", request.get("version"),
+                        "latest_state", wf.batch(requestId)));
             if ("awaiting_confirmation".equals(line.get("line_status")))
                 throw new ApiError(409, "GATE_CONFIRMATION_PENDING", "该明细等待负责人确认，暂不能核查");
             if ("passed".equals(line.get("review_result")))
@@ -58,7 +62,9 @@ class Reviews {
             Map<String,Object> project = wf.project(request.get("project_id").toString());
             wf.requireNonLeadManager(project);
             if (!"pending_approval".equals(request.get("request_status")))
-                throw new ApiError(409, "BATCH_STATE_INVALID", "只有待审批批次可以取消核查");
+                throw new ApiError(409, "BATCH_STATE_INVALID", "只有待审批批次可以取消核查",
+                    Map.of("current_version", request.get("version"),
+                        "latest_state", wf.batch(requestId)));
             if (expectedRevision != ((Number) line.get("revision")).intValue())
                 throw new ApiError(409, "CONFLICT_VERSION", "数据已更新，请刷新",
                     Map.of("current_version", line.get("revision"),
@@ -70,12 +76,16 @@ class Reviews {
 
     @PostMapping("/requests/{id}/batch-review")
     Object batchReview(@PathVariable String id, @RequestBody JsonNode body) {
-        return wf.cmd("batch_review", id, body, () -> {
+        return wf.cmd("batch_review", id, body,
+            () -> requireNonLeadManagerForRequest(id),
+            () -> {
             Map<String,Object> request = wf.lockRequest(id);
             Map<String,Object> project = wf.project(request.get("project_id").toString());
             wf.requireNonLeadManager(project);
             if (!"pending_approval".equals(request.get("request_status")))
-                throw new ApiError(409, "BATCH_STATE_INVALID", "只有待审批批次可以批量核查");
+                throw new ApiError(409, "BATCH_STATE_INVALID", "只有待审批批次可以批量核查",
+                    Map.of("current_version", request.get("version"),
+                        "latest_state", wf.batch(id)));
             int version = intField(body, "expected_version");
             if (version != ((Number) request.get("version")).intValue())
                 throw new ApiError(409, "CONFLICT_VERSION", "申请版本已变化，请刷新",
@@ -92,7 +102,9 @@ class Reviews {
 
     @PostMapping("/lines/{id}/propose-change")
     Object proposeChange(@PathVariable String id, @RequestBody JsonNode body) {
-        return wf.cmd("propose_change", id, body, () -> {
+        return wf.cmd("propose_change", id, body,
+            () -> requireNonLeadManagerForLine(id),
+            () -> {
             String requestId = wf.line(id).get("request_id").toString();
             Map<String,Object> request = wf.lockRequest(requestId);
             wf.lockLine(id);
@@ -100,7 +112,9 @@ class Reviews {
             Map<String,Object> project = wf.project(request.get("project_id").toString());
             wf.requireNonLeadManager(project);
             if (!"pending_approval".equals(request.get("request_status")))
-                throw new ApiError(409, "BATCH_STATE_INVALID", "只有待审批批次可以调配实例");
+                throw new ApiError(409, "BATCH_STATE_INVALID", "只有待审批批次可以调配实例",
+                    Map.of("current_version", request.get("version"),
+                        "latest_state", wf.batch(requestId)));
             String newInstance = text(body, "new_instance_id", 36);
             if (newInstance.equals(line.get("instance_id").toString()))
                 throw new ApiError(409, "LINE_STATE_INVALID", "新实例与当前实例相同");
@@ -138,16 +152,10 @@ class Reviews {
     @PostMapping("/confirmations/{confirmationId}/decision")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void decide(@PathVariable String confirmationId, @RequestBody JsonNode body) {
-        wf.cmd("confirm_change", confirmationId, body, () -> {
-            var lineRows = db.queryForList("SELECT line_id FROM borrow_line WHERE line_id=?", confirmationId);
-            String lineId;
-            if (!lineRows.isEmpty()) {
-                lineId = confirmationId;
-            } else {
-                lineId = wf.one(db.queryForList(
-                    "SELECT line_id FROM lead_confirmation WHERE confirmation_id=?", confirmationId))
-                    .get("line_id").toString();
-            }
+        wf.cmd("confirm_change", confirmationId, body,
+            () -> requireLeadForLine(confirmationLineId(confirmationId)),
+            () -> {
+            String lineId = confirmationLineId(confirmationId);
             String requestId = wf.line(lineId).get("request_id").toString();
             Map<String,Object> request = wf.lockRequest(requestId);
             wf.lockLine(lineId);
@@ -155,7 +163,9 @@ class Reviews {
             Map<String,Object> project = wf.project(request.get("project_id").toString());
             wf.requireLead(project);
             if (!"pending_approval".equals(request.get("request_status")))
-                throw new ApiError(409, "BATCH_STATE_INVALID", "该申请已不在待审批状态");
+                throw new ApiError(409, "BATCH_STATE_INVALID", "该申请已不在待审批状态",
+                    Map.of("current_version", request.get("version"),
+                        "latest_state", wf.batch(requestId)));
             if (!"pending".equals(line.get("lead_confirmation")))
                 throw new ApiError(409, "LINE_STATE_INVALID", "该变更已处理或无需确认");
             String decision = text(body, "decision", 16);
@@ -181,12 +191,16 @@ class Reviews {
 
     @PostMapping("/requests/{id}/approve")
     Object approve(@PathVariable String id, @RequestBody JsonNode body) {
-        return wf.cmd("approve", id, body, () -> {
+        return wf.cmd("approve", id, body,
+            () -> requireNonLeadManagerForRequest(id),
+            () -> {
             Map<String,Object> request = wf.lockRequest(id);
             Map<String,Object> project = wf.project(request.get("project_id").toString());
             wf.requireNonLeadManager(project);
             if (!"pending_approval".equals(request.get("request_status")))
-                throw new ApiError(409, "BATCH_STATE_INVALID", "该申请当前不能批准");
+                throw new ApiError(409, "BATCH_STATE_INVALID", "该申请当前不能批准",
+                    Map.of("current_version", request.get("version"),
+                        "latest_state", wf.batch(id)));
             int version = intField(body, "expected_version");
             if (version != ((Number) request.get("version")).intValue())
                 throw new ApiError(409, "CONFLICT_VERSION", "清单已变更，请重新核查",
@@ -257,12 +271,16 @@ class Reviews {
 
     @PostMapping("/requests/{id}/reject")
     Object reject(@PathVariable String id, @RequestBody JsonNode body) {
-        return wf.cmd("reject", id, body, () -> {
+        return wf.cmd("reject", id, body,
+            () -> requireNonLeadManagerForRequest(id),
+            () -> {
             Map<String,Object> request = wf.lockRequest(id);
             Map<String,Object> project = wf.project(request.get("project_id").toString());
             wf.requireNonLeadManager(project);
             if (!"pending_approval".equals(request.get("request_status")))
-                throw new ApiError(409, "BATCH_STATE_INVALID", "只有待审批批次可以驳回");
+                throw new ApiError(409, "BATCH_STATE_INVALID", "只有待审批批次可以驳回",
+                    Map.of("current_version", request.get("version"),
+                        "latest_state", wf.batch(id)));
             int version = intField(body, "expected_version");
             if (version != ((Number) request.get("version")).intValue())
                 throw new ApiError(409, "CONFLICT_VERSION", "清单已变更，请刷新",
@@ -289,5 +307,30 @@ class Reviews {
         String marks = String.join(",", Collections.nCopies(instanceIds.size(), "?"));
         db.queryForList("SELECT instance_id FROM equipment_instance WHERE instance_id IN ("
             + marks + ") ORDER BY instance_id FOR UPDATE", instanceIds.toArray());
+    }
+
+    private void requireNonLeadManagerForRequest(String requestId) {
+        wf.requireManager();
+        wf.requireNonLeadManager(
+            wf.project(wf.request(requestId).get("project_id").toString()));
+    }
+
+    private void requireNonLeadManagerForLine(String lineId) {
+        wf.requireManager();
+        requireNonLeadManagerForRequest(wf.line(lineId).get("request_id").toString());
+    }
+
+    private void requireLeadForLine(String lineId) {
+        String requestId = wf.line(lineId).get("request_id").toString();
+        wf.requireLead(wf.project(wf.request(requestId).get("project_id").toString()));
+    }
+
+    private String confirmationLineId(String confirmationId) {
+        var lineRows = db.queryForList(
+            "SELECT line_id FROM borrow_line WHERE line_id=?", confirmationId);
+        if (!lineRows.isEmpty()) return confirmationId;
+        return wf.one(db.queryForList(
+            "SELECT line_id FROM lead_confirmation WHERE confirmation_id=?", confirmationId))
+            .get("line_id").toString();
     }
 }

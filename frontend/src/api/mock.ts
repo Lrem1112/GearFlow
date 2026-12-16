@@ -464,6 +464,9 @@ function conflictsForLine(s: SeedData, line: BorrowLine): ConflictInfo[] {
       if (other.request_id !== line.request_id) continue
       if (other.line_id === line.line_id) continue
       if (other.instance_id !== line.instance_id) continue
+      if (other.line_status !== 'pending_review' && other.line_status !== 'awaiting_confirmation') {
+        continue
+      }
       if (!overlaps(line.planned_start, line.planned_end, other.planned_start, other.planned_end)) {
         continue
       }
@@ -662,11 +665,9 @@ function sortBatches(batches: Batch[]): Batch[] {
   })
 }
 
-const OCCUPYING_REQUEST_STATUSES: ReadonlyArray<RequestStatus> = [
-  'pending_approval',
-  'approved',
-  'in_progress',
-]
+// Pending approval no longer blocks another project: concurrent requests may wait for
+// the same device and the approval-time instance lock decides the winner (ADR-SDD-01).
+const OCCUPYING_REQUEST_STATUSES: ReadonlyArray<RequestStatus> = ['approved', 'in_progress']
 
 const OCCUPYING_LINE_STATUSES: ReadonlyArray<BorrowLine['line_status']> = [
   'pending_review',
@@ -700,7 +701,8 @@ function isValidIsoDate(value: string): boolean {
 /**
  * Closed-interval conflict sweep across the whole project set (P7 submit gate).
  * A candidate is blocked by any live reservation or any active line of another
- * request whose inclusive [start, end] intersects the candidate interval.
+ * approved/in-progress request whose inclusive [start, end] intersects the
+ * candidate interval. Pending approval is intentionally not occupying.
  */
 function selectionConflicts(
   s: SeedData,
@@ -4049,5 +4051,4 @@ export async function listAdminTodos(
     return { kind, items: slice, next_cursor: nextCursor, computed_at: demoNow() }
   })
 }
-
 

@@ -2,6 +2,7 @@ package cn.gearflow.workflow;
 
 import cn.gearflow.ApiError;
 import java.util.*;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
@@ -115,7 +116,12 @@ class Projects {
     @PostMapping("/projects")
     @ResponseStatus(HttpStatus.CREATED)
     Object create(@RequestBody JsonNode body) {
-        return wf.cmd("create_project", "projects", body, () -> {
+        return wf.cmd("create_project", "projects", body,
+            () -> {
+                if (wf.isAdmin())
+                    throw new ApiError(403, "FORBIDDEN", "系统管理员不能创建项目或担任负责人");
+            },
+            () -> {
             if (wf.isAdmin())
                 throw new ApiError(403, "FORBIDDEN", "系统管理员不能创建项目或担任负责人");
             JsonNode input = body(body, json);
@@ -181,7 +187,9 @@ class Projects {
 
     @PostMapping("/projects/{code}/requests/initial")
     Object submit(@PathVariable String code, @RequestBody JsonNode body) {
-        return wf.cmd("submit_project", code, body, () -> {
+        return wf.cmd("submit_project", code, body,
+            () -> wf.requireLead(wf.project(code)),
+            () -> {
             JsonNode input = body(body, json);
             Map<String,Object> project = wf.lockProject(code);
             wf.requireLead(project);
@@ -224,11 +232,18 @@ class Projects {
                 WHERE project_id=?
                 """, name, start, end, description, project.get("project_id"));
             String note = optText(input, "application_note", 2000);
-            db.update("""
-                UPDATE borrow_request SET request_status='pending_approval',submitted_by=?,
-                submitted_at=NOW(3),approved_by=NULL,decided_at=NULL,reject_reason=NULL,
-                version=version+1,note=COALESCE(?,note) WHERE request_id=?
-                """, wf.uid(), note, requestId);
+            try {
+                db.update("""
+                    UPDATE borrow_request SET request_status='pending_approval',submitted_by=?,
+                    submitted_at=NOW(3),approved_by=NULL,decided_at=NULL,reject_reason=NULL,
+                    version=version+1,note=COALESCE(?,note) WHERE request_id=?
+                    """, wf.uid(), note, requestId);
+            } catch (DuplicateKeyException e) {
+                if (isPendingSlotConflict(e))
+                    throw new ApiError(409, "GATE_PENDING_REQUEST",
+                        "本项目已有待审批申请，请等待审批完成后再提交");
+                throw e;
+            }
             db.update("UPDATE project SET project_status='pending_approval' WHERE project_id=?",
                 project.get("project_id"));
             wf.audit("submit", requestId, input);
@@ -243,7 +258,9 @@ class Projects {
     @PostMapping("/projects/{code}/requests/supplement")
     @ResponseStatus(HttpStatus.CREATED)
     Object supplement(@PathVariable String code, @RequestBody JsonNode body) {
-        return wf.cmd("submit_supplement", code, body, () -> {
+        return wf.cmd("submit_supplement", code, body,
+            () -> wf.requireLead(wf.project(code)),
+            () -> {
             JsonNode input = body(body, json);
             Map<String,Object> project = wf.lockProject(code);
             wf.requireLead(project);
@@ -265,11 +282,18 @@ class Projects {
             wf.validateSelection(instances, start, end, null);
             String requestId = wf.nextCode("REQ");
             String note = optText(input, "application_note", 2000);
-            db.update("""
-                INSERT INTO borrow_request(request_id,project_id,request_type,request_status,
-                submitted_by,submitted_at,version,note)
-                VALUES(?,?,'supplement','pending_approval',?,NOW(3),1,?)
-                """, requestId, projectId, wf.uid(), note == null ? "项目追加借用申请" : note);
+            try {
+                db.update("""
+                    INSERT INTO borrow_request(request_id,project_id,request_type,request_status,
+                    submitted_by,submitted_at,version,note)
+                    VALUES(?,?,'supplement','pending_approval',?,NOW(3),1,?)
+                    """, requestId, projectId, wf.uid(), note == null ? "项目追加借用申请" : note);
+            } catch (DuplicateKeyException e) {
+                if (isPendingSlotConflict(e))
+                    throw new ApiError(409, "GATE_PENDING_REQUEST",
+                        "本项目已有待审批申请，请等待审批完成后再提交");
+                throw e;
+            }
             insertLines(requestId, instances, start, end);
             wf.audit("submit_supplement", requestId, input);
             var lineIds = db.queryForList(
@@ -281,7 +305,9 @@ class Projects {
 
     @PutMapping("/requests/{id}")
     Object updatePending(@PathVariable String id, @RequestBody JsonNode body) {
-        return wf.cmd("update_pending_request", id, body, () -> {
+        return wf.cmd("update_pending_request", id, body,
+            () -> wf.requireLead(wf.project(wf.request(id).get("project_id").toString())),
+            () -> {
             JsonNode input = body(body, json);
             String projectId = wf.request(id).get("project_id").toString();
             Map<String,Object> project = wf.lockProject(projectId);
@@ -290,7 +316,9 @@ class Projects {
             if ("archived".equals(project.get("project_status")))
                 throw new ApiError(409, "PROJECT_STATE_INVALID", "项目已归档，不能修改申请");
             if (!"pending_approval".equals(request.get("request_status")))
-                throw new ApiError(409, "BATCH_STATE_INVALID", "只有待审批状态的申请可以直接修改清单");
+                throw new ApiError(409, "BATCH_STATE_INVALID", "只有待审批状态的申请可以直接修改清单",
+                    Map.of("current_version", request.get("version"),
+                        "latest_state", wf.batch(id)));
             int version = intField(input, "expected_version");
             if (version != ((Number) request.get("version")).intValue())
                 throw new ApiError(409, "CONFLICT_VERSION", "申请版本已变化，请刷新后再编辑",
@@ -341,14 +369,18 @@ class Projects {
 
     @PostMapping("/requests/{id}/resubmit")
     Object resubmit(@PathVariable String id, @RequestBody JsonNode body) {
-        return wf.cmd("resubmit_request", id, body, () -> {
+        return wf.cmd("resubmit_request", id, body,
+            () -> wf.requireLead(wf.project(wf.request(id).get("project_id").toString())),
+            () -> {
             JsonNode input = body(body, json);
             String projectId = wf.request(id).get("project_id").toString();
             Map<String,Object> project = wf.lockProject(projectId);
             Map<String,Object> request = wf.lockRequest(id);
             wf.requireLead(project);
             if (!Set.of("rejected", "draft").contains(request.get("request_status")))
-                throw new ApiError(409, "BATCH_STATE_INVALID", "只有已驳回或草稿状态的申请可以重开");
+                throw new ApiError(409, "BATCH_STATE_INVALID", "只有已驳回或草稿状态的申请可以重开",
+                    Map.of("current_version", request.get("version"),
+                        "latest_state", wf.batch(id)));
             if ("archived".equals(project.get("project_status")))
                 throw new ApiError(409, "PROJECT_STATE_INVALID", "项目已归档，不能重开申请");
             int version = intField(input, "expected_version");
@@ -375,11 +407,9 @@ class Projects {
                 insertLines(id, instances, start, end);
             } else {
                 boolean datesChanged = input.has("planned_start") || input.has("planned_end");
-                if (datesChanged) {
-                    List<String> instances = active.stream()
-                        .map(line -> line.get("instance_id").toString()).distinct().toList();
-                    wf.validateSelection(instances, start, end, id);
-                }
+                List<String> instances = active.stream()
+                    .map(line -> line.get("instance_id").toString()).distinct().toList();
+                wf.validateSelection(instances, start, end, id);
                 for (var line : active) {
                     db.update("""
                         UPDATE borrow_line SET line_status='pending_review',review_result='unreviewed',
@@ -392,11 +422,18 @@ class Projects {
                         start, end, project.get("project_id"));
             }
             String note = optText(input, "application_note", 2000);
-            db.update("""
-                UPDATE borrow_request SET request_status='pending_approval',submitted_at=NOW(3),
-                decided_at=NULL,reject_reason=NULL,version=version+1,note=COALESCE(?,note)
-                WHERE request_id=?
-                """, note, id);
+            try {
+                db.update("""
+                    UPDATE borrow_request SET request_status='pending_approval',submitted_at=NOW(3),
+                    decided_at=NULL,reject_reason=NULL,version=version+1,note=COALESCE(?,note)
+                    WHERE request_id=?
+                    """, note, id);
+            } catch (DuplicateKeyException e) {
+                if (isPendingSlotConflict(e))
+                    throw new ApiError(409, "GATE_PENDING_REQUEST",
+                        "本项目已有待审批申请，请等待审批完成后再提交");
+                throw e;
+            }
             if ("initial".equals(request.get("request_type")))
                 db.update("UPDATE project SET project_status='pending_approval' WHERE project_id=?",
                     project.get("project_id"));
@@ -407,14 +444,18 @@ class Projects {
 
     @PostMapping("/requests/{id}/reopen-draft")
     Object reopenDraft(@PathVariable String id, @RequestBody JsonNode body) {
-        return wf.cmd("reopen_draft", id, body, () -> {
+        return wf.cmd("reopen_draft", id, body,
+            () -> wf.requireLead(wf.project(wf.request(id).get("project_id").toString())),
+            () -> {
             JsonNode input = body(body, json);
             String projectId = wf.request(id).get("project_id").toString();
             Map<String,Object> project = wf.lockProject(projectId);
             Map<String,Object> request = wf.lockRequest(id);
             wf.requireLead(project);
             if (!"rejected".equals(request.get("request_status")))
-                throw new ApiError(409, "BATCH_STATE_INVALID", "只有已驳回的申请可以转为草稿");
+                throw new ApiError(409, "BATCH_STATE_INVALID", "只有已驳回的申请可以转为草稿",
+                    Map.of("current_version", request.get("version"),
+                        "latest_state", wf.batch(id)));
             if ("archived".equals(project.get("project_status")))
                 throw new ApiError(409, "PROJECT_STATE_INVALID", "项目已归档，不能修改申请");
             if (otherPending(request.get("project_id").toString(), id))
@@ -440,7 +481,17 @@ class Projects {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void cancelLine(@PathVariable String id, @RequestBody(required = false) JsonNode rawBody) {
         JsonNode input = body(rawBody, json);
-        wf.cmd("cancel_line", id, input, () -> {
+        wf.cmd("cancel_line", id, input,
+            () -> {
+                String requestId = wf.line(id).get("request_id").toString();
+                Map<String,Object> project = wf.project(
+                    wf.request(requestId).get("project_id").toString());
+                if (!wf.isManager()
+                    && !project.get("equipment_lead_id").toString().equals(wf.uid()))
+                    throw new ApiError(403, "FORBIDDEN",
+                        "仅设备库管理员或本项目负责人可以取消预约明细");
+            },
+            () -> {
             String requestId = wf.line(id).get("request_id").toString();
             Map<String,Object> request = wf.lockRequest(requestId);
             wf.lockLine(id);
@@ -475,7 +526,9 @@ class Projects {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void complete(@PathVariable String code) {
         JsonNode input = json.createObjectNode();
-        wf.cmd("mark_completed", code, input, () -> {
+        wf.cmd("mark_completed", code, input,
+            () -> wf.requireLead(wf.project(code)),
+            () -> {
             Map<String,Object> project = wf.lockProject(code);
             wf.requireLead(project);
             if (!"active".equals(project.get("project_status")))
@@ -498,7 +551,9 @@ class Projects {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void archive(@PathVariable String code) {
         JsonNode input = json.createObjectNode();
-        wf.cmd("archive_project", code, input, () -> {
+        wf.cmd("archive_project", code, input,
+            wf::requireManager,
+            () -> {
             Map<String,Object> project = wf.lockProject(code);
             wf.requireManager();
             if (!"completed".equals(project.get("project_status")))
@@ -522,6 +577,14 @@ class Projects {
     }
 
     // ------------------------------------------------------------ helpers
+
+    private static boolean isPendingSlotConflict(DuplicateKeyException e) {
+        for (Throwable cur = e; cur != null; cur = cur.getCause()) {
+            String msg = cur.getMessage();
+            if (msg != null && msg.contains("uq_request_project_pending")) return true;
+        }
+        return false;
+    }
 
     private String draftRequest(String projectId) {
         var rows = db.queryForList("""
