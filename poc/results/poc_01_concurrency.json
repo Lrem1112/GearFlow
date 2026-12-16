@@ -1,8 +1,8 @@
 {
   "poc_id": "poc_01_concurrency",
   "title": "PoC 1：同实例并发批准与单项目待审批唯一性",
-  "started_at": "2026-12-16T19:57:33+08:00",
-  "finished_at": "2026-12-16T19:58:00+08:00",
+  "started_at": "2026-12-16T23:26:15+08:00",
+  "finished_at": "2026-12-16T23:26:43+08:00",
   "environment": {
     "base_url": "http://127.0.0.1:8080",
     "compose_project": "gfpoc",
@@ -21,12 +21,12 @@
       "case_id": "C1-1",
       "name": "跨项目并发批准争用同一实例（初始无预约，连续 5 轮）",
       "passed": true,
-      "duration_ms": 11878.83,
+      "duration_ms": 12322.39,
       "observations": {
         "rounds": [
           {
             "round": 1,
-            "instance_id": "03edfb3d-7f5b-4e96-965f-50bef09c5fb0",
+            "instance_id": "d20c1e6b-5fa6-4dbd-b3fe-42edaef17920",
             "request_a": "REQ-0001",
             "request_b": "REQ-0002",
             "winner": "A",
@@ -37,8 +37,8 @@
             },
             "loser_code": "GATE_CONFLICT",
             "durations_ms": {
-              "A": 63.23,
-              "B": 77.17
+              "A": 67.19,
+              "B": 77.83
             },
             "replayed": {
               "A": false,
@@ -52,7 +52,7 @@
           },
           {
             "round": 2,
-            "instance_id": "dc45dd3f-32db-4d60-aa4d-f79f5bcdb794",
+            "instance_id": "7c7e7338-b322-438a-8b53-f114a41cc305",
             "request_a": "REQ-0003",
             "request_b": "REQ-0004",
             "winner": "B",
@@ -63,8 +63,8 @@
             },
             "loser_code": "GATE_CONFLICT",
             "durations_ms": {
-              "A": 66.25,
-              "B": 57.58
+              "A": 58.88,
+              "B": 49.68
             },
             "replayed": {
               "A": false,
@@ -78,7 +78,7 @@
           },
           {
             "round": 3,
-            "instance_id": "3e5df176-fa4f-4f38-8b57-494d0ee3f217",
+            "instance_id": "14b23aed-0e30-4602-8f1a-f195622a07f1",
             "request_a": "REQ-0005",
             "request_b": "REQ-0006",
             "winner": "A",
@@ -89,8 +89,8 @@
             },
             "loser_code": "GATE_CONFLICT",
             "durations_ms": {
-              "A": 68.9,
-              "B": 78.23
+              "A": 53.44,
+              "B": 62.39
             },
             "replayed": {
               "A": false,
@@ -104,7 +104,7 @@
           },
           {
             "round": 4,
-            "instance_id": "0564610e-3eb3-4e99-93ff-a7df03600efc",
+            "instance_id": "7a831753-9c2b-4311-a029-b77c2ef2717a",
             "request_a": "REQ-0007",
             "request_b": "REQ-0008",
             "winner": "A",
@@ -115,8 +115,8 @@
             },
             "loser_code": "GATE_CONFLICT",
             "durations_ms": {
-              "A": 59.0,
-              "B": 68.85
+              "A": 42.83,
+              "B": 52.31
             },
             "replayed": {
               "A": false,
@@ -130,7 +130,7 @@
           },
           {
             "round": 5,
-            "instance_id": "6796d20b-f4f4-45f3-9712-dadfc3e5a792",
+            "instance_id": "96085f28-e7ab-482f-be70-4dcea215f70c",
             "request_a": "REQ-0009",
             "request_b": "REQ-0010",
             "winner": "B",
@@ -141,8 +141,8 @@
             },
             "loser_code": "GATE_CONFLICT",
             "durations_ms": {
-              "A": 54.56,
-              "B": 47.76
+              "A": 46.04,
+              "B": 37.19
             },
             "replayed": {
               "A": false,
@@ -173,7 +173,7 @@
       "case_id": "C1-2",
       "name": "多明细禁止部分批准（整单回滚）",
       "passed": true,
-      "duration_ms": 3530.71,
+      "duration_ms": 3084.0,
       "observations": {
         "result": {
           "approval_status": 409,
@@ -199,10 +199,10 @@
       "case_id": "C1-3",
       "name": "同单内部同实例重叠明细整单拒绝（ISSUE-04）",
       "passed": true,
-      "duration_ms": 2471.09,
+      "duration_ms": 1955.09,
       "observations": {
         "result": {
-          "duplicate_line_id": "LINE-POC04-b079a1517a89",
+          "duplicate_line_id": "LINE-POC04-1c079439aa87",
           "request_line_count": 2,
           "approval_status": 409,
           "error_code": "GATE_AVAILABILITY",
@@ -219,7 +219,7 @@
       "case_id": "C1-4",
       "name": "同实例非重叠相邻档期并发批准",
       "passed": true,
-      "duration_ms": 3428.06,
+      "duration_ms": 3599.96,
       "observations": {
         "result": {
           "windows": {
@@ -237,8 +237,8 @@
             "B": 200
           },
           "durations_ms": {
-            "A": 57.3,
-            "B": 41.42
+            "A": 43.18,
+            "B": 61.2
           },
           "valid_reservations": 2,
           "request_statuses": {
@@ -255,7 +255,7 @@
       "case_id": "C1-5",
       "name": "同项目并发提交与生成列唯一索引直测（ADR-SDD-07）",
       "passed": true,
-      "duration_ms": 4168.12,
+      "duration_ms": 4352.98,
       "observations": {
         "concurrent_supplement": {
           "statuses": {
@@ -263,8 +263,8 @@
             "Y": 409
           },
           "durations_ms": {
-            "X": 49.25,
-            "Y": 56.14
+            "X": 53.61,
+            "Y": 55.91
           },
           "winner_request_id": "REQ-0017",
           "loser_code": "GATE_PENDING_REQUEST",
@@ -281,13 +281,13 @@
         },
         "generated_column_index": {
           "index_rows": [
-            "borrow_request\t0\tuq_request_project_pending\t1\tproject_id\tA\t16\tNULL\tNULL\t\tBTREE\t\t\tYES\tNULL",
-            "borrow_request\t0\tuq_request_project_pending\t2\tpending_slot\tA\t16\tNULL\tNULL\tYES\tBTREE\t\t\tYES\tNULL"
+            "borrow_request\t0\tuq_request_project_pending\t1\tproject_id\tA\t12\tNULL\tNULL\t\tBTREE\t\t\tYES\tNULL",
+            "borrow_request\t0\tuq_request_project_pending\t2\tpending_slot\tA\t12\tNULL\tNULL\tYES\tBTREE\t\t\tYES\tNULL"
           ],
           "pending_slot_column": "pending_slot\ttinyint\tYES\t\tNULL\tSTORED GENERATED"
         },
         "direct_insert": {
-          "attempted_request_id": "REQ-POC-DUP-71d71ff298",
+          "attempted_request_id": "REQ-POC-DUP-23bfd79478",
           "mysql_exit_code": 1,
           "mysql_error": "ERROR 1062 (23000) at line 1: Duplicate entry 'PRJ-0016-1' for key 'borrow_request.uq_request_project_pending'",
           "contains_1062": true,
