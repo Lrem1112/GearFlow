@@ -1,0 +1,170 @@
+{
+  "poc_id": "poc_02_idempotency_version",
+  "title": "PoC 2：幂等重放与过期版本控制",
+  "started_at": "2026-12-16T19:58:01+08:00",
+  "finished_at": "2026-12-16T19:58:15+08:00",
+  "environment": {
+    "base_url": "http://127.0.0.1:8080",
+    "compose_project": "gfpoc",
+    "python": "3.14.0",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "cwd": "D:\\study\\大三课程\\SAD\\GearFlow"
+  },
+  "summary": {
+    "total": 5,
+    "passed": 5,
+    "failed": 0,
+    "all_passed": true
+  },
+  "cases": [
+    {
+      "case_id": "C2-1",
+      "name": "核心工作流顺序重放（approve 打乱 JSON key 顺序）",
+      "passed": true,
+      "duration_ms": 2381.8,
+      "observations": {
+        "approve": {
+          "request_id": "REQ-0019",
+          "version": 2,
+          "first_status": 200,
+          "first_replayed": false,
+          "first_duration_ms": 57.5,
+          "replay_status": 200,
+          "replay_replayed": true,
+          "replay_duration_ms": 33.98,
+          "bodies_equal": true,
+          "db_reservations": 1
+        },
+        "checkout": {
+          "first_status": 204,
+          "first_replayed": false,
+          "first_duration_ms": 39.28,
+          "replay_status": 204,
+          "replay_replayed": true,
+          "replay_duration_ms": 23.73,
+          "db_checkout_records": 1
+        },
+        "inspect": {
+          "first_status": 204,
+          "first_replayed": false,
+          "first_duration_ms": 33.78,
+          "replay_status": 204,
+          "replay_replayed": true,
+          "replay_duration_ms": 27.85,
+          "db_inspection_records": 1,
+          "db_receive_records": 1
+        }
+      }
+    },
+    {
+      "case_id": "C2-2",
+      "name": "同键并发重放（approve 与 checkout）",
+      "passed": true,
+      "duration_ms": 2059.42,
+      "observations": {
+        "approve": {
+          "statuses": {
+            "A": 200,
+            "B": 200
+          },
+          "replayed": {
+            "A": true,
+            "B": false
+          },
+          "durations_ms": {
+            "A": 52.27,
+            "B": 51.42
+          },
+          "db_reservations": 1
+        },
+        "checkout": {
+          "statuses": {
+            "A": 204,
+            "B": 204
+          },
+          "replayed": {
+            "A": true,
+            "B": false
+          },
+          "durations_ms": {
+            "A": 50.67,
+            "B": 48.87
+          },
+          "db_checkout_records": 1
+        }
+      }
+    },
+    {
+      "case_id": "C2-3",
+      "name": "同键改参拦截",
+      "passed": true,
+      "duration_ms": 1409.15,
+      "observations": {
+        "result": {
+          "status": 409,
+          "error_code": "IDEMPOTENCY_CONFLICT",
+          "db_reservations": 1,
+          "request_status": "approved"
+        }
+      }
+    },
+    {
+      "case_id": "C2-4",
+      "name": "过期版本与已流转状态返回最新状态",
+      "passed": true,
+      "duration_ms": 3126.22,
+      "observations": {
+        "propose_change_stale": {
+          "old_version": 2,
+          "new_version": 3,
+          "approve_status": 409,
+          "approve_code": "CONFLICT_VERSION",
+          "reject_status": 409,
+          "reject_code": "CONFLICT_VERSION",
+          "current_version": 3,
+          "latest_request_version": 3,
+          "latest_line_status": "awaiting_confirmation",
+          "previous_instance_id": "e005f368-dc34-4e3a-8d3a-6491aad1f187",
+          "request_after": "pending_approval",
+          "line_after": "awaiting_confirmation"
+        },
+        "approved_then_stale": {
+          "old_version": 2,
+          "current_version": 3,
+          "reject_status": 409,
+          "reject_code": "BATCH_STATE_INVALID",
+          "approve_status": 409,
+          "approve_code": "BATCH_STATE_INVALID",
+          "latest_request_status": "approved",
+          "final_request_status": "approved",
+          "final_reservations": 1
+        }
+      }
+    },
+    {
+      "case_id": "C2-5",
+      "name": "权限降级与账号停用后旧幂等键重放拦截（§4.5.3）",
+      "passed": true,
+      "duration_ms": 2306.37,
+      "observations": {
+        "result": {
+          "normal_replay_status": 200,
+          "normal_replay_header": "true",
+          "normal_replay_duration_ms": 25.91,
+          "demoted_status": 403,
+          "demoted_code": "FORBIDDEN",
+          "demoted_duration_ms": 17.06,
+          "disabled_status": 403,
+          "disabled_code": "AUTH_ACCOUNT_DISABLED",
+          "disabled_duration_ms": 20.72,
+          "cached_result_leaked": false,
+          "db_user_state": [
+            "member",
+            "0"
+          ],
+          "db_reservations": 1
+        }
+      }
+    }
+  ]
+}

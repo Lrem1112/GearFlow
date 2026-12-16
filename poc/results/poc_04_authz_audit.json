@@ -1,0 +1,327 @@
+{
+  "poc_id": "poc_04_authz_audit",
+  "title": "PoC 4：权限边界与审计追加修订",
+  "started_at": "2026-12-16T19:58:50+08:00",
+  "finished_at": "2026-12-16T19:59:19+08:00",
+  "environment": {
+    "base_url": "http://127.0.0.1:8080",
+    "compose_project": "gfpoc",
+    "python": "3.14.0",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "cwd": "D:\\study\\大三课程\\SAD\\GearFlow"
+  },
+  "summary": {
+    "total": 4,
+    "passed": 4,
+    "failed": 0,
+    "all_passed": true
+  },
+  "cases": [
+    {
+      "case_id": "C4-1",
+      "name": "双维度权限矩阵",
+      "passed": true,
+      "duration_ms": 7914.72,
+      "observations": {
+        "system_admin": {
+          "create_project": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "designated_as_lead": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "review": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "approve": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "checkout": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "create_asset": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "create_account": {
+            "status": 201,
+            "account": "pocadm670fb6",
+            "system_role": "member"
+          }
+        },
+        "nonmember_member": {
+          "project_detail": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "submit": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "modify": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "confirm_reallocation": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "declare_return": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          }
+        },
+        "project_lead_member": {
+          "review": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "approve": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "checkout": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "receive": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "inspect": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "create_asset": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          }
+        },
+        "unchanged_state": {
+          "pending_request_status": "pending_approval",
+          "pending_request_version": 2,
+          "pending_line_review_result": "unreviewed",
+          "ready_line_status": "awaiting_inspection"
+        }
+      }
+    },
+    {
+      "case_id": "C4-2",
+      "name": "BR-10 审批回避全入口实证",
+      "passed": true,
+      "duration_ms": 4464.7,
+      "observations": {
+        "pre_approval_attempts": {
+          "review": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "batch_review": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "propose_change": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "approve": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "reject": {
+            "status": 403,
+            "code": "FORBIDDEN"
+          },
+          "request_status": "pending_approval",
+          "request_version": 2,
+          "line_review_result": "unreviewed"
+        },
+        "manager_b_completion": {
+          "review_passed": true,
+          "approval_status": 200,
+          "checkout_status": 204
+        },
+        "post_checkout_swap_attempt": {
+          "status": 403,
+          "code": "FORBIDDEN",
+          "nonmanager_status": 403,
+          "nonmanager_code": "FORBIDDEN",
+          "asset_command_rows_lead": 0,
+          "asset_command_rows_nonmanager": 0,
+          "emergency_swap_rows": 0,
+          "receive_rows": 0,
+          "line_status": "checked_out",
+          "asset_physical_status": "in_use"
+        }
+      }
+    },
+    {
+      "case_id": "C4-3",
+      "name": "历史验收追加修订不覆盖原结论且不影响后续借用",
+      "passed": true,
+      "duration_ms": 10127.22,
+      "observations": {
+        "ins_v1": {
+          "inspection_id": "INS-0004",
+          "result": "abnormal",
+          "version": 1,
+          "note": "PoC original damage conclusion",
+          "damage": {
+            "severity": "minor",
+            "damage_id": "DMG-0002",
+            "created_at": "2026-12-16T19:59:08.492+08:00",
+            "description": "PoC original damage conclusion",
+            "responsibility_kind": "no_fault",
+            "responsible_user_id": null
+          },
+          "evidence_ids": [
+            "cbccbec9-a562-46dd-bca6-6e9bcf9c1e39"
+          ]
+        },
+        "wrong_version_amend": {
+          "status": 409,
+          "code": "CONFLICT_VERSION",
+          "current_version": 1
+        },
+        "invalid_amend_checks": {
+          "non_string_responsible_user_id": {
+            "status": 400,
+            "code": "FORM_INVALID"
+          },
+          "user_empty_responsible_user_id": {
+            "status": 422,
+            "code": "GATE_RESPONSIBILITY_REQUIRED"
+          },
+          "invalid_responsibility_kind": {
+            "status": 422,
+            "code": "GATE_RESPONSIBILITY_REQUIRED"
+          }
+        },
+        "ins_v2": {
+          "inspection_id": "INS-0005",
+          "version": 2,
+          "is_current": true,
+          "previous_inspection_id": "INS-0004",
+          "result": "abnormal",
+          "damage_severity": "minor",
+          "evidence_ids": [
+            "cbccbec9-a562-46dd-bca6-6e9bcf9c1e39",
+            "63cb8e18-e89f-4681-93d6-4d799a38d3ab"
+          ],
+          "supplement_evidence_ids": [
+            "63cb8e18-e89f-4681-93d6-4d799a38d3ab"
+          ],
+          "note": "PoC amendment note v2",
+          "amend_reason": "PoC supplement: add a second close-up"
+        },
+        "immutability": {
+          "ins_v1_is_current": false,
+          "ins_v1_note_unchanged": true,
+          "ins_v1_damage_unchanged": true,
+          "ins_v1_evidence_unchanged": true,
+          "second_amend_v1_status": 404,
+          "second_amend_v1_code": "NOT_FOUND"
+        },
+        "q_invariant": {
+          "before_amend": {
+            "asset": {
+              "physical_status": "in_use",
+              "version": "6"
+            },
+            "line": {
+              "line_status": "checked_out",
+              "review_result": "passed",
+              "lead_confirmation": "not_applicable",
+              "revision": "1"
+            },
+            "reservation": {
+              "reservation_id": "RES-0029",
+              "status": "checked_out",
+              "planned_start": "2026-12-16",
+              "planned_end": "2026-12-19"
+            }
+          },
+          "after_amend": {
+            "asset": {
+              "physical_status": "in_use",
+              "version": "6"
+            },
+            "line": {
+              "line_status": "checked_out",
+              "review_result": "passed",
+              "lead_confirmation": "not_applicable",
+              "revision": "1"
+            },
+            "reservation": {
+              "reservation_id": "RES-0029",
+              "status": "checked_out",
+              "planned_start": "2026-12-16",
+              "planned_end": "2026-12-19"
+            }
+          },
+          "final": {
+            "project": {
+              "request_status": "completed",
+              "version": "3",
+              "approved_by": "7dc546fb-6956-4007-8154-7d2ad1a639c1",
+              "reject_reason": "NULL"
+            },
+            "asset": {
+              "physical_status": "available",
+              "version": "8"
+            },
+            "line": {
+              "line_status": "inspected",
+              "review_result": "passed",
+              "lead_confirmation": "not_applicable",
+              "revision": "1"
+            },
+            "reservation": {
+              "reservation_id": "RES-0029",
+              "status": "released",
+              "planned_start": "2026-12-16",
+              "planned_end": "2026-12-19"
+            },
+            "project_status": "completed"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "C4-4",
+      "name": "审计留痕与敏感信息防泄露",
+      "passed": true,
+      "duration_ms": 2634.1,
+      "observations": {
+        "audit_action_counts": {
+          "create_project": 37,
+          "submit": 36,
+          "record_review": 37,
+          "approve": 26,
+          "checkout": 12,
+          "receive": 7,
+          "inspect": 5,
+          "amend_inspection": 1,
+          "create_account": 1
+        },
+        "all_actions_present": true,
+        "sensitive_leak_counts": {
+          "audit_payload_secret_0": 0,
+          "command_result_secret_0": 0,
+          "audit_payload_secret_1": 0,
+          "command_result_secret_1": 0,
+          "audit_payload_password_keys": 0,
+          "command_result_password_keys": 0,
+          "command_result_initial_password_text": 0,
+          "command_result_password_hash_text": 0
+        },
+        "secrets_checked": 2
+      }
+    }
+  ]
+}

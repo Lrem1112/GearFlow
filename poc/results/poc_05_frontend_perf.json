@@ -1,0 +1,508 @@
+{
+  "poc_id": "poc_05_frontend_perf",
+  "title": "PoC 5：Playwright 首屏加载基线（P1/P2/P6）",
+  "started_at": "2026-12-16T20:02:21+08:00",
+  "finished_at": "2026-12-16T20:02:43+08:00",
+  "environment": {
+    "base_url": "http://127.0.0.1:8080",
+    "node": "v22.20.0",
+    "playwright": "1.65.1",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "reduced_motion": "reduce",
+    "login_account": "manager",
+    "sampling_n_per_page": 10,
+    "target_p95_ms": 2000,
+    "scale_b": {
+      "assets": 80,
+      "projects": 43,
+      "reservations": 20,
+      "asset_status": {
+        "available": 76,
+        "in_use": 1,
+        "awaiting_inspection": 1,
+        "under_repair": 1,
+        "retired": 1
+      },
+      "project_status": {
+        "draft": 4,
+        "pending_approval": 19,
+        "active": 5,
+        "completed": 15
+      },
+      "reservation_status": {
+        "valid": 2,
+        "checked_out": 2,
+        "released": 16
+      },
+      "membership_seed": {
+        "manager_user_id": "b98dfae1-f701-4b55-8a10-535ccf602457",
+        "rows_before": 3,
+        "rows_after": 59,
+        "participant_rows_added": 56,
+        "purpose": "P1/P6 full scale-B project aggregation without expected 403 console noise"
+      },
+      "source": "poc/results/poc_05_deploy_recovery_perf.json#C5-3.scale_b.data_before"
+    },
+    "login_console_errors": [
+      "console: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    ]
+  },
+  "pages": [
+    {
+      "code": "P1",
+      "label": "管理员总览",
+      "route": "/admin/dashboard",
+      "ready_selector": "[data-screen=\"P1\"][data-ready=\"true\"]",
+      "data_selector": ".status-donut__total",
+      "data_kind": "asset-total",
+      "n": 10,
+      "runs": [
+        {
+          "run": 1,
+          "domContentLoadedMs": 47.3,
+          "loadEventEndMs": 47.7,
+          "appReadyMs": 973,
+          "responseEndMs": 2.5,
+          "transferSize": 808,
+          "dataCount": 1,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 2,
+          "domContentLoadedMs": 41.2,
+          "loadEventEndMs": 41.7,
+          "appReadyMs": 922.4,
+          "responseEndMs": 2.1,
+          "transferSize": 808,
+          "dataCount": 1,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 3,
+          "domContentLoadedMs": 36.7,
+          "loadEventEndMs": 36.9,
+          "appReadyMs": 896.2,
+          "responseEndMs": 2,
+          "transferSize": 808,
+          "dataCount": 1,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 4,
+          "domContentLoadedMs": 37.1,
+          "loadEventEndMs": 37.5,
+          "appReadyMs": 920.5,
+          "responseEndMs": 2.1,
+          "transferSize": 808,
+          "dataCount": 1,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 5,
+          "domContentLoadedMs": 39.1,
+          "loadEventEndMs": 39.5,
+          "appReadyMs": 428.4,
+          "responseEndMs": 1.8,
+          "transferSize": 808,
+          "dataCount": 1,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 6,
+          "domContentLoadedMs": 37.5,
+          "loadEventEndMs": 37.8,
+          "appReadyMs": 438.7,
+          "responseEndMs": 2.1,
+          "transferSize": 808,
+          "dataCount": 1,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 7,
+          "domContentLoadedMs": 39.1,
+          "loadEventEndMs": 39.4,
+          "appReadyMs": 919.7,
+          "responseEndMs": 2,
+          "transferSize": 808,
+          "dataCount": 1,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 8,
+          "domContentLoadedMs": 35.4,
+          "loadEventEndMs": 35.7,
+          "appReadyMs": 411.1,
+          "responseEndMs": 1.8,
+          "transferSize": 808,
+          "dataCount": 1,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 9,
+          "domContentLoadedMs": 35.4,
+          "loadEventEndMs": 35.7,
+          "appReadyMs": 476.9,
+          "responseEndMs": 1.8,
+          "transferSize": 808,
+          "dataCount": 1,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 10,
+          "domContentLoadedMs": 39.1,
+          "loadEventEndMs": 39.3,
+          "appReadyMs": 902.8,
+          "responseEndMs": 2.2,
+          "transferSize": 808,
+          "dataCount": 1,
+          "console_errors": [],
+          "page_errors": []
+        }
+      ],
+      "errors": [],
+      "domContentLoaded": {
+        "n": 10,
+        "min_ms": 35.4,
+        "p50_ms": 38.3,
+        "p95_ms": 44.56,
+        "max_ms": 47.3,
+        "avg_ms": 38.79
+      },
+      "loadEventEnd": {
+        "n": 10,
+        "min_ms": 35.7,
+        "p50_ms": 38.55,
+        "p95_ms": 45,
+        "max_ms": 47.7,
+        "avg_ms": 39.12
+      },
+      "appReady": {
+        "n": 10,
+        "min_ms": 411.1,
+        "p50_ms": 899.5,
+        "p95_ms": 950.23,
+        "max_ms": 973,
+        "avg_ms": 728.97
+      },
+      "target_ms": 2000,
+      "meets_target": true,
+      "passed": true
+    },
+    {
+      "code": "P2",
+      "label": "设备台账",
+      "route": "/admin/assets",
+      "ready_selector": "[data-screen=\"P2\"][data-ready=\"true\"]",
+      "data_selector": ".assets__table tbody tr",
+      "data_kind": "asset-rows",
+      "n": 10,
+      "runs": [
+        {
+          "run": 1,
+          "domContentLoadedMs": 35.6,
+          "loadEventEndMs": 36,
+          "appReadyMs": 227.9,
+          "responseEndMs": 1.9,
+          "transferSize": 808,
+          "dataCount": 80,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 2,
+          "domContentLoadedMs": 40.5,
+          "loadEventEndMs": 41,
+          "appReadyMs": 206.1,
+          "responseEndMs": 2.3,
+          "transferSize": 808,
+          "dataCount": 80,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 3,
+          "domContentLoadedMs": 35.3,
+          "loadEventEndMs": 35.8,
+          "appReadyMs": 212.1,
+          "responseEndMs": 2,
+          "transferSize": 808,
+          "dataCount": 80,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 4,
+          "domContentLoadedMs": 36.1,
+          "loadEventEndMs": 36.4,
+          "appReadyMs": 211.7,
+          "responseEndMs": 2,
+          "transferSize": 808,
+          "dataCount": 80,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 5,
+          "domContentLoadedMs": 35.1,
+          "loadEventEndMs": 35.4,
+          "appReadyMs": 212.7,
+          "responseEndMs": 2,
+          "transferSize": 808,
+          "dataCount": 80,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 6,
+          "domContentLoadedMs": 35.8,
+          "loadEventEndMs": 36.1,
+          "appReadyMs": 211.8,
+          "responseEndMs": 2.7,
+          "transferSize": 808,
+          "dataCount": 80,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 7,
+          "domContentLoadedMs": 36.7,
+          "loadEventEndMs": 37.1,
+          "appReadyMs": 212.2,
+          "responseEndMs": 2.1,
+          "transferSize": 808,
+          "dataCount": 80,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 8,
+          "domContentLoadedMs": 38.7,
+          "loadEventEndMs": 39,
+          "appReadyMs": 217.4,
+          "responseEndMs": 2,
+          "transferSize": 808,
+          "dataCount": 80,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 9,
+          "domContentLoadedMs": 36.5,
+          "loadEventEndMs": 36.7,
+          "appReadyMs": 212.5,
+          "responseEndMs": 2.1,
+          "transferSize": 808,
+          "dataCount": 80,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 10,
+          "domContentLoadedMs": 35.6,
+          "loadEventEndMs": 36.2,
+          "appReadyMs": 207.7,
+          "responseEndMs": 1.9,
+          "transferSize": 808,
+          "dataCount": 80,
+          "console_errors": [],
+          "page_errors": []
+        }
+      ],
+      "errors": [],
+      "domContentLoaded": {
+        "n": 10,
+        "min_ms": 35.1,
+        "p50_ms": 35.95,
+        "p95_ms": 39.69,
+        "max_ms": 40.5,
+        "avg_ms": 36.59
+      },
+      "loadEventEnd": {
+        "n": 10,
+        "min_ms": 35.4,
+        "p50_ms": 36.3,
+        "p95_ms": 40.1,
+        "max_ms": 41,
+        "avg_ms": 36.97
+      },
+      "appReady": {
+        "n": 10,
+        "min_ms": 206.1,
+        "p50_ms": 212.15,
+        "p95_ms": 223.18,
+        "max_ms": 227.9,
+        "avg_ms": 213.21
+      },
+      "target_ms": 2000,
+      "meets_target": true,
+      "passed": true
+    },
+    {
+      "code": "P6",
+      "label": "项目列表",
+      "route": "/projects",
+      "ready_selector": "[data-screen=\"P6\"][data-ready=\"true\"]",
+      "data_selector": ".p6__items .item",
+      "data_kind": "project-items",
+      "n": 10,
+      "runs": [
+        {
+          "run": 1,
+          "domContentLoadedMs": 41.3,
+          "loadEventEndMs": 41.7,
+          "appReadyMs": 906.2,
+          "responseEndMs": 2,
+          "transferSize": 808,
+          "dataCount": 59,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 2,
+          "domContentLoadedMs": 39.2,
+          "loadEventEndMs": 39.5,
+          "appReadyMs": 898.6,
+          "responseEndMs": 1.9,
+          "transferSize": 808,
+          "dataCount": 59,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 3,
+          "domContentLoadedMs": 36.9,
+          "loadEventEndMs": 37.1,
+          "appReadyMs": 902.5,
+          "responseEndMs": 2,
+          "transferSize": 808,
+          "dataCount": 59,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 4,
+          "domContentLoadedMs": 37.9,
+          "loadEventEndMs": 38.2,
+          "appReadyMs": 923.1,
+          "responseEndMs": 1.7,
+          "transferSize": 808,
+          "dataCount": 59,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 5,
+          "domContentLoadedMs": 48.9,
+          "loadEventEndMs": 49.3,
+          "appReadyMs": 918,
+          "responseEndMs": 2.2,
+          "transferSize": 808,
+          "dataCount": 59,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 6,
+          "domContentLoadedMs": 27.2,
+          "loadEventEndMs": 27.4,
+          "appReadyMs": 360.1,
+          "responseEndMs": 1.9,
+          "transferSize": 808,
+          "dataCount": 59,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 7,
+          "domContentLoadedMs": 27.6,
+          "loadEventEndMs": 27.8,
+          "appReadyMs": 378.1,
+          "responseEndMs": 1.9,
+          "transferSize": 808,
+          "dataCount": 59,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 8,
+          "domContentLoadedMs": 27.6,
+          "loadEventEndMs": 27.9,
+          "appReadyMs": 875.3,
+          "responseEndMs": 1.9,
+          "transferSize": 808,
+          "dataCount": 59,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 9,
+          "domContentLoadedMs": 26.6,
+          "loadEventEndMs": 26.9,
+          "appReadyMs": 379.6,
+          "responseEndMs": 1.7,
+          "transferSize": 808,
+          "dataCount": 59,
+          "console_errors": [],
+          "page_errors": []
+        },
+        {
+          "run": 10,
+          "domContentLoadedMs": 36,
+          "loadEventEndMs": 36.3,
+          "appReadyMs": 902.2,
+          "responseEndMs": 2,
+          "transferSize": 808,
+          "dataCount": 59,
+          "console_errors": [],
+          "page_errors": []
+        }
+      ],
+      "errors": [],
+      "domContentLoaded": {
+        "n": 10,
+        "min_ms": 26.6,
+        "p50_ms": 36.45,
+        "p95_ms": 45.48,
+        "max_ms": 48.9,
+        "avg_ms": 34.92
+      },
+      "loadEventEnd": {
+        "n": 10,
+        "min_ms": 26.9,
+        "p50_ms": 36.7,
+        "p95_ms": 45.88,
+        "max_ms": 49.3,
+        "avg_ms": 35.21
+      },
+      "appReady": {
+        "n": 10,
+        "min_ms": 360.1,
+        "p50_ms": 900.4,
+        "p95_ms": 920.81,
+        "max_ms": 923.1,
+        "avg_ms": 744.37
+      },
+      "target_ms": 2000,
+      "meets_target": true,
+      "passed": true
+    }
+  ],
+  "summary": {
+    "total_pages": 3,
+    "passed_pages": 3,
+    "failed_pages": 0,
+    "all_passed": true
+  }
+}
