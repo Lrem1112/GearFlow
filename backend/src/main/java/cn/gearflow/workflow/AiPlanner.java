@@ -11,6 +11,12 @@ import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -30,6 +36,10 @@ class AiPlanner {
     static final Set<String> CATEGORIES = Set.of("CAM", "LEN", "LGT", "AUD", "SUP", "BAT", "DAT");
     static final String DEFAULT_REASON = "AI 建议，请人工核对";
     static final int MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+    // Reasoning-capable models (e.g. deepseek-flash) spend tokens on reasoning_content
+    // before the JSON answer; 900 truncated them and returned finish_reason=length.
+    static final int MAX_TOKENS = 4096;
+    private static final ExecutorService BODY_READERS = Executors.newVirtualThreadPerTaskExecutor();
 
     private static final String SYSTEM_PROMPT = String.join("\n",
         "你是 GearFlow 器材借用系统的器材清单建议助手。根据用户的拍摄描述，从给定的器材类型目录中推荐需要的器材类型与数量。",
@@ -58,11 +68,12 @@ class AiPlanner {
     List<Map<String,Object>> suggest(String description, List<Map<String,Object>> types,
                                      String apiKey, URI endpoint, String model) {
         HttpRequest request = buildRequest(description, types, apiKey, endpoint, model);
+        long startedNanos = System.nanoTime();
         HttpResponse<InputStream> response;
         try {
             response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
         } catch (HttpTimeoutException e) {
-            throw new PlanFailure("timeout", null, "AI 服务响应超时，已降级为本地目录推荐，请人工核对");
+            throw timeoutFailure();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new PlanFailure("error", null, "AI 服务暂不可用，已降级为本地目录推荐，请人工核对");
@@ -70,18 +81,8 @@ class AiPlanner {
             throw new PlanFailure("error", null, "AI 服务暂不可用，已降级为本地目录推荐，请人工核对");
         }
         int status = response.statusCode();
-        String body;
-        try (InputStream in = response.body()) {
-            byte[] bytes = in.readNBytes(MAX_RESPONSE_BYTES + 1);
-            if (bytes.length > MAX_RESPONSE_BYTES) {
-                throw new PlanFailure("error", status, "AI 服务响应过大，已降级为本地目录推荐，请人工核对");
-            }
-            body = new String(bytes, StandardCharsets.UTF_8);
-        } catch (PlanFailure e) {
-            throw e;
-        } catch (IOException e) {
-            throw new PlanFailure("error", status, "AI 服务暂不可用，已降级为本地目录推荐，请人工核对");
-        }
+        byte[] bytes = readBody(response.body(), status, startedNanos + timeout.toNanos());
+        String body = new String(bytes, StandardCharsets.UTF_8);
         if (status < 200 || status >= 300) {
             throw new PlanFailure("error", status, "AI 服务暂不可用，已降级为本地目录推荐，请人工核对");
         }
@@ -140,7 +141,7 @@ class AiPlanner {
         Map<String,Object> payload = new LinkedHashMap<>();
         payload.put("model", model);
         payload.put("temperature", 0.2);
-        payload.put("max_tokens", 900);
+        payload.put("max_tokens", MAX_TOKENS);
         payload.put("stream", false);
         payload.put("response_format", Map.of("type", "json_object"));
         payload.put("messages", List.of(system, user));
@@ -151,6 +152,53 @@ class AiPlanner {
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
             .build();
+    }
+
+    /**
+     * Reads the body under the total request budget. HttpRequest.timeout only covers
+     * the exchange up to response headers; DeepSeek official API sends chunked headers
+     * early and streams the body later, so the body read is bounded separately. The
+     * reader owns and closes its stream, keeping timed-out callers from blocking.
+     */
+    private byte[] readBody(InputStream in, int status, long deadlineNanos) {
+        Future<byte[]> future = BODY_READERS.submit(() -> {
+            try {
+                return in.readNBytes(MAX_RESPONSE_BYTES + 1);
+            } finally {
+                try {
+                    in.close();
+                } catch (IOException ignored) {
+                    // best-effort cleanup once the provider finishes or the stream breaks
+                }
+            }
+        });
+        try {
+            long remaining = deadlineNanos - System.nanoTime();
+            if (remaining <= 0) {
+                future.cancel(true);
+                throw timeoutFailure();
+            }
+            byte[] bytes = future.get(remaining, TimeUnit.NANOSECONDS);
+            if (bytes.length > MAX_RESPONSE_BYTES) {
+                throw new PlanFailure("error", status, "AI 服务响应过大，已降级为本地目录推荐，请人工核对");
+            }
+            return bytes;
+        } catch (TimeoutException e) {
+            future.cancel(true);
+            throw timeoutFailure();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            future.cancel(true);
+            throw new PlanFailure("error", null, "AI 服务暂不可用，已降级为本地目录推荐，请人工核对");
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof PlanFailure failure) throw failure;
+            throw new PlanFailure("error", status, "AI 服务暂不可用，已降级为本地目录推荐，请人工核对");
+        }
+    }
+
+    private static PlanFailure timeoutFailure() {
+        return new PlanFailure("timeout", null, "AI 服务响应超时，已降级为本地目录推荐，请人工核对");
     }
 
     /** Extract the JSON object from a message that may still carry a Markdown fence or prose. */

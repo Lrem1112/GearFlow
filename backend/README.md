@@ -72,6 +72,8 @@ docker compose exec db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -ugearflow gearf
 | `AI_CONNECT_TIMEOUT_SECONDS` | `5` | 连接超时（1–15 秒） |
 
 - 发送给模型的只有拍摄描述与器材类型目录的最小字段（`type_id`、`category_code`、`name`、`model`），不含项目名、账号、规格等其他数据。
+- `HttpRequest.timeout` 只覆盖到响应头返回；响应体读取在虚拟线程中按同一 `AI_TIMEOUT_SECONDS` 剩余预算限时，覆盖 DeepSeek 官方接口提前返回 chunked 响应头、随后才流式输出响应体的场景。
+- `max_tokens` 固定为 4096，为 `deepseek-flash` 等推理型模型的 `reasoning_content` 预留预算，避免 `finish_reason=length` 截断 JSON。
 - 模型输出在服务端按 `equipment_type` 校验：目录外型号 `matched=false`（前端不可一键采纳），命中的 `LEN`/`BAT` 相对首个命中 `CAM` 用 `Catalog.compare` 计算 `compatibility`，`suggestion_id` 由服务端重编号。降级规划器同样保留 `compatibility="unknown"`，与 LLM 路径保持一致的「未知兼容性禁止一键采纳」门禁。
 - 调用失败（无 key / 超时 / 网络异常 / 非 2xx / 输出无法解析）不会阻塞手动选型：无 key 直接 400 `AI_KEY_REQUIRED`，其余失败回退到确定性目录规划器并返回 `degraded=true` 与中文 `degrade_reason`，不自动重试；失败的调用同样计入每日配额。
 - 每日配额在短事务内原子检查并预留（`account` 行锁串行化同一账号的并发请求），外部调用前先写入 `pending`、调用后兜底更新结果，避免并发突破额度或残留 `pending`。`HttpClient` 为应用级单例，单次响应体读取上限 2 MB。

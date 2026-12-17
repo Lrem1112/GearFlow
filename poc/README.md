@@ -1,6 +1,6 @@
 # GearFlow PoC 实证套件
 
-本目录用于 GearFlow Assignment 3（Part III）的 5 项非 AI 核心架构设计概念验证（PoC）：并发与约束、幂等与版本、交接留证、权限审计、部署隔离/重启恢复、31 台与 80 台设备性能基线，以及 Playwright 首屏加载。所有脚本只使用 Python 3 标准库；前端测量复用 `frontend/node_modules` 中已安装的 Playwright，不新增 npm 依赖。
+本目录用于 GearFlow Assignment 3（Part III）的 5 项非 AI 核心架构设计概念验证（PoC）：并发与约束、幂等与版本、交接留证、权限审计、部署隔离/重启恢复、31 台与 80 台设备性能基线，以及 Playwright 首屏加载；可选 PoC 6 在设置 `AI_API_KEY` 后实测 AI 建议网关（DeepSeek BYOK）的延迟、超时、配额并发、异常降级与密钥/提示词边界。所有脚本只使用 Python 3 标准库；前端测量复用 `frontend/node_modules` 中已安装的 Playwright，不新增 npm 依赖。
 
 ## 目录结构
 
@@ -12,6 +12,7 @@ poc/
 ├─ poc_03_handover_evidence.py       # PoC 3：交接/证据解耦、异常验收 422、图片鉴权
 ├─ poc_04_authz_audit.py             # PoC 4：权限矩阵、BR-10、验收追加修订
 ├─ poc_05_deploy_recovery_perf.py    # PoC 5：部署隔离、重启恢复、性能与锁等待
+├─ poc_06_ai_gateway.py              # PoC 6：AI 网关延迟、超时、配额并发、降级与密钥/提示词边界（需 AI_API_KEY）
 ├─ measure_frontend_fcp.mjs          # Playwright：P1/P2/P6 首屏加载
 ├─ run_all.py                        # 一键运行 + JSON 驱动的 POC_REPORT.md 生成
 ├─ report_metadata.json              # 缺陷修复记录、未纳入项、边界观察（报告文本数据源）
@@ -22,6 +23,7 @@ poc/
    ├─ poc_04_authz_audit.json
    ├─ poc_05_deploy_recovery_perf.json
    ├─ poc_05_frontend_perf.json
+   ├─ poc_06_ai_gateway.json
    └─ POC_REPORT.md
 ```
 
@@ -34,7 +36,8 @@ poc/
 5. 当前 shell 设置以下环境变量（不要在仓库中创建或提交 `.env`）：
    - `DB_PASSWORD`：MySQL 业务账号密码。
    - `BOOTSTRAP_PASSWORD`：空库首次启动时 `manager` 的初始密码。
-   - 可选：`GF_POC_BASE_URL`（默认 `http://127.0.0.1:8080`）、`APP_PORT`（默认 `8080`）。
+   - 可选：`AI_API_KEY`：独立测试用的 DeepSeek API Key（BYOK，仅用于 PoC 6 的请求体；未设置时 `run_all.py` 跳过 PoC 6，结果报告不包含 AI 章节）。不要把它写入 `.env`、脚本或结果文件。
+   - 可选：`GF_POC_BASE_URL`（默认 `http://127.0.0.1:8080`）、`APP_PORT`（默认 `8080`）；如使用自定义兼容 OpenAI 网关，再设置 `AI_BASE_URL`、`AI_MODEL`、`AI_ALLOWED_HOSTS`（须为 HTTPS 且列入白名单）。
 6. 端口 `127.0.0.1:8080` 未被其它进程占用。PoC 只操作 Compose 项目 `gfpoc`，不会触碰其它栈。
 
 PowerShell 示例（把占位值替换为本地随机密码，命令历史中也不要保留真实密码）：
@@ -43,6 +46,7 @@ PowerShell 示例（把占位值替换为本地随机密码，命令历史中也
 $env:DB_PASSWORD = "replace-with-a-local-random-password"
 $env:BOOTSTRAP_PASSWORD = "replace-with-another-local-random-password"
 $env:GF_POC_BASE_URL = "http://127.0.0.1:8080"
+$env:AI_API_KEY = "sk-your-dedicated-test-key"   # 仅跑 PoC 6 时需要
 ```
 
 ## 一键运行（推荐）
@@ -61,8 +65,9 @@ python poc/run_all.py
 4. 在 PoC 4 后重置一次 `gfpoc` 卷，使 PoC 5 从干净数据建立 **31 台 / 80 台** 基线；
 5. 运行 `poc_05`；
 6. 在规模 B 数据仍就绪时运行 `node poc/measure_frontend_fcp.mjs`；
-7. 从全部 JSON 生成 `poc/results/POC_REPORT.md`；
-8. 最后执行 `docker compose -p gfpoc down -v --remove-orphans` 清理容器、网络与卷。
+7. 若设置了 `AI_API_KEY`，运行 `poc_06_ai_gateway.py`（真实 DeepSeek 延迟采样、提示词注入边界、配额并发、超时降级与全库/日志零泄露扫描；超时用例会临时重建 backend 并在结束后恢复超时配置）；
+8. 从全部 JSON 生成 `poc/results/POC_REPORT.md`；
+9. 最后执行 `docker compose -p gfpoc down -v --remove-orphans` 清理容器、网络与卷。
 
 复用当前正在运行的 `gfpoc`（不自动启动/清理）：
 
@@ -119,11 +124,13 @@ docker compose -p gfpoc down -v
 | `poc/results/poc_04_authz_audit.json` | 双维度权限矩阵、BR-10 回避、验收 v1→v2 修订链、审计敏感信息扫描 |
 | `poc/results/poc_05_deploy_recovery_perf.json` | C5-1 隔离/分流、C5-2 重建/重启与 SHA-256、C5-3 31 vs 80 性能与热点锁等待 |
 | `poc/results/poc_05_frontend_perf.json` | P1/P2/P6 各 N=10 的 DCL / load / appReady 与 console/pageerror |
-| `poc/results/POC_REPORT.md` | 完全由上述 JSON + `report_metadata.json` 生成的汇总报告 |
+| `poc/results/poc_06_ai_gateway.json` | C6-0 配置、C6-1 20 次真实延迟与结构校验、C6-2 注入边界、C6-3 配额并发、C6-4 降级/权限/SSRF 矩阵、C6-5 超时降级、C6-6 零落库/零日志扫描 |
+| `poc/results/POC_REPORT.md` | 完全由上述 JSON + `report_metadata.json` 生成的汇总报告（未设置 `AI_API_KEY` 时不含 PoC 6） |
 
 ## 安全与清理
 
-- 结果 JSON/Markdown 只记录账号、状态、耗时、哈希等证据；`BOOTSTRAP_PASSWORD` / `DB_PASSWORD` 不会写入结果。`run_all.py --report-only` 及完整流程结束前都会扫描结果目录，发现真实密码即失败。
+- 结果 JSON/Markdown 只记录账号、状态、耗时、哈希等证据；`BOOTSTRAP_PASSWORD` / `DB_PASSWORD` / `AI_API_KEY` 不会写入结果。`run_all.py --report-only` 及完整流程结束前都会扫描结果目录，发现真实密钥即失败。
+- PoC 6 只把 `AI_API_KEY` 放进发往 `/api/ai/suggestions` 的请求体（BYOK），后端不持久化；脚本额外扫描 MySQL 全库 dump、backend + ingress 日志、容器环境变量与响应体，确认 Key 与注入 canary 命中均为 0，结果里只保存摘要哈希。
 - 所有测试容器、网络与卷都在 Compose 项目 `gfpoc` 下；默认流程结束会执行 `docker compose -p gfpoc down -v --remove-orphans`。
 - `--skip-compose` 不会自动清理，便于连续调试；调试结束请手动执行 `docker compose -p gfpoc down -v`。
 - PoC 5 的整栈重启只执行 `down` / `up -d`，**绝不带 `-v`**，以验证 MySQL 与私有卷持久化。

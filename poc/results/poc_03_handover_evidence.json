@@ -1,8 +1,8 @@
 {
   "poc_id": "poc_03_handover_evidence",
   "title": "PoC 3：交接与证据解耦",
-  "started_at": "2026-12-16T19:58:15+08:00",
-  "finished_at": "2026-12-16T19:58:50+08:00",
+  "started_at": "2026-12-16T23:26:57+08:00",
+  "finished_at": "2026-12-16T23:27:31+08:00",
   "environment": {
     "base_url": "http://127.0.0.1:8080",
     "compose_project": "gfpoc",
@@ -21,7 +21,7 @@
       "case_id": "C3-1",
       "name": "接收实物后图片上传失败不回滚接收事实",
       "passed": true,
-      "duration_ms": 7220.25,
+      "duration_ms": 7693.69,
       "observations": {
         "baseline": {
           "asset_evidence_rows": 26,
@@ -37,7 +37,7 @@
             "case": "text_disguised_png",
             "http_status": 400,
             "error_code": "FORM_INVALID",
-            "duration_ms": 41.54,
+            "duration_ms": 45.93,
             "evidence_rows": 26,
             "private_files": 26,
             "state": {
@@ -51,7 +51,7 @@
             "case": "truncated_png",
             "http_status": 400,
             "error_code": "FORM_INVALID",
-            "duration_ms": 41.87,
+            "duration_ms": 35.63,
             "evidence_rows": 26,
             "private_files": 26,
             "state": {
@@ -65,7 +65,7 @@
             "case": "oversize_5_2mb",
             "http_status": 413,
             "error_code": "PAYLOAD_TOO_LARGE",
-            "duration_ms": 88.03,
+            "duration_ms": 105.9,
             "evidence_rows": 26,
             "private_files": 26,
             "state": {
@@ -91,7 +91,7 @@
       "case_id": "C3-2",
       "name": "应急换机两阶段解耦不回滚",
       "passed": true,
-      "duration_ms": 9331.47,
+      "duration_ms": 9989.19,
       "observations": {
         "empty_proof": {
           "failure_status": 422,
@@ -148,7 +148,7 @@
       "case_id": "C3-3",
       "name": "异常验收全维度证据门禁",
       "passed": true,
-      "duration_ms": 13824.59,
+      "duration_ms": 11441.44,
       "observations": {
         "illegal_attempts": [
           {
@@ -248,64 +248,64 @@
       "case_id": "C3-4",
       "name": "私有图片鉴权矩阵",
       "passed": true,
-      "duration_ms": 3572.58,
+      "duration_ms": 3312.24,
       "observations": {
         "bound_photos": [
           {
             "label": "handover/manager",
             "status": 200,
             "code": null,
-            "duration_ms": 40.03,
+            "duration_ms": 39.68,
             "sha256": "6c80d8592a53eb1d659fec40b6106502f7b40acabbe58b496500a8a299d1485d"
           },
           {
             "label": "inspection/manager",
             "status": 200,
             "code": null,
-            "duration_ms": 37.43,
+            "duration_ms": 35.74,
             "sha256": "6c80d8592a53eb1d659fec40b6106502f7b40acabbe58b496500a8a299d1485d"
           },
           {
             "label": "handover/project_member",
             "status": 200,
             "code": null,
-            "duration_ms": 30.18,
+            "duration_ms": 30.22,
             "sha256": "6c80d8592a53eb1d659fec40b6106502f7b40acabbe58b496500a8a299d1485d"
           },
           {
             "label": "inspection/project_member",
             "status": 200,
             "code": null,
-            "duration_ms": 15.69,
+            "duration_ms": 31.77,
             "sha256": "6c80d8592a53eb1d659fec40b6106502f7b40acabbe58b496500a8a299d1485d"
           },
           {
             "label": "handover/nonmember",
             "status": 403,
             "code": "FORBIDDEN",
-            "duration_ms": 33.19,
-            "sha256": "ffc2cb2d970becbf9a96ef50bf5144ca883ec6d819f49288e8dbcfd99bfbb0b1"
+            "duration_ms": 35.17,
+            "sha256": "c717712a2092dace322291d65d0d7f410e60e7718b03fe6a6589ed83ce93305c"
           },
           {
             "label": "inspection/nonmember",
             "status": 403,
             "code": "FORBIDDEN",
-            "duration_ms": 31.35,
-            "sha256": "7bff8308082d1c3e98dd8db23c64b26097bef6a4bb0fd4b71f5c884af1bf9339"
+            "duration_ms": 17.27,
+            "sha256": "a9a095c7d16d1c4f31ad290cde2ed0cff55c7f3c4272bdaa39c452163035647f"
           },
           {
             "label": "handover/system_admin",
             "status": 403,
             "code": "FORBIDDEN",
-            "duration_ms": 30.01,
-            "sha256": "77b5f5d7ef8359d0ce35537ea55513fb4f34d8837f213a114361f988b09fccec"
+            "duration_ms": 25.88,
+            "sha256": "b07e55ac2148665240a9c60403a39931310f83291df687da54c67414c0f0bc4d"
           },
           {
             "label": "inspection/system_admin",
             "status": 403,
             "code": "FORBIDDEN",
-            "duration_ms": 30.2,
-            "sha256": "4c4ab2fa8f48050668f58831cca5388c0378a1703e7342acb1ef30d532ad524e"
+            "duration_ms": 32.14,
+            "sha256": "0a751351179e75ab127622906b38f2584e33073c58a7c07be35d0fc84c1405fe"
           }
         ],
         "unbound_photo": [
@@ -313,22 +313,22 @@
             "label": "unbound/uploader_within_24h",
             "status": 200,
             "code": null,
-            "duration_ms": 11.57,
+            "duration_ms": 23.83,
             "sha256": "5988dcd26a170b1b9fd992b10e4337255a8df83380d1153caa68f0edf93539ae"
           },
           {
             "label": "unbound/other_member_within_24h",
             "status": 403,
             "code": "FORBIDDEN",
-            "duration_ms": 27.15,
-            "sha256": "3ac1bc4209bfd6eba963ffab6c2681cfbf92a41024b392e8d007196ac992f20e"
+            "duration_ms": 34.64,
+            "sha256": "d8e9e91b1ecb55fde59f3a5603cfa9ccbcfb68605768f026d338f924088a5ece"
           },
           {
             "label": "unbound/uploader_after_25h",
             "status": 403,
             "code": "FORBIDDEN",
-            "duration_ms": 28.34,
-            "sha256": "0fa12c1bdce4dec76423f089df5d100487956b32db03b0293413b7257c6a909d"
+            "duration_ms": 36.98,
+            "sha256": "f79e9827243900aaa41989cb2a72df4cc851b0f3712354e8d3e3a536d206fe48"
           }
         ],
         "hashes": {

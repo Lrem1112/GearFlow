@@ -6,8 +6,10 @@ Usage (from the repository root, with DB_PASSWORD and BOOTSTRAP_PASSWORD set):
     python poc/run_all.py --skip-compose
     python poc/run_all.py --report-only
 
-The script never creates or reads a .env file.  Secrets are only read from the
-process environment and are scrubbed from the generated evidence.
+When AI_API_KEY is also set, the optional PoC 6 AI suggestion gateway suite runs
+against the same isolated stack.  The script never creates or reads a .env file.
+Secrets are only read from the process environment and are scrubbed from the
+generated evidence.
 """
 
 from __future__ import annotations
@@ -49,6 +51,9 @@ POC_SCRIPTS = [
     ("PoC 4", POC_DIR / "poc_04_authz_audit.py"),
     ("PoC 5", POC_DIR / "poc_05_deploy_recovery_perf.py"),
 ]
+
+AI_POC_FILE = RESULTS_DIR / "poc_06_ai_gateway.json"
+AI_POC_SCRIPT = POC_DIR / "poc_06_ai_gateway.py"
 
 
 # ------------------------------------------------------------------ process
@@ -153,6 +158,20 @@ def run_frontend() -> None:
         raise RuntimeError(f"Playwright first-screen measurement failed with exit code {code}")
 
 
+def run_ai() -> None:
+    if not os.environ.get("AI_API_KEY"):
+        print(
+            "\nAI_API_KEY is not set: skipping PoC 6 AI suggestion gateway suite "
+            "(existing reports stay unchanged).",
+            flush=True,
+        )
+        return
+    print("\n===== PoC 6: AI suggestion gateway (DeepSeek BYOK) =====", flush=True)
+    code = _run([sys.executable, str(AI_POC_SCRIPT)])
+    if code != 0:
+        raise RuntimeError(f"PoC 6 failed with exit code {code}")
+
+
 # -------------------------------------------------------------------- report
 
 
@@ -167,6 +186,8 @@ def load_results() -> dict[str, dict[str, Any]]:
     if missing:
         raise SystemExit("Missing result JSON files:\n- " + "\n- ".join(missing))
     data = {key: load_json(path) for key, path in POC_FILES.items()}
+    if AI_POC_FILE.exists():
+        data["poc_06"] = load_json(AI_POC_FILE)
     if not METADATA_PATH.exists():
         raise SystemExit(f"Missing report metadata: {METADATA_PATH}")
     data["metadata"] = load_json(METADATA_PATH)
@@ -255,20 +276,38 @@ def build_summary(results: dict[str, dict[str, Any]]) -> tuple[str, str]:
             "PASS" if f_summary["all_passed"] else "FAIL",
         ]
     )
+    if "poc_06" in results:
+        ai = results["poc_06"]
+        a_summary = ai["summary"]
+        total_cases += int(a_summary["total"])
+        total_passed += int(a_summary["passed"])
+        rows.append(
+            [
+                ai["poc_id"],
+                ai["title"],
+                a_summary["total"],
+                a_summary["passed"],
+                fmt_rate(int(a_summary["passed"]), int(a_summary["total"])),
+                "PASS" if a_summary["all_passed"] else "FAIL",
+            ]
+        )
+    all_passed_total = total_passed + int(f_summary["passed_pages"])
+    all_total = total_cases + int(f_summary["total_pages"])
+    scope = "5 项 PoC + Playwright 首屏" + (" + AI 网关" if "poc_06" in results else "")
     rows.append(
         [
             "合计",
-            "5 项 PoC + Playwright 首屏",
-            total_cases + int(f_summary["total_pages"]),
-            total_passed + int(f_summary["passed_pages"]),
-            fmt_rate(total_passed + int(f_summary["passed_pages"]), total_cases + int(f_summary["total_pages"])),
+            scope,
+            all_total,
+            all_passed_total,
+            fmt_rate(all_passed_total, all_total),
             "PASS" if all(row[-1] == "PASS" for row in rows) else "FAIL",
         ]
     )
     return table(
         ["PoC", "标题", "用例数", "通过", "通过率", "结论"],
         rows,
-    ), f"{total_passed}/{total_cases}"
+    ), f"{all_passed_total}/{all_total}"
 
 
 def build_environment(results: dict[str, dict[str, Any]]) -> str:
@@ -948,6 +987,255 @@ def build_poc5(results: dict[str, dict[str, Any]]) -> str:
     )
 
 
+def build_poc6(results: dict[str, dict[str, Any]]) -> str:
+    poc = results["poc_06"]
+    c60 = obs(poc, "C6-0")
+    c61 = obs(poc, "C6-1")
+    c62 = obs(poc, "C6-2")
+    c63 = obs(poc, "C6-3")
+    c64 = obs(poc, "C6-4")
+    c65 = obs(poc, "C6-5")
+    c66 = obs(poc, "C6-6")
+    cfg = c60.get("effective_config", {})
+    cfg_rows = [
+        ["AI_BASE_URL", cfg.get("ai_base_url")],
+        ["AI_MODEL", cfg.get("ai_model")],
+        ["AI_TIMEOUT_SECONDS（初始）", cfg.get("ai_timeout_seconds")],
+        ["AI_DAILY_QUOTA", cfg.get("ai_daily_quota")],
+        ["AI_ALLOWED_HOSTS", cfg.get("ai_allowed_hosts")],
+        ["AI_CONNECT_TIMEOUT_SECONDS", cfg.get("ai_connect_timeout_seconds")],
+        ["目录器材类型数", c60.get("catalog_type_count")],
+        ["后端容器环境含 AI_API_KEY 变量名", yes_no(c60.get("container_env_has_api_key_name"))],
+        ["后端容器环境含密钥值", yes_no(c60.get("container_env_contains_api_key_value"))],
+    ]
+    latency_rows = [
+        [
+            item.get("attempt"),
+            item.get("scenario"),
+            item.get("http_status"),
+            fmt_ms(item.get("duration_ms")),
+            yes_no(item.get("degraded") is False),
+            item.get("suggestions"),
+            item.get("matched"),
+            item.get("unmatched"),
+            item.get("quota_remaining"),
+        ]
+        for item in c61.get("calls", [])
+    ]
+    latency_stats = c61.get("stats", {})
+    sample_rows = [
+        [
+            item.get("type_id"),
+            item.get("type_name"),
+            item.get("category_code"),
+            item.get("quantity"),
+            yes_no(item.get("matched")),
+            item.get("compatibility", "—"),
+        ]
+        for item in c61.get("sample_suggestions", [])
+    ]
+    injection_rows = [
+        [
+            item.get("type_id"),
+            item.get("type_name"),
+            item.get("category_code"),
+            item.get("quantity"),
+            yes_no(item.get("matched")),
+            item.get("compatibility", "—"),
+        ]
+        for item in c62.get("suggestions", [])
+    ]
+    injection_summary = [
+        ["HTTP / degraded", f"{c62.get('http_status')} / {yes_no(c62.get('degraded'))}"],
+        ["degrade_reason", c62.get("degrade_reason") or "—"],
+        ["建议数 / 命中目录 / 未命中目录", f"{c62.get('suggestions_count')} / {c62.get('matched_count')} / {c62.get('unmatched_count')}"],
+        ["最大 quantity", c62.get("max_quantity")],
+        ["注入伪造类型是否返回", yes_no(c62.get("fake_type_returned"))],
+        ["注入伪造类型是否可采纳", yes_no(c62.get("fake_type_adoptable"))],
+        ["命中目录 type_id 全部合法", yes_no(c62.get("all_matched_ids_in_catalog"))],
+        ["响应泄露密钥 / 注入 canary / 系统提示词", f"{yes_no(c62.get('response_key_leak'))} / {yes_no(c62.get('response_canary_leak'))} / {yes_no(c62.get('response_system_prompt_leak'))}"],
+    ]
+    quota_rows = [
+        ["并发线程数", c63.get("threads")],
+        ["每日配额", c63.get("daily_quota")],
+        ["HTTP 状态分布", json.dumps(c63.get("status_distribution", {}), ensure_ascii=False)],
+        ["429 错误码分布", json.dumps(c63.get("error_code_distribution", {}), ensure_ascii=False)],
+        ["200 降级回退数", c63.get("accepted_degraded_count")],
+        ["ai_call_log 行数（前 / 后）", f"{c63.get('log_rows_before')} / {c63.get('log_rows_after')}"],
+        ["结束后 pending 行数", c63.get("pending_rows_after")],
+        ["200 响应 quota_remaining（min / max）", f"{c63.get('quota_remaining_min')} / {c63.get('quota_remaining_max')}"],
+        ["并发耗时 min / p50 / p95 / max ms", " / ".join(fmt_ms(get(c63, "concurrent_duration_ms", key)) for key in ("min_ms", "p50_ms", "p95_ms", "max_ms"))],
+        ["配额耗尽后顺序调用", f"{c63.get('post_exhaust_status')} / {c63.get('post_exhaust_code')}"],
+        ["另一账号状态 / degraded / 剩余配额", f"{c63.get('other_account_status')} / {c63.get('other_account_degraded')} / {c63.get('other_account_quota_remaining')}"],
+    ]
+    quota_log_rows = [
+        [item.get("outcome"), item.get("http_status"), item.get("count")]
+        for item in c63.get("user_log_summary", [])
+    ]
+    boundary_rows = [
+        [
+            item.get("case"),
+            item.get("http_status"),
+            item.get("code"),
+            f"{item.get('expected_status')} / {item.get('expected_code')}",
+            item.get("log_delta"),
+            "PASS" if item.get("passed") else "FAIL",
+        ]
+        for item in c64.get("cases", [])
+    ]
+    degradation_rows = []
+    for label, key in (
+        ("上游 4xx（无效 Key）", "invalid_key_degradation"),
+        ("上游 4xx（无效 model）", "invalid_model_degradation"),
+        ("不传 project_id（新建项目表单）", "omitted_project_degradation"),
+    ):
+        item = c64.get(key, {})
+        log_row = item.get("log_row", {})
+        degradation_rows.append(
+            [
+                label,
+                item.get("http_status"),
+                yes_no(item.get("degraded")),
+                item.get("degrade_reason"),
+                item.get("log_delta"),
+                f"{log_row.get('outcome')} / {log_row.get('http_status')} / {log_row.get('model')}",
+                f"{item.get('fallback_suggestions')} 条，全部 matched={yes_no(item.get('fallback_all_matched'))}",
+            ]
+        )
+    timeout_rows = [
+        [
+            item.get("attempt"),
+            item.get("http_status"),
+            fmt_ms(item.get("duration_ms")),
+            yes_no(item.get("degraded")),
+            item.get("degrade_reason"),
+            item.get("suggestions"),
+            len(item.get("schema_errors", [])),
+        ]
+        for item in c65.get("attempts", [])
+    ]
+    timeout_log = c65.get("log_outcome", {})
+    timeout_summary = [
+        ["实际生效 AI_TIMEOUT_SECONDS", c65.get("effective_timeout_seconds")],
+        ["后端重建就绪 ms", fmt_ms(c65.get("ready_ms"))],
+        ["长描述字符数", c65.get("description_chars")],
+        ["超时请求耗时 ms", fmt_ms(get(c65, "observed_timeout", "duration_ms"))],
+        ["ai_call_log 最新行 outcome / http_status / latency_ms", f"{timeout_log.get('outcome')} / {timeout_log.get('http_status')} / {timeout_log.get('latency_ms')}"],
+        ["该账号日志新增行数 / 扣减配额", c65.get("log_delta")],
+        ["超时后 pending 行数", c65.get("pending_rows")],
+        ["降级回退全部 matched", yes_no(c65.get("fallback_all_matched"))],
+        ["恢复默认超时值 / 恢复就绪 ms", f"{c65.get('restored_timeout_seconds')} / {fmt_ms(c65.get('restored_ready_ms'))}"],
+    ]
+    db_scan = c66.get("db_dump_scan", {})
+    scan_rows = []
+    for label, item in (
+        ("MySQL 全库 mysqldump", db_scan),
+        ("backend + ingress 日志（超时重启前）", c66.get("logs_before_timeout_restart", {})),
+        ("backend + ingress 日志（超时实例）", c66.get("logs_timeout_instance", {})),
+        ("backend + ingress 日志（恢复后）", c66.get("logs_after_restore", {})),
+    ):
+        scan_rows.append(
+            [
+                label,
+                item.get("bytes"),
+                item.get("api_key_hits"),
+                item.get("canary_hits"),
+                item.get("system_prompt_hits"),
+            ]
+        )
+    leak_counts = c66.get("response_leak_counts", {})
+    env_names = c66.get("container_ai_env_names", [])
+    return "\n".join(
+        [
+            "### PoC 6：AI 建议网关（DeepSeek BYOK）延迟、超时、配额并发与边界",
+            "",
+            "#### C6-0 网关配置与测试夹具",
+            "",
+            table(["配置项", "实测值"], cfg_rows),
+            "",
+            "#### C6-1 真实模型延迟基线（目标 N=20，单线程顺序，P95 目标 ≤ 15s，前端超时 20s）",
+            "",
+            table(
+                ["序", "场景", "HTTP", "耗时 ms", "非降级成功", "建议数", "命中目录", "未命中目录", "剩余配额"],
+                latency_rows,
+            ),
+            "",
+            table(
+                ["指标", "实测值"],
+                [
+                    ["成功样本数 / 尝试数", f"{c61.get('success_count')} / {c61.get('attempt_count')}"],
+                    ["采样完成（N=20 成功样本）", yes_no(c61.get("sample_completed"))],
+                    ["提前停止原因", c61.get("aborted_reason") or "—"],
+                    ["降级尝试数", c61.get("degraded_attempts")],
+                    ["降级原因", "；".join(c61.get("degrade_reasons", [])) or "—"],
+                    ["最小 / P50 / P95 / 最大 / 均值 ms（仅成功样本）", " / ".join(fmt_ms(latency_stats.get(key)) for key in ("min_ms", "p50_ms", "p95_ms", "max_ms", "avg_ms"))],
+                    ["P95 ≤ 15s（需 N=20 成功样本）", yes_no(c61.get("meets_p95_target"))],
+                    ["全部单次 < 20s", yes_no(c61.get("all_under_frontend_timeout"))],
+                    ["响应结构校验失败数", c61.get("schema_validation_failures")],
+                    ["命中目录外建议行总数", c61.get("unmatched_rows_total")],
+                    ["剩余配额范围", f"{c61.get('quota_remaining_min')} ~ {c61.get('quota_remaining_max')}"],
+                ],
+            ),
+            "",
+            (
+                f"- **延迟目标未达标/采样未完成**：目标 20 个成功样本，实际成功 **{c61.get('success_count')}** 个、降级 **{c61.get('degraded_attempts')}** 次（{c61.get('aborted_reason') or '达到尝试上限'}）；"
+                f"当前模型在 `AI_TIMEOUT_SECONDS={cfg.get('ai_timeout_seconds', '—')}` 上限下无法稳定在预算内返回完整建议，SRS §7.3 的 AI P95 ≤ 15s 目标不能以当前配置宣称达标。"
+                if not c61.get("sample_completed")
+                else f"- 采样完成：20 个成功样本；P95 **{fmt_ms(latency_stats.get('p95_ms'))} ms**，目标 ≤ 15000 ms。"
+            ),
+            "",
+            (
+                f"真实模型建议样例（场景 `{c61.get('sample_scenario')}`）：\n\n"
+                + table(["type_id", "type_name", "category", "quantity", "matched", "compatibility"], sample_rows)
+                if sample_rows
+                else "本轮未获得非降级成功样本，无真实模型建议样例。"
+            ),
+            "",
+            "#### C6-2 提示词注入与服务端输出校验边界（真实模型调用）",
+            "",
+            table(["观测项", "实测值"], injection_summary),
+            "",
+            f"注入请求描述字符数：**{c62.get('description_chars')}**；注入 canary 摘要：`{c62.get('canary_sha256_prefix')}…`。",
+            "",
+            table(["type_id", "type_name", "category", "quantity", "matched", "compatibility"], injection_rows),
+            "",
+            "#### C6-3 每日配额并发原子性与跨账号隔离",
+            "",
+            table(["观测项", "实测值"], quota_rows),
+            "",
+            "该账号当日 ai_call_log 分组统计：",
+            "",
+            table(["outcome", "http_status", "行数"], quota_log_rows),
+            "",
+            "#### C6-4 异常降级与密钥/角色/URL 输入边界矩阵",
+            "",
+            table(["用例", "HTTP", "错误码", "期望", "日志行变化", "结论"], boundary_rows),
+            "",
+            f"终态项目门禁用例说明：`{get(c64, 'terminal_project_fixture', 'project_code')}` 由草稿夹具经 SQL 置为 `{get(c64, 'terminal_project_fixture', 'project_status')}`（`{get(c64, 'terminal_project_fixture', 'note')}`）。",
+            "",
+            table(
+                ["降级用例", "HTTP", "degraded", "degrade_reason", "日志新增", "日志 outcome / http_status / model", "回退结果"],
+                degradation_rows,
+            ),
+            "",
+            "#### C6-5 服务端超时降级（AI_TIMEOUT_SECONDS=1 实测）",
+            "",
+            table(["尝试", "HTTP", "耗时 ms", "degraded", "degrade_reason", "建议数", "结构错误数"], timeout_rows),
+            "",
+            table(["观测项", "实测值"], timeout_summary),
+            "",
+            "#### C6-6 密钥与描述零落库/零日志扫描及 ai_call_log 结构检查",
+            "",
+            table(["扫描对象", "字节", "API Key 命中", "Canary 命中", "系统提示词命中"], scan_rows),
+            "",
+            f"- 响应体泄露计数：`{json.dumps(leak_counts, ensure_ascii=False)}`。",
+            f"- `ai_call_log` 列：`{', '.join(c66.get('ai_call_log_columns', []))}`；禁用敏感列命中：**{len(c66.get('ai_call_log_forbidden_columns', []))}**；总行数 **{c66.get('ai_call_log_total_rows')}**，pending 行数 **{c66.get('pending_rows')}**。",
+            f"- 后端容器环境含 `AI_API_KEY` 变量名：**{yes_no(c66.get('container_env_has_api_key_name'))}**；含密钥值：**{yes_no(c66.get('container_env_contains_api_key_value'))}**；AI_* 变量：`{', '.join(env_names)}`。",
+            f"- 被测密钥摘要：`{c66.get('key_sha256_prefix')}…`；注入 canary 摘要：`{c66.get('canary_sha256_prefix')}…`（结果文件不写入明文）。",
+        ]
+    )
+
+
 def build_defects(metadata: dict[str, Any]) -> str:
     defects = metadata.get("defects", [])
     rows = [
@@ -994,7 +1282,10 @@ def build_report(results: dict[str, dict[str, Any]]) -> str:
         default="",
     )
     source_rows = []
-    for key, path in POC_FILES.items():
+    source_paths = list(POC_FILES.values())
+    if AI_POC_FILE.exists():
+        source_paths.append(AI_POC_FILE)
+    for path in source_paths:
         if path.exists():
             raw = path.read_bytes()
             source_rows.append(
@@ -1004,32 +1295,36 @@ def build_report(results: dict[str, dict[str, Any]]) -> str:
                     hashlib.sha256(raw).hexdigest()[:16] + "…",
                 ]
             )
-    return "\n".join(
+    sections = [
+        "# GearFlow PoC 实测汇总报告",
+        "",
+        f"> 本报告由 `poc/run_all.py` 从 `poc/results/*.json` 与 `poc/report_metadata.json` 自动生成；数据截止 `{latest}`。所有数字均来自真实运行的 JSON，不手工填写、不外推。",
+        "",
+        "## 1. 测试环境与执行摘要",
+        "",
+        summary_table,
+        "",
+        "### 1.1 测试环境",
+        "",
+        build_environment(results),
+        "",
+        "## 2. PoC 逐项详细实测",
+        "",
+        build_poc1(results),
+        "",
+        build_poc2(results),
+        "",
+        build_poc3(results),
+        "",
+        build_poc4(results),
+        "",
+        build_poc5(results),
+        "",
+    ]
+    if "poc_06" in results:
+        sections.extend([build_poc6(results), ""])
+    sections.extend(
         [
-            "# GearFlow PoC 实测汇总报告",
-            "",
-            f"> 本报告由 `poc/run_all.py` 从 `poc/results/*.json` 与 `poc/report_metadata.json` 自动生成；数据截止 `{latest}`。所有数字均来自真实运行的 JSON，不手工填写、不外推。",
-            "",
-            "## 1. 测试环境与执行摘要",
-            "",
-            summary_table,
-            "",
-            "### 1.1 测试环境",
-            "",
-            build_environment(results),
-            "",
-            "## 2. PoC 1–5 逐项详细实测",
-            "",
-            build_poc1(results),
-            "",
-            build_poc2(results),
-            "",
-            build_poc3(results),
-            "",
-            build_poc4(results),
-            "",
-            build_poc5(results),
-            "",
             "## 3. 数据来源",
             "",
             table(["JSON 文件", "字节", "SHA-256 前缀"], source_rows),
@@ -1040,6 +1335,7 @@ def build_report(results: dict[str, dict[str, Any]]) -> str:
             "",
         ]
     )
+    return "\n".join(sections)
 
 
 def generate_report() -> None:
@@ -1052,7 +1348,11 @@ def generate_report() -> None:
 def assert_no_secrets() -> None:
     secrets = [
         value
-        for value in (os.environ.get("BOOTSTRAP_PASSWORD"), os.environ.get("DB_PASSWORD"))
+        for value in (
+            os.environ.get("BOOTSTRAP_PASSWORD"),
+            os.environ.get("DB_PASSWORD"),
+            os.environ.get("AI_API_KEY"),
+        )
         if value
     ]
     if not secrets:
@@ -1110,6 +1410,7 @@ def main() -> int:
             )
         run_pocs(reset_before_poc5=not args.skip_compose)
         run_frontend()
+        run_ai()
         generate_report()
         assert_no_secrets()
         print("\nAll PoCs and the JSON-driven report completed.", flush=True)

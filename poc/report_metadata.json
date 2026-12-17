@@ -48,14 +48,34 @@
       "symptom": "amend() 未校验 responsibility_kind 枚举，且直接对 body.get(\"responsible_user_id\").asString() 取值，传入非字符串（如 123）、空串或无效责任人时可能触发 500 或写入脏责任数据。",
       "fix": "补齐 responsibility_kind 非空及 user/no_fault 枚举校验；使用 optText 安全解析 responsible_user_id（非字符串返回 400 FORM_INVALID），no_fault 时强制置空，user 时校验非空（422）且账号存在（404）。",
       "evidence": "PoC 4 C4-3 修订非法参数回归（123 -> 400 FORM_INVALID，空责任人/非法类型 -> 422 GATE_RESPONSIBILITY_REQUIRED）"
+    },
+    {
+      "id": "FIX-08",
+      "area": "AiPlanner 响应体超时控制",
+      "symptom": "HttpRequest.timeout 只在响应头返回前生效；DeepSeek 官方接口在生成完成前就返回 chunked 响应头（实测约 0.3s），旧实现用 BodyHandlers.ofInputStream() 之后读取响应体没有任何截止时间，AI_TIMEOUT_SECONDS=1 时请求仍等待约 5–6s，最终按解析失败降级而不是 timeout。",
+      "fix": "记录请求开始时间与截止时间，在虚拟线程中读取响应体并按剩余预算 future.get(remaining) 等待；超时立即抛出 timeout PlanFailure（由后台读取线程负责关闭响应流），既保留 2 MB 响应上限，也不让超时请求阻塞 Tomcat 线程。",
+      "evidence": "C6-5（AI_TIMEOUT_SECONDS=1 实测 1092.94 ms 返回 timeout 降级、ai_call_log outcome=timeout/http_status=NULL/latency_ms=1010）；AiPlannerTest.delayedBodyAfterEarlyHeadersStillTimesOut"
+    },
+    {
+      "id": "FIX-09",
+      "area": "AiPlanner 推理型模型输出预算",
+      "symptom": "deepseek-flash 等推理型模型会先在 reasoning_content 中输出推理过程；旧实现固定 max_tokens=900 会被推理内容耗尽，返回 finish_reason=length 且 content 为空/截断，切换 DeepSeek 官方接口后的真实模型调用中约 29%（7/24）降级为「AI 建议无法解析」。",
+      "fix": "将请求 max_tokens 提升为 4096（AiPlanner.MAX_TOKENS 常量），为 reasoning + JSON 答案预留预算；单测锁定请求载荷中的 max_tokens。",
+      "evidence": "C6-1 真实模型采样（修复后 20/20 成功样本、0 解析降级、P95 9069.76 ms）；AiPlannerTest.requestPayloadIsMinimalAndKeyStaysInAuthorizationHeader"
     }
   ],
   "exclusions": [
     {
-      "item": "AI 外部 LLM 接入",
+      "item": "AI 建议内容覆盖率与准确性人工标注抽检",
       "status": "未纳入",
-      "reason": "PR #59 已合入 DeepSeek BYOK 网关（AiApi/AiPlanner）及 V4__ai.sql 的 ai_call_log 调用/配额表；但本套非 AI PoC 不配置真实外部模型密钥、不发起外部 LLM 请求，因此未覆盖真实供应商的延迟、超时、配额并发与提示词/描述传输隐私实测，不能把本地降级路径或单元测试视为外部 LLM 验证。",
-      "next": "在独立 AI 评测环境使用专用测试密钥，按 SRS §7.3 验证 AI P95 ≤ 15s、前端 20s 超时、每日配额并发、超时/非 2xx 降级、BYOK 密钥不落库/日志、发送字段最小化与供应商条款；不得复用生产密钥。"
+      "reason": "本轮 PoC 6 聚焦网关延迟、超时、配额并发、异常降级与密钥/提示词边界，仅对返回结构、目录命中、数量上限与可采纳门禁做机器校验；SRS §7.8 的 ≥90% 必要性覆盖率目标需要人工标注典型场景集后再评估，不能由单次结构校验替代。",
+      "next": "补充人工标注的典型拍摄场景集后，按固定 prompt/模型版本统计必要器材类别覆盖率、误报率与人工采纳率。"
+    },
+    {
+      "item": "AI Token/费用计量与预算熔断",
+      "status": "未纳入",
+      "reason": "V4__ai.sql 的 ai_call_log 仅记录账号、模型、结果、HTTP 状态与耗时，未记录 token 用量与费用，也未实现架构文档中暂定的 100 元总预算熔断；本轮实测仅验证每账号每日次数配额（AI_DAILY_QUOTA）。",
+      "next": "在外部响应中解析 usage 字段并追加落库（不保存提示词与响应正文），补齐费用估算、预算阈值告警与超限熔断。"
     },
     {
       "item": "ISSUE-08 return_day_guard",
@@ -91,8 +111,14 @@
     "run_all.py 在 PoC 4 后重置一次 gfpoc 卷，确保 PoC 5 的规模 A 严格为 31 台设备；--skip-compose 复用旧栈时，规模 A 可能大于 31 台，需以 JSON 中的实际计数为准。",
     "热点设备并发批准中，9 个冲突者的耗时包含 InnoDB 行锁排队时间；这部分等待是保证「恰好 1 条有效预约」的串行化成本，不应与无争用的常规审批 P95 混为一谈。",
     "图片上传的 ~4.5MB 档位已接近 5MB 上限；移动网络现场使用时需要预留编码、重试与网络抖动余量，不能把 5MB 当作稳定可用预算。",
-    "报告生成器在写出 POC_REPORT.md 后会扫描结果目录，确认 BOOTSTRAP_PASSWORD 与 DB_PASSWORD 未出现在任何 JSON/Markdown 中。",
+    "报告生成器在写出 POC_REPORT.md 后会扫描结果目录，确认 BOOTSTRAP_PASSWORD、DB_PASSWORD 与 AI_API_KEY 未出现在任何 JSON/Markdown 中。",
     "Playwright N=10 测量全程复用同一 BrowserContext，测得的是浏览器静态资源热缓存条件下的接口聚合与首屏渲染耗时（非冷缓存首次下载静态资源耗时）。",
-    "Playwright 登录初始化阶段对 /api/auth/me 的未登录探测会产生 1 条预期 401 浏览器控制台记录，已登录进入 P1/P2/P6 后均为 0 报错。"
+    "Playwright 登录初始化阶段对 /api/auth/me 的未登录探测会产生 1 条预期 401 浏览器控制台记录，已登录进入 P1/P2/P6 后均为 0 报错。",
+    "PoC 6 的 AI 延迟基线为单线程顺序 20 次成功（degraded=false）响应，经本机回环 Caddy 入口访问配置的 OpenAI 兼容 AI 网关的端到端耗时（含网络往返与模型生成），受网络与模型负载影响，不能直接外推为其它区域/时段的 SLA。",
+    "PoC 6 的延迟达标结论以 C6-1 的 sample_completed（N=20 成功样本）为前提：若模型在 AI_TIMEOUT_SECONDS（1–15s）上限内频繁超时或返回 finish_reason=length（常见于带推理过程的模型），C6-1 会在连续 3 次降级后提前停止并记录 meets_p95_target=false；此时视为当前模型配置未满足 SRS §7.3 的 AI P95 ≤ 15s 目标，不能以少量成功样本外推。",
+    "PoC 6 的降级/配额并发探针使用格式合法但无效的测试 Key 触发真实上游 401，或使用不存在的 model 触发上游 4xx；这些失败调用同样计入每日配额，与 ai_call_log 的 outcome/error 记录一致。",
+    "PoC 6 的超时用例通过临时将后端 AI_TIMEOUT_SECONDS 置为 1 并重建 backend 容器触发服务端 HttpTimeoutException，验证完成后恢复为原始超时值；该操作复用 gfpoc 卷，不清理数据库数据。",
+    "PoC 6 的密钥/提示词边界扫描覆盖 MySQL 全库 mysqldump、backend+ingress 日志（含超时重启前后各容器实例）、后端容器环境变量与全部 AI 响应体；结果文件只保存命中计数与摘要哈希，不保存明文密钥。",
+    "BYOK 密钥按设计仅保存在浏览器 localStorage 并随请求体传给后端代理；本 PoC 的扫描范围是服务端进程环境、数据库、日志与响应，不包含用户浏览器 localStorage 的本地留存。"
   ]
 }

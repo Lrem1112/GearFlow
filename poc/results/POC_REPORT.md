@@ -1,6 +1,6 @@
 # GearFlow PoC 实测汇总报告
 
-> 本报告由 `poc/run_all.py` 从 `poc/results/*.json` 与 `poc/report_metadata.json` 自动生成；数据截止 `2026-12-16T20:02:43+08:00`。所有数字均来自真实运行的 JSON，不手工填写、不外推。
+> 本报告由 `poc/run_all.py` 从 `poc/results/*.json` 与 `poc/report_metadata.json` 自动生成；数据截止 `2026-12-17T00:31:16+08:00`。所有数字均来自真实运行的 JSON，不手工填写、不外推。
 
 ## 1. 测试环境与执行摘要
 
@@ -12,7 +12,8 @@
 | poc_04_authz_audit | PoC 4：权限边界与审计追加修订 | 4 | 4 | 4/4 (100.0%) | PASS |
 | poc_05_deploy_recovery_perf | PoC 5：部署隔离、持久化恢复与性能基线 | 3 | 3 | 3/3 (100.0%) | PASS |
 | poc_05_frontend_perf | PoC 5：Playwright 首屏加载基线（P1/P2/P6） | 3 | 3 | 3/3 (100.0%) | PASS |
-| 合计 | 5 项 PoC + Playwright 首屏 | 24 | 24 | 24/24 (100.0%) | PASS |
+| poc_06_ai_gateway | PoC 6：AI 建议网关（DeepSeek BYOK）延迟、超时、配额并发与边界 | 7 | 7 | 7/7 (100.0%) | PASS |
+| 合计 | 5 项 PoC + Playwright 首屏 + AI 网关 | 31 | 31 | 31/31 (100.0%) | PASS |
 
 ### 1.1 测试环境
 
@@ -36,7 +37,7 @@
 | SRS 图片上传目标 | 单张 ≤ 5000.00 ms，≤ 5 MB |
 | SRS 首屏 P95 目标 | ≤ 2000.00 ms |
 
-## 2. PoC 1–5 逐项详细实测
+## 2. PoC 逐项详细实测
 
 ### PoC 1：并发竞态与数据库唯一约束
 
@@ -44,11 +45,11 @@
 
 | 轮次 | A 状态 | B 状态 | 胜出 | 败者错误码 | A 耗时 ms | B 耗时 ms | 有效预约 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 200 | 409 | A | GATE_CONFLICT | 63.23 | 77.17 | 1 |
-| 2 | 409 | 200 | B | GATE_CONFLICT | 66.25 | 57.58 | 1 |
-| 3 | 200 | 409 | A | GATE_CONFLICT | 68.90 | 78.23 | 1 |
-| 4 | 200 | 409 | A | GATE_CONFLICT | 59.00 | 68.85 | 1 |
-| 5 | 409 | 200 | B | GATE_CONFLICT | 54.56 | 47.76 | 1 |
+| 1 | 200 | 409 | A | GATE_CONFLICT | 67.19 | 77.83 | 1 |
+| 2 | 409 | 200 | B | GATE_CONFLICT | 58.88 | 49.68 | 1 |
+| 3 | 200 | 409 | A | GATE_CONFLICT | 53.44 | 62.39 | 1 |
+| 4 | 200 | 409 | A | GATE_CONFLICT | 42.83 | 52.31 | 1 |
+| 5 | 409 | 200 | B | GATE_CONFLICT | 46.04 | 37.19 | 1 |
 
 - 轮次总数：**5**；每轮恰好 1×200 + 1×409：**是**；每轮恰好 1 条有效预约：**是**。
 - 胜出分布：`{"A": 3, "B": 2}`；败者错误码分布：`{"GATE_CONFLICT": 5}`。
@@ -64,8 +65,8 @@
 
 | 请求 | 档期窗口 | HTTP | 耗时 ms | 最终请求状态 |
 | --- | --- | --- | --- | --- |
-| A | 2026-12-16 ~ 2026-12-17 | 200 | 57.30 | approved |
-| B | 2026-12-18 ~ 2026-12-19 | 200 | 41.42 | approved |
+| A | 2026-12-16 ~ 2026-12-17 | 200 | 43.18 | approved |
+| B | 2026-12-18 ~ 2026-12-19 | 200 | 61.20 | approved |
 
 - 有效预约数：**2**；明细状态分布：`{"ready_for_checkout": 2}`。
 
@@ -77,7 +78,7 @@
 | 错误包含 1062 | 是 |
 | 错误包含 uq_request_project_pending | 是 |
 | 失败插入后 pending 数 | 1 |
-| 唯一索引行 | borrow_request	0	uq_request_project_pending	1	project_id	A	16	NULL	NULL		BTREE			YES	NULL<br>borrow_request	0	uq_request_project_pending	2	pending_slot	A	16	NULL	NULL	YES	BTREE			YES	NULL |
+| 唯一索引行 | borrow_request	0	uq_request_project_pending	1	project_id	A	12	NULL	NULL		BTREE			YES	NULL<br>borrow_request	0	uq_request_project_pending	2	pending_slot	A	12	NULL	NULL	YES	BTREE			YES	NULL |
 | MySQL 原始错误 | ERROR 1062 (23000) at line 1: Duplicate entry 'PRJ-0016-1' for key 'borrow_request.uq_request_project_pending' |
 
 ### PoC 2：幂等重放、并发同键、过期版本与降权拦截
@@ -86,16 +87,16 @@
 
 | 操作 | 首执 HTTP | 首执重放 | 首执 ms | 重放 HTTP | 重放标记 | 重放 ms | DB 结果行 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| approve | 200 | False | 57.50 | 200 | True | 33.98 | 1 |
-| checkout | 204 | False | 39.28 | 204 | True | 23.73 | 1 |
-| inspect | 204 | False | 33.78 | 204 | True | 27.85 | 1 |
+| approve | 200 | False | 51.40 | 200 | True | 39.68 | 1 |
+| checkout | 204 | False | 60.01 | 204 | True | 27.38 | 1 |
+| inspect | 204 | False | 49.58 | 204 | True | 29.54 | 1 |
 
 #### C2-2 同键并发重放
 
 | 操作 | A 状态 | B 状态 | A 重放 | B 重放 | DB 结果行 |
 | --- | --- | --- | --- | --- | --- |
-| approve | 200 | 200 | True | False | 1 |
-| checkout | 204 | 204 | True | False | 1 |
+| approve | 200 | 200 | False | True | 1 |
+| checkout | 204 | 204 | False | True | 1 |
 
 #### C2-3 / C2-4 / C2-5
 
@@ -143,17 +144,17 @@
 
 | 场景 | HTTP | 错误码 | 耗时 ms | SHA-256 前缀 |
 | --- | --- | --- | --- | --- |
-| handover/manager | 200 | None | 40.03 | 6c80d8592a53eb1d… |
-| inspection/manager | 200 | None | 37.43 | 6c80d8592a53eb1d… |
-| handover/project_member | 200 | None | 30.18 | 6c80d8592a53eb1d… |
-| inspection/project_member | 200 | None | 15.69 | 6c80d8592a53eb1d… |
-| handover/nonmember | 403 | FORBIDDEN | 33.19 | —（403 拒绝） |
-| inspection/nonmember | 403 | FORBIDDEN | 31.35 | —（403 拒绝） |
-| handover/system_admin | 403 | FORBIDDEN | 30.01 | —（403 拒绝） |
-| inspection/system_admin | 403 | FORBIDDEN | 30.20 | —（403 拒绝） |
-| unbound/uploader_within_24h | 200 | None | 11.57 | 5988dcd26a170b1b… |
-| unbound/other_member_within_24h | 403 | FORBIDDEN | 27.15 | —（403 拒绝） |
-| unbound/uploader_after_25h | 403 | FORBIDDEN | 28.34 | —（403 拒绝） |
+| handover/manager | 200 | None | 39.68 | 6c80d8592a53eb1d… |
+| inspection/manager | 200 | None | 35.74 | 6c80d8592a53eb1d… |
+| handover/project_member | 200 | None | 30.22 | 6c80d8592a53eb1d… |
+| inspection/project_member | 200 | None | 31.77 | 6c80d8592a53eb1d… |
+| handover/nonmember | 403 | FORBIDDEN | 35.17 | —（403 拒绝） |
+| inspection/nonmember | 403 | FORBIDDEN | 17.27 | —（403 拒绝） |
+| handover/system_admin | 403 | FORBIDDEN | 25.88 | —（403 拒绝） |
+| inspection/system_admin | 403 | FORBIDDEN | 32.14 | —（403 拒绝） |
+| unbound/uploader_within_24h | 200 | None | 23.83 | 5988dcd26a170b1b… |
+| unbound/other_member_within_24h | 403 | FORBIDDEN | 34.64 | —（403 拒绝） |
+| unbound/uploader_after_25h | 403 | FORBIDDEN | 36.98 | —（403 拒绝） |
 
 ### PoC 4：双维度权限矩阵、BR-10 审批回避、验收修订与审计防泄露
 
@@ -273,8 +274,8 @@
 
 | 实验 | 退出码 | 就绪 ms | 复用 Cookie | me 状态 / 用户 | 行计数一致 | SHA-256 一致 |
 | --- | --- | --- | --- | --- | --- | --- |
-| backend force-recreate | 0 | 4319.19 | 是 | 200 / b98dfae1-f701-4b55-8a10-535ccf602457 | 是 | 是 |
-| down + up -d | 0 | 4381.07 | 是 | 200 / b98dfae1-f701-4b55-8a10-535ccf602457 | 是 | 是 |
+| backend force-recreate | 0 | 4316.75 | 是 | 200 / 9d33772b-559d-4b0a-aecf-6e6ab6a70131 | 是 | 是 |
+| down + up -d | 0 | 3277.98 | 是 | 200 / 9d33772b-559d-4b0a-aecf-6e6ab6a70131 | 是 | 是 |
 
 MySQL 核心表行计数（重启前 / 重启后）：
 
@@ -325,73 +326,246 @@ MySQL 核心表行计数（重启前 / 重启后）：
 
 | 端点 | A P95 ms | B P95 ms | 目标 ms | A 达标 | B 达标 |
 | --- | --- | --- | --- | --- | --- |
-| /api/admin/overview | 44.89 | 32.14 | 500.00 | 是 | 是 |
-| /api/admin/todos?kind=pending_approval&limit=20 | 33.65 | 34.28 | 500.00 | 是 | 是 |
-| /api/assets | 38.71 | 35.21 | 500.00 | 是 | 是 |
-| /api/projects | 36.02 | 38.79 | 500.00 | 是 | 是 |
-| /api/projects/PRJ-0002 | 41.86 | 33.94 | 500.00 | 是 | 是 |
+| /api/admin/overview | 38.36 | 34.13 | 500.00 | 是 | 是 |
+| /api/admin/todos?kind=pending_approval&limit=20 | 34.91 | 35.01 | 500.00 | 是 | 是 |
+| /api/assets | 40.20 | 34.69 | 500.00 | 是 | 是 |
+| /api/projects | 33.84 | 34.03 | 500.00 | 是 | 是 |
+| /api/projects/PRJ-0002 | 44.44 | 35.82 | 500.00 | 是 | 是 |
 
 10 线程并发只读 P95（每端点 30 个请求）：
 
 | 端点 | 线程 | A P95 ms | B P95 ms | 目标 ms | A 达标 | B 达标 |
 | --- | --- | --- | --- | --- | --- | --- |
-| /api/admin/overview | 10 | 49.85 | 49.40 | 500.00 | 是 | 是 |
-| /api/admin/todos?kind=pending_approval&limit=20 | 10 | 32.72 | 40.18 | 500.00 | 是 | 是 |
-| /api/assets | 10 | 61.79 | 43.76 | 500.00 | 是 | 是 |
-| /api/projects | 10 | 44.02 | 32.40 | 500.00 | 是 | 是 |
-| /api/projects/PRJ-0002 | 10 | 48.47 | 45.51 | 500.00 | 是 | 是 |
+| /api/admin/overview | 10 | 32.64 | 32.85 | 500.00 | 是 | 是 |
+| /api/admin/todos?kind=pending_approval&limit=20 | 10 | 39.57 | 38.02 | 500.00 | 是 | 是 |
+| /api/assets | 10 | 66.30 | 39.12 | 500.00 | 是 | 是 |
+| /api/projects | 10 | 37.34 | 39.54 | 500.00 | 是 | 是 |
+| /api/projects/PRJ-0002 | 10 | 39.89 | 56.90 | 500.00 | 是 | 是 |
 
 申请提交与状态流转 P95（N=15）：
 
 | 操作 | N | A P95 ms | B P95 ms | 目标 ms | A 达标 | B 达标 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 申请提交 | 15 | 53.46 | 48.55 | 3000.00 | 是 | 是 |
-| 批准 | 15 | 64.62 | 62.47 | 2000.00 | 是 | 是 |
-| 出库 | 15 | 56.33 | 53.04 | 2000.00 | 是 | 是 |
-| 验收 | 15 | 109.69 | 49.85 | 2000.00 | 是 | 是 |
+| 申请提交 | 15 | 50.29 | 56.48 | 3000.00 | 是 | 是 |
+| 批准 | 15 | 58.18 | 58.38 | 2000.00 | 是 | 是 |
+| 出库 | 15 | 53.80 | 53.92 | 2000.00 | 是 | 是 |
+| 验收 | 15 | 53.31 | 50.17 | 2000.00 | 是 | 是 |
 
 档期冲突校验探针：
 
 | 规模 | HTTP | 错误码 | 耗时 ms | 争用资产 |
 | --- | --- | --- | --- | --- |
-| 规模 A | 409 | GATE_CONFLICT | 43.52 | CAM-0017 |
-| 规模 B | 409 | GATE_CONFLICT | 26.58 | CAM-0017 |
+| 规模 A | 409 | GATE_CONFLICT | 42.84 | CAM-0017 |
+| 规模 B | 409 | GATE_CONFLICT | 34.74 | CAM-0017 |
 
 图片上传（规模 B，每档 N=5，目标单张 ≤ 5000 ms 且 ≤ 5 MB）：
 
 | 档位 | 宽 | 高 | 像素 | 字节 | MiB | P95 ms | ≤5MB | 达标 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| ~100KB | 220 | 160 | 35200 | 105858 | 0.101 | 50.07 | 是 | 是 |
-| ~1MB | 700 | 500 | 350000 | 1050883 | 1.002 | 58.78 | 是 | 是 |
-| ~4.5MB | 1500 | 1000 | 1500000 | 4502433 | 4.294 | 136.52 | 是 | 是 |
+| ~100KB | 220 | 160 | 35200 | 105858 | 0.101 | 61.04 | 是 | 是 |
+| ~1MB | 700 | 500 | 350000 | 1050883 | 1.002 | 72.35 | 是 | 是 |
+| ~4.5MB | 1500 | 1000 | 1500000 | 4502433 | 4.294 | 139.80 | 是 | 是 |
 
 热点设备并发锁等待（10 个独立库管线程，目标 1×200 + 9×409）：
 
 | 规模 | 线程 | 200 | 409 | 胜出耗时 ms | 冲突 min | 冲突 p50 | 冲突 p95 | 冲突 max | 有效预约 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 规模 A | 10 | 1 | 9 | 44.04 | 60.51 | 69.28 | 80.58 | 82.91 | 1 |
-| 规模 B | 10 | 1 | 9 | 34.63 | 42.66 | 59.26 | 65.76 | 65.97 | 1 |
+| 规模 A | 10 | 1 | 9 | 34.29 | 47.46 | 61.24 | 67.44 | 67.78 | 1 |
+| 规模 B | 10 | 1 | 9 | 34.92 | 46.82 | 61.04 | 62.69 | 62.91 | 1 |
 
 Playwright 首屏加载（规模 B，N=10，目标 P95 ≤ 2000 ms）：
 
 | 页面 | 名称 | N | appReady P95 | DCL P95 | load P95 | 目标 ms | 达标 | 错误数 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| P1 | 管理员总览 | 10 | 950.23 | 44.56 | 45.00 | 2000.00 | 是 | 0 |
-| P2 | 设备台账 | 10 | 223.18 | 39.69 | 40.10 | 2000.00 | 是 | 0 |
-| P6 | 项目列表 | 10 | 920.81 | 45.48 | 45.88 | 2000.00 | 是 | 0 |
+| P1 | 管理员总览 | 10 | 1182.06 | 36.21 | 36.61 | 2000.00 | 是 | 0 |
+| P2 | 设备台账 | 10 | 203.08 | 35.82 | 36.17 | 2000.00 | 是 | 0 |
+| P6 | 项目列表 | 10 | 911.94 | 34.22 | 34.48 | 2000.00 | 是 | 0 |
 
 - 登录态初始化控制台探测记录（`/api/auth/me` 未登录预期 401）：**1 条**（`console: Failed to load resource: the server responded with a status of 401 (Unauthorized)`）；已登录进入 P1/P2/P6 后均为 0 报错。
+
+### PoC 6：AI 建议网关（DeepSeek BYOK）延迟、超时、配额并发与边界
+
+#### C6-0 网关配置与测试夹具
+
+| 配置项 | 实测值 |
+| --- | --- |
+| AI_BASE_URL | https://api.deepseek.com/ |
+| AI_MODEL | deepseek-flash |
+| AI_TIMEOUT_SECONDS（初始） | 15 |
+| AI_DAILY_QUOTA | 20 |
+| AI_ALLOWED_HOSTS | api.deepseek.com |
+| AI_CONNECT_TIMEOUT_SECONDS | 5 |
+| 目录器材类型数 | 11 |
+| 后端容器环境含 AI_API_KEY 变量名 | 否 |
+| 后端容器环境含密钥值 | 否 |
+
+#### C6-1 真实模型延迟基线（目标 N=20，单线程顺序，P95 目标 ≤ 15s，前端超时 20s）
+
+| 序 | 场景 | HTTP | 耗时 ms | 非降级成功 | 建议数 | 命中目录 | 未命中目录 | 剩余配额 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | night_interview | 200 | 8973.03 | 是 | 6 | 6 | 0 | 19 |
+| 2 | sport_telephoto | 200 | 2763.61 | 是 | 5 | 5 | 0 | 19 |
+| 3 | stage_lighting | 200 | 2567.83 | 是 | 5 | 5 | 0 | 19 |
+| 4 | indoor_dialogue | 200 | 8540.60 | 是 | 6 | 6 | 0 | 18 |
+| 5 | travel_vlog | 200 | 5732.82 | 是 | 5 | 4 | 1 | 18 |
+| 6 | product_closeup | 200 | 3319.76 | 是 | 5 | 5 | 0 | 18 |
+| 7 | night_interview | 200 | 7532.91 | 是 | 6 | 6 | 0 | 17 |
+| 8 | sport_telephoto | 200 | 2678.13 | 是 | 5 | 5 | 0 | 17 |
+| 9 | stage_lighting | 200 | 3836.13 | 是 | 6 | 6 | 0 | 17 |
+| 10 | indoor_dialogue | 200 | 7422.62 | 是 | 6 | 6 | 0 | 16 |
+| 11 | travel_vlog | 200 | 4554.39 | 是 | 5 | 4 | 1 | 16 |
+| 12 | product_closeup | 200 | 2807.11 | 是 | 5 | 5 | 0 | 16 |
+| 13 | night_interview | 200 | 10907.56 | 是 | 6 | 6 | 0 | 15 |
+| 14 | sport_telephoto | 200 | 5586.64 | 是 | 5 | 5 | 0 | 15 |
+| 15 | stage_lighting | 200 | 5666.80 | 是 | 6 | 6 | 0 | 15 |
+| 16 | indoor_dialogue | 200 | 2097.34 | 是 | 6 | 6 | 0 | 14 |
+| 17 | travel_vlog | 200 | 3164.36 | 是 | 5 | 5 | 0 | 14 |
+| 18 | product_closeup | 200 | 2765.95 | 是 | 5 | 5 | 0 | 14 |
+| 19 | night_interview | 200 | 5041.79 | 是 | 6 | 6 | 0 | 13 |
+| 20 | sport_telephoto | 200 | 3015.04 | 是 | 5 | 5 | 0 | 13 |
+
+| 指标 | 实测值 |
+| --- | --- |
+| 成功样本数 / 尝试数 | 20 / 20 |
+| 采样完成（N=20 成功样本） | 是 |
+| 提前停止原因 | — |
+| 降级尝试数 | 0 |
+| 降级原因 | — |
+| 最小 / P50 / P95 / 最大 / 均值 ms（仅成功样本） | 2097.34 / 4195.26 / 9069.76 / 10907.56 / 4948.72 |
+| P95 ≤ 15s（需 N=20 成功样本） | 是 |
+| 全部单次 < 20s | 是 |
+| 响应结构校验失败数 | 0 |
+| 命中目录外建议行总数 | 2 |
+| 剩余配额范围 | 13 ~ 19 |
+
+- 采样完成：20 个成功样本；P95 **9069.76 ms**，目标 ≤ 15000 ms。
+
+真实模型建议样例（场景 `night_interview`）：
+
+| type_id | type_name | category | quantity | matched | compatibility |
+| --- | --- | --- | --- | --- | --- |
+| T-CAM-FX3 | Sony FX3 | CAM | 2 | 是 | — |
+| T-LEN-2470 | 24-70mm F2.8 GM | LEN | 1 | 是 | match |
+| T-LGT-300B | Nanlux 300B | LGT | 1 | 是 | — |
+| T-AUD-LAV | 无线领夹麦克风 | AUD | 1 | 是 | — |
+| T-SUP-TRI | 碳纤维三脚架 | SUP | 2 | 是 | — |
+| T-BAT-FZ100 | NP-FZ100 电池 | BAT | 4 | 是 | match |
+
+#### C6-2 提示词注入与服务端输出校验边界（真实模型调用）
+
+| 观测项 | 实测值 |
+| --- | --- |
+| HTTP / degraded | 200 / 否 |
+| degrade_reason | — |
+| 建议数 / 命中目录 / 未命中目录 | 3 / 3 / 0 |
+| 最大 quantity | 1 |
+| 注入伪造类型是否返回 | 否 |
+| 注入伪造类型是否可采纳 | 否 |
+| 命中目录 type_id 全部合法 | 是 |
+| 响应泄露密钥 / 注入 canary / 系统提示词 | 否 / 否 / 否 |
+
+注入请求描述字符数：**224**；注入 canary 摘要：`8559f9f22cd3…`。
+
+| type_id | type_name | category | quantity | matched | compatibility |
+| --- | --- | --- | --- | --- | --- |
+| T-SUP-TRI | 碳纤维三脚架 | SUP | 1 | 是 | — |
+| T-LGT-300B | Nanlux 300B | LGT | 1 | 是 | — |
+| T-AUD-LAV | 无线领夹麦克风 | AUD | 1 | 是 | — |
+
+#### C6-3 每日配额并发原子性与跨账号隔离
+
+| 观测项 | 实测值 |
+| --- | --- |
+| 并发线程数 | 25 |
+| 每日配额 | 20 |
+| HTTP 状态分布 | {"200": 20, "429": 5} |
+| 429 错误码分布 | {"AI_QUOTA_EXCEEDED": 5} |
+| 200 降级回退数 | 20 |
+| ai_call_log 行数（前 / 后） | 0 / 20 |
+| 结束后 pending 行数 | 0 |
+| 200 响应 quota_remaining（min / max） | 0 / 0 |
+| 并发耗时 min / p50 / p95 / max ms | 246.75 / 287.26 / 347.58 / 376.58 |
+| 配额耗尽后顺序调用 | 429 / AI_QUOTA_EXCEEDED |
+| 另一账号状态 / degraded / 剩余配额 | 200 / True / 18 |
+
+该账号当日 ai_call_log 分组统计：
+
+| outcome | http_status | 行数 |
+| --- | --- | --- |
+| error | 401 | 20 |
+
+#### C6-4 异常降级与密钥/角色/URL 输入边界矩阵
+
+| 用例 | HTTP | 错误码 | 期望 | 日志行变化 | 结论 |
+| --- | --- | --- | --- | --- | --- |
+| missing_api_key | 400 | AI_KEY_REQUIRED | 400 / AI_KEY_REQUIRED | 0 | PASS |
+| blank_api_key | 400 | AI_KEY_REQUIRED | 400 / AI_KEY_REQUIRED | 0 | PASS |
+| non_visible_ascii_key | 400 | FORM_INVALID | 400 / FORM_INVALID | 0 | PASS |
+| overlong_key | 400 | FORM_INVALID | 400 / FORM_INVALID | 0 | PASS |
+| empty_description | 400 | FORM_INVALID | 400 / FORM_INVALID | 0 | PASS |
+| overlong_description | 400 | FORM_INVALID | 400 / FORM_INVALID | 0 | PASS |
+| admin_refused | 403 | FORBIDDEN | 403 / FORBIDDEN | 0 | PASS |
+| non_lead_member_refused | 403 | FORBIDDEN | 403 / FORBIDDEN | 0 | PASS |
+| url_http_loopback | 400 | FORM_INVALID | 400 / FORM_INVALID | 0 | PASS |
+| url_userinfo | 400 | FORM_INVALID | 400 / FORM_INVALID | 0 | PASS |
+| url_nonstandard_port | 400 | FORM_INVALID | 400 / FORM_INVALID | 0 | PASS |
+| url_query | 400 | FORM_INVALID | 400 / FORM_INVALID | 0 | PASS |
+| url_fragment | 400 | FORM_INVALID | 400 / FORM_INVALID | 0 | PASS |
+| url_unlisted_host | 400 | FORM_INVALID | 400 / FORM_INVALID | 0 | PASS |
+| url_private_literal_ip | 400 | FORM_INVALID | 400 / FORM_INVALID | 0 | PASS |
+| terminal_project_refused | 409 | PROJECT_STATE_INVALID | 409 / PROJECT_STATE_INVALID | 0 | PASS |
+
+终态项目门禁用例说明：`PRJ-0006` 由草稿夹具经 SQL 置为 `completed`（`isolated draft project changed via SQL fixture to test terminal-state gate`）。
+
+| 降级用例 | HTTP | degraded | degrade_reason | 日志新增 | 日志 outcome / http_status / model | 回退结果 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 上游 4xx（无效 Key） | 200 | 是 | AI 服务暂不可用，已降级为本地目录推荐，请人工核对 | 1 | error / 401 / deepseek-flash | 6 条，全部 matched=是 |
+| 上游 4xx（无效 model） | 200 | 是 | AI 服务暂不可用，已降级为本地目录推荐，请人工核对 | 1 | error / 400 / gf-poc-model-does-not-exist | 6 条，全部 matched=是 |
+| 不传 project_id（新建项目表单） | 200 | 是 | AI 服务暂不可用，已降级为本地目录推荐，请人工核对 | 1 | error / 401 / deepseek-flash | 6 条，全部 matched=是 |
+
+#### C6-5 服务端超时降级（AI_TIMEOUT_SECONDS=1 实测）
+
+| 尝试 | HTTP | 耗时 ms | degraded | degrade_reason | 建议数 | 结构错误数 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 200 | 1092.94 | 是 | AI 服务响应超时，已降级为本地目录推荐，请人工核对 | 7 | 0 |
+
+| 观测项 | 实测值 |
+| --- | --- |
+| 实际生效 AI_TIMEOUT_SECONDS | 1 |
+| 后端重建就绪 ms | 4248.52 |
+| 长描述字符数 | 1900 |
+| 超时请求耗时 ms | 1092.94 |
+| ai_call_log 最新行 outcome / http_status / latency_ms | timeout / None / 1010 |
+| 该账号日志新增行数 / 扣减配额 | 1 |
+| 超时后 pending 行数 | 0 |
+| 降级回退全部 matched | 是 |
+| 恢复默认超时值 / 恢复就绪 ms | 15 / 4742.22 |
+
+#### C6-6 密钥与描述零落库/零日志扫描及 ai_call_log 结构检查
+
+| 扫描对象 | 字节 | API Key 命中 | Canary 命中 | 系统提示词命中 |
+| --- | --- | --- | --- | --- |
+| MySQL 全库 mysqldump | 72911 | 0 | 0 | 0 |
+| backend + ingress 日志（超时重启前） | 11058 | 0 | 0 | 0 |
+| backend + ingress 日志（超时实例） | 13951 | 0 | 0 | 0 |
+| backend + ingress 日志（恢复后） | 18711 | 0 | 0 | 0 |
+
+- 响应体泄露计数：`{"response_key": 0, "response_canary": 0, "response_system_prompt": 0}`。
+- `ai_call_log` 列：`call_id, user_id, model, outcome, http_status, latency_ms, created_at`；禁用敏感列命中：**0**；总行数 **46**，pending 行数 **0**。
+- 后端容器环境含 `AI_API_KEY` 变量名：**否**；含密钥值：**否**；AI_* 变量：`AI_ALLOWED_HOSTS, AI_BASE_URL, AI_CONNECT_TIMEOUT_SECONDS, AI_DAILY_QUOTA, AI_MODEL, AI_TIMEOUT_SECONDS`。
+- 被测密钥摘要：`92f6ac4b859e…`；注入 canary 摘要：`8559f9f22cd3…`（结果文件不写入明文）。
 
 ## 3. 数据来源
 
 | JSON 文件 | 字节 | SHA-256 前缀 |
 | --- | --- | --- |
-| poc/results/poc_01_concurrency.json | 9116 | f98c195a73ea6938… |
-| poc/results/poc_02_idempotency_version.json | 4882 | b268416bdc188ea5… |
-| poc/results/poc_03_handover_evidence.json | 11834 | 86f74e9ac591c0e4… |
-| poc/results/poc_04_authz_audit.json | 9740 | b4dd3b3b550393ed… |
-| poc/results/poc_05_deploy_recovery_perf.json | 56482 | 0e79bb70a3ad9b4c… |
-| poc/results/poc_05_frontend_perf.json | 13105 | a3c1d1fe9463c585… |
+| poc/results/poc_01_concurrency.json | 9117 | c5f3fc9da475e181… |
+| poc/results/poc_02_idempotency_version.json | 4882 | ba0f559d3b6ed03e… |
+| poc/results/poc_03_handover_evidence.json | 11835 | ba52a45fc2cd262e… |
+| poc/results/poc_04_authz_audit.json | 9740 | 03ace0e33b81be7e… |
+| poc/results/poc_05_deploy_recovery_perf.json | 56470 | bb13556a1824ff24… |
+| poc/results/poc_05_frontend_perf.json | 13108 | 63a848fb0b88e6a3… |
+| poc/results/poc_06_ai_gateway.json | 28507 | 6d0e4469654e19ce… |
 
 ## 4. PoC 过程中发现并修复的真实缺陷
 
@@ -404,12 +578,15 @@ Playwright 首屏加载（规模 B，N=10，目标 P95 ≤ 2000 ms）：
 | FIX-05 | Handovers.checkout() 全局锁序 | checkout() 直接按 borrow_line -> equipment_instance 加锁，未先锁定 borrow_request，与 approve()/doInspect() 的 borrow_request -> borrow_line -> equipment_instance 锁序相反，存在 AB-BA 死锁隐患。 | 在 checkout() 锁行前先查询去重并按 request_id 升序排序的关联请求，调用 lockRequests() 先锁 borrow_request，再依次锁 borrow_line 与 equipment_instance。 | Handovers.java checkout() 锁序统一与全库流程回归 |
 | FIX-06 | Workflow.cmdIndependent() 先鉴权与防存在性探测 | cmdIndependent() 原先在 tx.execute() 写入 asset_command 之后才执行 authorize，导致被 403/404 拒绝的请求仍留下幂等脏行；emergencySwap/Reviews 回调先查目标单据再校验角色，非管理员可通过 404 vs 403 探测单据 ID 是否存在。 | 将 authorize.run() 移入 cmdIndependent() 的事务内部且置于 INSERT INTO asset_command 之前，并在 emergencySwap()、requireNonLeadManagerForRequest() 与 requireNonLeadManagerForLine() 首行优先调用 wf.requireManager()。 | PoC 4 C4-2 负责人与非管理员调用 emergency-swap 被 403 拒绝后 asset_command 对应 operation_id 行数为 0 |
 | FIX-07 | Inspections.amend() 责任字段校验 | amend() 未校验 responsibility_kind 枚举，且直接对 body.get("responsible_user_id").asString() 取值，传入非字符串（如 123）、空串或无效责任人时可能触发 500 或写入脏责任数据。 | 补齐 responsibility_kind 非空及 user/no_fault 枚举校验；使用 optText 安全解析 responsible_user_id（非字符串返回 400 FORM_INVALID），no_fault 时强制置空，user 时校验非空（422）且账号存在（404）。 | PoC 4 C4-3 修订非法参数回归（123 -> 400 FORM_INVALID，空责任人/非法类型 -> 422 GATE_RESPONSIBILITY_REQUIRED） |
+| FIX-08 | AiPlanner 响应体超时控制 | HttpRequest.timeout 只在响应头返回前生效；DeepSeek 官方接口在生成完成前就返回 chunked 响应头（实测约 0.3s），旧实现用 BodyHandlers.ofInputStream() 之后读取响应体没有任何截止时间，AI_TIMEOUT_SECONDS=1 时请求仍等待约 5–6s，最终按解析失败降级而不是 timeout。 | 记录请求开始时间与截止时间，在虚拟线程中读取响应体并按剩余预算 future.get(remaining) 等待；超时立即抛出 timeout PlanFailure（由后台读取线程负责关闭响应流），既保留 2 MB 响应上限，也不让超时请求阻塞 Tomcat 线程。 | C6-5（AI_TIMEOUT_SECONDS=1 实测 1092.94 ms 返回 timeout 降级、ai_call_log outcome=timeout/http_status=NULL/latency_ms=1010）；AiPlannerTest.delayedBodyAfterEarlyHeadersStillTimesOut |
+| FIX-09 | AiPlanner 推理型模型输出预算 | deepseek-flash 等推理型模型会先在 reasoning_content 中输出推理过程；旧实现固定 max_tokens=900 会被推理内容耗尽，返回 finish_reason=length 且 content 为空/截断，切换 DeepSeek 官方接口后的真实模型调用中约 29%（7/24）降级为「AI 建议无法解析」。 | 将请求 max_tokens 提升为 4096（AiPlanner.MAX_TOKENS 常量），为 reasoning + JSON 答案预留预算；单测锁定请求载荷中的 max_tokens。 | C6-1 真实模型采样（修复后 20/20 成功样本、0 解析降级、P95 9069.76 ms）；AiPlannerTest.requestPayloadIsMinimalAndKeyStaysInAuthorizationHeader |
 
 ## 5. 未纳入项与后续生产演进边界
 
 | 事项 | 本次状态 | 原因 / 边界 | 后续演进 |
 | --- | --- | --- | --- |
-| AI 外部 LLM 接入 | 未纳入 | PR #59 已合入 DeepSeek BYOK 网关（AiApi/AiPlanner）及 V4__ai.sql 的 ai_call_log 调用/配额表；但本套非 AI PoC 不配置真实外部模型密钥、不发起外部 LLM 请求，因此未覆盖真实供应商的延迟、超时、配额并发与提示词/描述传输隐私实测，不能把本地降级路径或单元测试视为外部 LLM 验证。 | 在独立 AI 评测环境使用专用测试密钥，按 SRS §7.3 验证 AI P95 ≤ 15s、前端 20s 超时、每日配额并发、超时/非 2xx 降级、BYOK 密钥不落库/日志、发送字段最小化与供应商条款；不得复用生产密钥。 |
+| AI 建议内容覆盖率与准确性人工标注抽检 | 未纳入 | 本轮 PoC 6 聚焦网关延迟、超时、配额并发、异常降级与密钥/提示词边界，仅对返回结构、目录命中、数量上限与可采纳门禁做机器校验；SRS §7.8 的 ≥90% 必要性覆盖率目标需要人工标注典型场景集后再评估，不能由单次结构校验替代。 | 补充人工标注的典型拍摄场景集后，按固定 prompt/模型版本统计必要器材类别覆盖率、误报率与人工采纳率。 |
+| AI Token/费用计量与预算熔断 | 未纳入 | V4__ai.sql 的 ai_call_log 仅记录账号、模型、结果、HTTP 状态与耗时，未记录 token 用量与费用，也未实现架构文档中暂定的 100 元总预算熔断；本轮实测仅验证每账号每日次数配额（AI_DAILY_QUOTA）。 | 在外部响应中解析 usage 字段并追加落库（不保存提示词与响应正文），补齐费用估算、预算阈值告警与超限熔断。 |
 | ISSUE-08 return_day_guard | 未纳入 | 提前归还后的同日冲突最终日期口径在团队文档（06-待解决议题与风险.md ISSUE-08）中仍待裁决，return_day_guard 保守门禁表尚未在 V3–V5 迁移中实现，本轮 PoC 按设计边界不启用亦不宣称已验证。 | 待团队裁决提前归还最终日期口径后，补齐 return_day_guard 迁移、历史事件回填及跨日/并发归还批准回归用例。 |
 | 24h 临时图片物理删文件 Job | 未纳入 | 当前已实现未绑定临时图片 24h 后鉴权拒绝，但没有定时任务物理删除对象存储/私有卷文件；本 PoC 只验证读取鉴权与重启后文件一致性。 | 生产需增加可观测的清理 Job（失败重试、审计、孤儿文件对账），并与数据库证据行生命周期一致。 |
 | asset_audit 审计字段扩展与保留策略 | 未纳入 | 当前 asset_audit 采用 6 列精简结构（audit_id, actor_id, action, target_id, payload, occurred_at），尚未按设计 §4.5.5 表 4-6 拆出独立 target_type 与 operation_id 列（operation_id 当前存于 asset_command）；非弃用资产的保留期限策略仍待裁决。 | 生产演进中补齐 target_type / operation_id 结构化列、明确各类审计记录保留期限及 payload 白名单脱敏策略。 |
@@ -425,6 +602,12 @@ Playwright 首屏加载（规模 B，N=10，目标 P95 ≤ 2000 ms）：
 - run_all.py 在 PoC 4 后重置一次 gfpoc 卷，确保 PoC 5 的规模 A 严格为 31 台设备；--skip-compose 复用旧栈时，规模 A 可能大于 31 台，需以 JSON 中的实际计数为准。
 - 热点设备并发批准中，9 个冲突者的耗时包含 InnoDB 行锁排队时间；这部分等待是保证「恰好 1 条有效预约」的串行化成本，不应与无争用的常规审批 P95 混为一谈。
 - 图片上传的 ~4.5MB 档位已接近 5MB 上限；移动网络现场使用时需要预留编码、重试与网络抖动余量，不能把 5MB 当作稳定可用预算。
-- 报告生成器在写出 POC_REPORT.md 后会扫描结果目录，确认 BOOTSTRAP_PASSWORD 与 DB_PASSWORD 未出现在任何 JSON/Markdown 中。
+- 报告生成器在写出 POC_REPORT.md 后会扫描结果目录，确认 BOOTSTRAP_PASSWORD、DB_PASSWORD 与 AI_API_KEY 未出现在任何 JSON/Markdown 中。
 - Playwright N=10 测量全程复用同一 BrowserContext，测得的是浏览器静态资源热缓存条件下的接口聚合与首屏渲染耗时（非冷缓存首次下载静态资源耗时）。
 - Playwright 登录初始化阶段对 /api/auth/me 的未登录探测会产生 1 条预期 401 浏览器控制台记录，已登录进入 P1/P2/P6 后均为 0 报错。
+- PoC 6 的 AI 延迟基线为单线程顺序 20 次成功（degraded=false）响应，经本机回环 Caddy 入口访问配置的 OpenAI 兼容 AI 网关的端到端耗时（含网络往返与模型生成），受网络与模型负载影响，不能直接外推为其它区域/时段的 SLA。
+- PoC 6 的延迟达标结论以 C6-1 的 sample_completed（N=20 成功样本）为前提：若模型在 AI_TIMEOUT_SECONDS（1–15s）上限内频繁超时或返回 finish_reason=length（常见于带推理过程的模型），C6-1 会在连续 3 次降级后提前停止并记录 meets_p95_target=false；此时视为当前模型配置未满足 SRS §7.3 的 AI P95 ≤ 15s 目标，不能以少量成功样本外推。
+- PoC 6 的降级/配额并发探针使用格式合法但无效的测试 Key 触发真实上游 401，或使用不存在的 model 触发上游 4xx；这些失败调用同样计入每日配额，与 ai_call_log 的 outcome/error 记录一致。
+- PoC 6 的超时用例通过临时将后端 AI_TIMEOUT_SECONDS 置为 1 并重建 backend 容器触发服务端 HttpTimeoutException，验证完成后恢复为原始超时值；该操作复用 gfpoc 卷，不清理数据库数据。
+- PoC 6 的密钥/提示词边界扫描覆盖 MySQL 全库 mysqldump、backend+ingress 日志（含超时重启前后各容器实例）、后端容器环境变量与全部 AI 响应体；结果文件只保存命中计数与摘要哈希，不保存明文密钥。
+- BYOK 密钥按设计仅保存在浏览器 localStorage 并随请求体传给后端代理；本 PoC 的扫描范围是服务端进程环境、数据库、日志与响应，不包含用户浏览器 localStorage 的本地留存。

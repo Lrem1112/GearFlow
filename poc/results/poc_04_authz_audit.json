@@ -1,8 +1,8 @@
 {
   "poc_id": "poc_04_authz_audit",
   "title": "PoC 4：权限边界与审计追加修订",
-  "started_at": "2026-12-16T19:58:50+08:00",
-  "finished_at": "2026-12-16T19:59:19+08:00",
+  "started_at": "2026-12-16T23:27:31+08:00",
+  "finished_at": "2026-12-16T23:27:54+08:00",
   "environment": {
     "base_url": "http://127.0.0.1:8080",
     "compose_project": "gfpoc",
@@ -21,7 +21,7 @@
       "case_id": "C4-1",
       "name": "双维度权限矩阵",
       "passed": true,
-      "duration_ms": 7914.72,
+      "duration_ms": 6367.3,
       "observations": {
         "system_admin": {
           "create_project": {
@@ -50,7 +50,7 @@
           },
           "create_account": {
             "status": 201,
-            "account": "pocadm670fb6",
+            "account": "pocadmaae2b3",
             "system_role": "member"
           }
         },
@@ -114,7 +114,7 @@
       "case_id": "C4-2",
       "name": "BR-10 审批回避全入口实证",
       "passed": true,
-      "duration_ms": 4464.7,
+      "duration_ms": 3472.75,
       "observations": {
         "pre_approval_attempts": {
           "review": {
@@ -164,7 +164,7 @@
       "case_id": "C4-3",
       "name": "历史验收追加修订不覆盖原结论且不影响后续借用",
       "passed": true,
-      "duration_ms": 10127.22,
+      "duration_ms": 8214.46,
       "observations": {
         "ins_v1": {
           "inspection_id": "INS-0004",
@@ -174,13 +174,13 @@
           "damage": {
             "severity": "minor",
             "damage_id": "DMG-0002",
-            "created_at": "2026-12-16T19:59:08.492+08:00",
+            "created_at": "2026-12-16T23:27:45.737+08:00",
             "description": "PoC original damage conclusion",
             "responsibility_kind": "no_fault",
             "responsible_user_id": null
           },
           "evidence_ids": [
-            "cbccbec9-a562-46dd-bca6-6e9bcf9c1e39"
+            "65968ccc-9835-45c4-af33-6ab156085fc9"
           ]
         },
         "wrong_version_amend": {
@@ -210,11 +210,11 @@
           "result": "abnormal",
           "damage_severity": "minor",
           "evidence_ids": [
-            "cbccbec9-a562-46dd-bca6-6e9bcf9c1e39",
-            "63cb8e18-e89f-4681-93d6-4d799a38d3ab"
+            "65968ccc-9835-45c4-af33-6ab156085fc9",
+            "1a860fea-303c-4a20-96f3-d06b0683eb49"
           ],
           "supplement_evidence_ids": [
-            "63cb8e18-e89f-4681-93d6-4d799a38d3ab"
+            "1a860fea-303c-4a20-96f3-d06b0683eb49"
           ],
           "note": "PoC amendment note v2",
           "amend_reason": "PoC supplement: add a second close-up"
@@ -268,7 +268,7 @@
             "project": {
               "request_status": "completed",
               "version": "3",
-              "approved_by": "7dc546fb-6956-4007-8154-7d2ad1a639c1",
+              "approved_by": "fa45a384-7711-4e86-83ee-1786153c763e",
               "reject_reason": "NULL"
             },
             "asset": {
@@ -296,7 +296,7 @@
       "case_id": "C4-4",
       "name": "审计留痕与敏感信息防泄露",
       "passed": true,
-      "duration_ms": 2634.1,
+      "duration_ms": 2095.34,
       "observations": {
         "audit_action_counts": {
           "create_project": 37,

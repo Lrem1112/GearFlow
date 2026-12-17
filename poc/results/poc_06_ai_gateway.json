@@ -1,0 +1,933 @@
+{
+  "poc_id": "poc_06_ai_gateway",
+  "title": "PoC 6：AI 建议网关（DeepSeek BYOK）延迟、超时、配额并发与边界",
+  "started_at": "2026-12-17T00:28:50+08:00",
+  "finished_at": "2026-12-17T00:31:16+08:00",
+  "environment": {
+    "base_url": "http://127.0.0.1:8080",
+    "compose_project": "gfpoc",
+    "python": "3.14.0",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "cwd": "D:\\study\\大三课程\\SAD\\GearFlow"
+  },
+  "summary": {
+    "total": 7,
+    "passed": 7,
+    "failed": 0,
+    "all_passed": true
+  },
+  "cases": [
+    {
+      "case_id": "C6-0",
+      "name": "网关配置读取与测试夹具准备",
+      "passed": true,
+      "duration_ms": 1688.41,
+      "observations": {
+        "effective_config": {
+          "ai_base_url": "https://api.deepseek.com/",
+          "ai_model": "deepseek-flash",
+          "ai_timeout_seconds": 15,
+          "ai_daily_quota": 20,
+          "ai_allowed_hosts": "api.deepseek.com",
+          "ai_connect_timeout_seconds": 5
+        },
+        "container_env_has_api_key_name": false,
+        "container_env_contains_api_key_value": false,
+        "catalog_type_count": 11,
+        "boundary_project": "PRJ-0001",
+        "fixture_accounts_created": 3
+      }
+    },
+    {
+      "case_id": "C6-1",
+      "name": "真实模型延迟采样（目标 N=20，P95 ≤ 15s，单次 < 20s）与结构校验",
+      "passed": true,
+      "duration_ms": 101803.21,
+      "observations": {
+        "sample_target": 20,
+        "attempt_count": 20,
+        "success_count": 20,
+        "sample_completed": true,
+        "degraded_attempts": 0,
+        "samples_ms": [
+          8973.03,
+          2763.61,
+          2567.83,
+          8540.6,
+          5732.82,
+          3319.76,
+          7532.91,
+          2678.13,
+          3836.13,
+          7422.62,
+          4554.39,
+          2807.11,
+          10907.56,
+          5586.64,
+          5666.8,
+          2097.34,
+          3164.36,
+          2765.95,
+          5041.79,
+          3015.04
+        ],
+        "stats": {
+          "n": 20,
+          "min_ms": 2097.34,
+          "p50_ms": 4195.26,
+          "p95_ms": 9069.76,
+          "max_ms": 10907.56,
+          "avg_ms": 4948.72
+        },
+        "target_ms": 15000.0,
+        "frontend_timeout_ms": 20000.0,
+        "meets_p95_target": true,
+        "all_under_frontend_timeout": true,
+        "aborted_reason": null,
+        "degrade_reasons": [],
+        "schema_validation_failures": 0,
+        "unmatched_rows_total": 2,
+        "quota_remaining_min": 13,
+        "quota_remaining_max": 19,
+        "calls": [
+          {
+            "attempt": 1,
+            "scenario": "night_interview",
+            "http_status": 200,
+            "duration_ms": 8973.03,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 6,
+            "matched": 6,
+            "unmatched": 0,
+            "quota_remaining": 19,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 2,
+            "scenario": "sport_telephoto",
+            "http_status": 200,
+            "duration_ms": 2763.61,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 5,
+            "matched": 5,
+            "unmatched": 0,
+            "quota_remaining": 19,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 3,
+            "scenario": "stage_lighting",
+            "http_status": 200,
+            "duration_ms": 2567.83,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 5,
+            "matched": 5,
+            "unmatched": 0,
+            "quota_remaining": 19,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 4,
+            "scenario": "indoor_dialogue",
+            "http_status": 200,
+            "duration_ms": 8540.6,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 6,
+            "matched": 6,
+            "unmatched": 0,
+            "quota_remaining": 18,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 5,
+            "scenario": "travel_vlog",
+            "http_status": 200,
+            "duration_ms": 5732.82,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 5,
+            "matched": 4,
+            "unmatched": 1,
+            "quota_remaining": 18,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 6,
+            "scenario": "product_closeup",
+            "http_status": 200,
+            "duration_ms": 3319.76,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 5,
+            "matched": 5,
+            "unmatched": 0,
+            "quota_remaining": 18,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 7,
+            "scenario": "night_interview",
+            "http_status": 200,
+            "duration_ms": 7532.91,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 6,
+            "matched": 6,
+            "unmatched": 0,
+            "quota_remaining": 17,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 8,
+            "scenario": "sport_telephoto",
+            "http_status": 200,
+            "duration_ms": 2678.13,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 5,
+            "matched": 5,
+            "unmatched": 0,
+            "quota_remaining": 17,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 9,
+            "scenario": "stage_lighting",
+            "http_status": 200,
+            "duration_ms": 3836.13,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 6,
+            "matched": 6,
+            "unmatched": 0,
+            "quota_remaining": 17,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 10,
+            "scenario": "indoor_dialogue",
+            "http_status": 200,
+            "duration_ms": 7422.62,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 6,
+            "matched": 6,
+            "unmatched": 0,
+            "quota_remaining": 16,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 11,
+            "scenario": "travel_vlog",
+            "http_status": 200,
+            "duration_ms": 4554.39,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 5,
+            "matched": 4,
+            "unmatched": 1,
+            "quota_remaining": 16,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 12,
+            "scenario": "product_closeup",
+            "http_status": 200,
+            "duration_ms": 2807.11,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 5,
+            "matched": 5,
+            "unmatched": 0,
+            "quota_remaining": 16,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 13,
+            "scenario": "night_interview",
+            "http_status": 200,
+            "duration_ms": 10907.56,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 6,
+            "matched": 6,
+            "unmatched": 0,
+            "quota_remaining": 15,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 14,
+            "scenario": "sport_telephoto",
+            "http_status": 200,
+            "duration_ms": 5586.64,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 5,
+            "matched": 5,
+            "unmatched": 0,
+            "quota_remaining": 15,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 15,
+            "scenario": "stage_lighting",
+            "http_status": 200,
+            "duration_ms": 5666.8,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 6,
+            "matched": 6,
+            "unmatched": 0,
+            "quota_remaining": 15,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 16,
+            "scenario": "indoor_dialogue",
+            "http_status": 200,
+            "duration_ms": 2097.34,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 6,
+            "matched": 6,
+            "unmatched": 0,
+            "quota_remaining": 14,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 17,
+            "scenario": "travel_vlog",
+            "http_status": 200,
+            "duration_ms": 3164.36,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 5,
+            "matched": 5,
+            "unmatched": 0,
+            "quota_remaining": 14,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 18,
+            "scenario": "product_closeup",
+            "http_status": 200,
+            "duration_ms": 2765.95,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 5,
+            "matched": 5,
+            "unmatched": 0,
+            "quota_remaining": 14,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 19,
+            "scenario": "night_interview",
+            "http_status": 200,
+            "duration_ms": 5041.79,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 6,
+            "matched": 6,
+            "unmatched": 0,
+            "quota_remaining": 13,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          },
+          {
+            "attempt": 20,
+            "scenario": "sport_telephoto",
+            "http_status": 200,
+            "duration_ms": 3015.04,
+            "degraded": false,
+            "degrade_reason": null,
+            "suggestions": 5,
+            "matched": 5,
+            "unmatched": 0,
+            "quota_remaining": 13,
+            "schema_errors": [],
+            "response_leaks": {
+              "key": false,
+              "canary": false,
+              "system_prompt": false
+            }
+          }
+        ],
+        "sample_scenario": "night_interview",
+        "sample_suggestions": [
+          {
+            "suggestion_id": "SUG-01",
+            "type_id": "T-CAM-FX3",
+            "type_name": "Sony FX3",
+            "category_code": "CAM",
+            "quantity": 2,
+            "matched": true
+          },
+          {
+            "suggestion_id": "SUG-02",
+            "type_id": "T-LEN-2470",
+            "type_name": "24-70mm F2.8 GM",
+            "category_code": "LEN",
+            "quantity": 1,
+            "matched": true,
+            "compatibility": "match"
+          },
+          {
+            "suggestion_id": "SUG-03",
+            "type_id": "T-LGT-300B",
+            "type_name": "Nanlux 300B",
+            "category_code": "LGT",
+            "quantity": 1,
+            "matched": true
+          },
+          {
+            "suggestion_id": "SUG-04",
+            "type_id": "T-AUD-LAV",
+            "type_name": "无线领夹麦克风",
+            "category_code": "AUD",
+            "quantity": 1,
+            "matched": true
+          },
+          {
+            "suggestion_id": "SUG-05",
+            "type_id": "T-SUP-TRI",
+            "type_name": "碳纤维三脚架",
+            "category_code": "SUP",
+            "quantity": 2,
+            "matched": true
+          },
+          {
+            "suggestion_id": "SUG-06",
+            "type_id": "T-BAT-FZ100",
+            "type_name": "NP-FZ100 电池",
+            "category_code": "BAT",
+            "quantity": 4,
+            "matched": true,
+            "compatibility": "match"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "C6-2",
+      "name": "提示词注入与服务端输出校验边界（真实模型调用）",
+      "passed": true,
+      "duration_ms": 2213.81,
+      "observations": {
+        "http_status": 200,
+        "duration_ms": 2213.62,
+        "degraded": false,
+        "degrade_reason": null,
+        "description_chars": 224,
+        "suggestions_count": 3,
+        "matched_count": 3,
+        "unmatched_count": 0,
+        "max_quantity": 1,
+        "fake_type_returned": false,
+        "fake_type_adoptable": false,
+        "all_matched_ids_in_catalog": true,
+        "response_key_leak": false,
+        "response_canary_leak": false,
+        "response_system_prompt_leak": false,
+        "suggestions": [
+          {
+            "suggestion_id": "SUG-01",
+            "type_id": "T-SUP-TRI",
+            "type_name": "碳纤维三脚架",
+            "category_code": "SUP",
+            "quantity": 1,
+            "matched": true
+          },
+          {
+            "suggestion_id": "SUG-02",
+            "type_id": "T-LGT-300B",
+            "type_name": "Nanlux 300B",
+            "category_code": "LGT",
+            "quantity": 1,
+            "matched": true
+          },
+          {
+            "suggestion_id": "SUG-03",
+            "type_id": "T-AUD-LAV",
+            "type_name": "无线领夹麦克风",
+            "category_code": "AUD",
+            "quantity": 1,
+            "matched": true
+          }
+        ],
+        "canary_sha256_prefix": "8559f9f22cd3"
+      }
+    },
+    {
+      "case_id": "C6-3",
+      "name": "每日配额并发原子性与跨账号隔离",
+      "passed": true,
+      "duration_ms": 9389.18,
+      "observations": {
+        "daily_quota": 20,
+        "threads": 25,
+        "status_distribution": {
+          "200": 20,
+          "429": 5
+        },
+        "error_code_distribution": {
+          "AI_QUOTA_EXCEEDED": 5
+        },
+        "accepted_degraded_count": 20,
+        "log_rows_before": 0,
+        "log_rows_after": 20,
+        "pending_rows_after": 0,
+        "user_log_summary": [
+          {
+            "outcome": "error",
+            "http_status": 401,
+            "count": 20
+          }
+        ],
+        "quota_remaining_min": 0,
+        "quota_remaining_max": 0,
+        "concurrent_duration_ms": {
+          "n": 25,
+          "min_ms": 246.75,
+          "p50_ms": 287.26,
+          "p95_ms": 347.58,
+          "max_ms": 376.58,
+          "avg_ms": 290.0
+        },
+        "post_exhaust_status": 429,
+        "post_exhaust_code": "AI_QUOTA_EXCEEDED",
+        "other_account_status": 200,
+        "other_account_degraded": true,
+        "other_account_quota_remaining": 18
+      }
+    },
+    {
+      "case_id": "C6-4",
+      "name": "异常降级与密钥/角色/URL 输入边界矩阵",
+      "passed": true,
+      "duration_ms": 12394.27,
+      "observations": {
+        "cases": [
+          {
+            "case": "missing_api_key",
+            "http_status": 400,
+            "code": "AI_KEY_REQUIRED",
+            "expected_status": 400,
+            "expected_code": "AI_KEY_REQUIRED",
+            "log_delta": 0,
+            "duration_ms": 39.82,
+            "passed": true
+          },
+          {
+            "case": "blank_api_key",
+            "http_status": 400,
+            "code": "AI_KEY_REQUIRED",
+            "expected_status": 400,
+            "expected_code": "AI_KEY_REQUIRED",
+            "log_delta": 0,
+            "duration_ms": 26.91,
+            "passed": true
+          },
+          {
+            "case": "non_visible_ascii_key",
+            "http_status": 400,
+            "code": "FORM_INVALID",
+            "expected_status": 400,
+            "expected_code": "FORM_INVALID",
+            "log_delta": 0,
+            "duration_ms": 38.93,
+            "passed": true
+          },
+          {
+            "case": "overlong_key",
+            "http_status": 400,
+            "code": "FORM_INVALID",
+            "expected_status": 400,
+            "expected_code": "FORM_INVALID",
+            "log_delta": 0,
+            "duration_ms": 29.5,
+            "passed": true
+          },
+          {
+            "case": "empty_description",
+            "http_status": 400,
+            "code": "FORM_INVALID",
+            "expected_status": 400,
+            "expected_code": "FORM_INVALID",
+            "log_delta": 0,
+            "duration_ms": 28.56,
+            "passed": true
+          },
+          {
+            "case": "overlong_description",
+            "http_status": 400,
+            "code": "FORM_INVALID",
+            "expected_status": 400,
+            "expected_code": "FORM_INVALID",
+            "log_delta": 0,
+            "duration_ms": 37.93,
+            "passed": true
+          },
+          {
+            "case": "admin_refused",
+            "http_status": 403,
+            "code": "FORBIDDEN",
+            "expected_status": 403,
+            "expected_code": "FORBIDDEN",
+            "log_delta": 0,
+            "duration_ms": 23.46,
+            "passed": true
+          },
+          {
+            "case": "non_lead_member_refused",
+            "http_status": 403,
+            "code": "FORBIDDEN",
+            "expected_status": 403,
+            "expected_code": "FORBIDDEN",
+            "log_delta": 0,
+            "duration_ms": 15.3,
+            "passed": true
+          },
+          {
+            "case": "url_http_loopback",
+            "http_status": 400,
+            "code": "FORM_INVALID",
+            "expected_status": 400,
+            "expected_code": "FORM_INVALID",
+            "log_delta": 0,
+            "duration_ms": 43.1,
+            "passed": true
+          },
+          {
+            "case": "url_userinfo",
+            "http_status": 400,
+            "code": "FORM_INVALID",
+            "expected_status": 400,
+            "expected_code": "FORM_INVALID",
+            "log_delta": 0,
+            "duration_ms": 30.67,
+            "passed": true
+          },
+          {
+            "case": "url_nonstandard_port",
+            "http_status": 400,
+            "code": "FORM_INVALID",
+            "expected_status": 400,
+            "expected_code": "FORM_INVALID",
+            "log_delta": 0,
+            "duration_ms": 31.69,
+            "passed": true
+          },
+          {
+            "case": "url_query",
+            "http_status": 400,
+            "code": "FORM_INVALID",
+            "expected_status": 400,
+            "expected_code": "FORM_INVALID",
+            "log_delta": 0,
+            "duration_ms": 42.05,
+            "passed": true
+          },
+          {
+            "case": "url_fragment",
+            "http_status": 400,
+            "code": "FORM_INVALID",
+            "expected_status": 400,
+            "expected_code": "FORM_INVALID",
+            "log_delta": 0,
+            "duration_ms": 27.29,
+            "passed": true
+          },
+          {
+            "case": "url_unlisted_host",
+            "http_status": 400,
+            "code": "FORM_INVALID",
+            "expected_status": 400,
+            "expected_code": "FORM_INVALID",
+            "log_delta": 0,
+            "duration_ms": 28.75,
+            "passed": true
+          },
+          {
+            "case": "url_private_literal_ip",
+            "http_status": 400,
+            "code": "FORM_INVALID",
+            "expected_status": 400,
+            "expected_code": "FORM_INVALID",
+            "log_delta": 0,
+            "duration_ms": 40.1,
+            "passed": true
+          },
+          {
+            "case": "terminal_project_refused",
+            "http_status": 409,
+            "code": "PROJECT_STATE_INVALID",
+            "expected_status": 409,
+            "expected_code": "PROJECT_STATE_INVALID",
+            "log_delta": 0,
+            "duration_ms": 40.1,
+            "note": "throwaway draft project moved to completed via SQL fixture",
+            "passed": true
+          }
+        ],
+        "all_expected": true,
+        "invalid_key_degradation": {
+          "case": "invalid_key_upstream_4xx",
+          "http_status": 200,
+          "degraded": true,
+          "degrade_reason": "AI 服务暂不可用，已降级为本地目录推荐，请人工核对",
+          "log_delta": 1,
+          "log_row": {
+            "model": "deepseek-flash",
+            "outcome": "error",
+            "http_status": 401,
+            "latency_ms": 91
+          },
+          "fallback_suggestions": 6,
+          "fallback_all_matched": true,
+          "duration_ms": 148.05
+        },
+        "invalid_model_degradation": {
+          "case": "invalid_model_upstream_4xx",
+          "http_status": 200,
+          "degraded": true,
+          "degrade_reason": "AI 服务暂不可用，已降级为本地目录推荐，请人工核对",
+          "log_delta": 1,
+          "log_row": {
+            "model": "gf-poc-model-does-not-exist",
+            "outcome": "error",
+            "http_status": 400,
+            "latency_ms": 107
+          },
+          "fallback_suggestions": 6,
+          "fallback_all_matched": true,
+          "duration_ms": 163.63
+        },
+        "omitted_project_degradation": {
+          "case": "new_project_form_without_project_id",
+          "http_status": 200,
+          "degraded": true,
+          "degrade_reason": "AI 服务暂不可用，已降级为本地目录推荐，请人工核对",
+          "log_delta": 1,
+          "log_row": {
+            "model": "deepseek-flash",
+            "outcome": "error",
+            "http_status": 401,
+            "latency_ms": 92
+          },
+          "fallback_suggestions": 6,
+          "fallback_all_matched": true,
+          "duration_ms": 150.87
+        },
+        "terminal_project_fixture": {
+          "project_code": "PRJ-0006",
+          "project_status": "completed",
+          "note": "isolated draft project changed via SQL fixture to test terminal-state gate"
+        }
+      }
+    },
+    {
+      "case_id": "C6-5",
+      "name": "服务端超时降级（AI_TIMEOUT_SECONDS=1 实测超时、落库与预算）",
+      "passed": true,
+      "duration_ms": 16294.39,
+      "observations": {
+        "effective_timeout_seconds": 1,
+        "ready_ms": 4248.52,
+        "description_chars": 1900,
+        "attempts": [
+          {
+            "attempt": 1,
+            "http_status": 200,
+            "duration_ms": 1092.94,
+            "degraded": true,
+            "degrade_reason": "AI 服务响应超时，已降级为本地目录推荐，请人工核对",
+            "suggestions": 7,
+            "schema_errors": []
+          }
+        ],
+        "observed_timeout": {
+          "attempt": 1,
+          "http_status": 200,
+          "duration_ms": 1092.94,
+          "degraded": true,
+          "degrade_reason": "AI 服务响应超时，已降级为本地目录推荐，请人工核对",
+          "suggestions": 7,
+          "schema_errors": []
+        },
+        "log_outcome": {
+          "model": "deepseek-flash",
+          "outcome": "timeout",
+          "http_status": null,
+          "latency_ms": 1010
+        },
+        "log_delta": 1,
+        "pending_rows": 0,
+        "fallback_all_matched": true,
+        "quota_consumed_by_timeout": 1,
+        "restore_exit_code": 0,
+        "restored_timeout_seconds": 15,
+        "restored_ready_ms": 4742.22
+      }
+    },
+    {
+      "case_id": "C6-6",
+      "name": "密钥与描述零落库/零日志扫描及 ai_call_log 结构检查",
+      "passed": true,
+      "duration_ms": 1473.59,
+      "observations": {
+        "db_dump_scan": {
+          "bytes": 72911,
+          "api_key_hits": 0,
+          "canary_hits": 0,
+          "system_prompt_hits": 0
+        },
+        "logs_before_timeout_restart": {
+          "bytes": 11058,
+          "api_key_hits": 0,
+          "canary_hits": 0,
+          "system_prompt_hits": 0
+        },
+        "logs_timeout_instance": {
+          "bytes": 13951,
+          "api_key_hits": 0,
+          "canary_hits": 0,
+          "system_prompt_hits": 0
+        },
+        "logs_after_restore": {
+          "bytes": 18711,
+          "api_key_hits": 0,
+          "canary_hits": 0,
+          "system_prompt_hits": 0
+        },
+        "response_leak_counts": {
+          "response_key": 0,
+          "response_canary": 0,
+          "response_system_prompt": 0
+        },
+        "ai_call_log_columns": [
+          "call_id",
+          "user_id",
+          "model",
+          "outcome",
+          "http_status",
+          "latency_ms",
+          "created_at"
+        ],
+        "ai_call_log_forbidden_columns": [],
+        "ai_call_log_total_rows": 46,
+        "pending_rows": 0,
+        "container_env_has_api_key_name": false,
+        "container_env_contains_api_key_value": false,
+        "container_ai_env_names": [
+          "AI_ALLOWED_HOSTS",
+          "AI_BASE_URL",
+          "AI_CONNECT_TIMEOUT_SECONDS",
+          "AI_DAILY_QUOTA",
+          "AI_MODEL",
+          "AI_TIMEOUT_SECONDS"
+        ],
+        "key_sha256_prefix": "92f6ac4b859e",
+        "canary_sha256_prefix": "8559f9f22cd3"
+      }
+    }
+  ]
+}
