@@ -114,7 +114,7 @@ GearFlow/
 | **公网部署、域名与 TLS 证书** | 仓库已备生产 `deploy/Caddyfile`，但未购置主机/域名/证书，未执行公网压测 | `deploy/README.md`、`POC_REPORT.md` §6 |
 | **AI 建议内容覆盖率人工评估** | 未构建人工标注的典型拍摄场景集，**未宣称满足** SRS §7.8.3「必要器材覆盖率 ≥90%」目标 | `POC_REPORT.md` §5 |
 | **AI Token/费用计量与百元熔断** | `ai_call_log` 仅统计每日次数与状态，未解析 `usage` Token/费用，未实现总预算熔断 | `V4__ai.sql`、`POC_REPORT.md` §5 |
-| **提前归还同日保护（`return_day_guard`）** | 因 `ISSUE-08` 已定调延期至生产 Phase 1，迁移与校验逻辑均暂未启用 | `06-待解决议题与风险.md`、`POC_REPORT.md` §5 |
+| **提前归还同日保护（`return_day_guard`）** | 因 `ISSUE-08` 最终日期口径待团队裁决，迁移与校验逻辑均暂未启用 | `06-待解决议题与风险.md`、`POC_REPORT.md` §5 |
 | **24h 临时图片物理清理定时任务** | 已实现未绑定超 24h 鉴权拒绝读取与绑定，但无后台 Cron 物理删除孤儿文件 | `Evidence.java`、`POC_REPORT.md` §5 |
 | **审计表拆列与独立 DDL 数据库账号** | `asset_audit` 采用 6 列精简结构（`operation_id` 存于 `asset_command`）；Flyway 与业务共用 `gearflow` 账号 | `V2__assets.sql`、`POC_REPORT.md` §5 |
-| **低值耗材与未决业务政策** | 低值耗材库存领用（`ISSUE-20`）按范围决议排除；`ISSUE-06` 改结论纠正、`ISSUE-10` 取机门禁已定调维持 MVP 边界（详见 07） | `06-待解决议题与风险.md`、`07-待解决议题与风险.md` |
+| **低值耗材与未决业务政策** | 低值耗材库存领用（`ISSUE-20`）按范围决议排除；`ISSUE-06` 改结论纠正与 `ISSUE-10` 政策待业务确认 | `06-待解决议题与风险.md`、`07-待解决议题与风险.md` |
