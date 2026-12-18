@@ -1,6 +1,6 @@
 # 工件 3：原型与概念验证（Prototype and PoC）
 
-> **仓库地址**：`https://github.com/Lrem1112/GearFlow`（当前工件分支：`docs/part3-artifacts`，基线提交 `fb9f972`）  
+> **仓库地址**：`https://github.com/Lrem1112/GearFlow`（代码实现基线：`fb9f972`）  
 > **线上部署状态**：无公网在线实例；提供一键可复现的本地 Docker Compose 整栈与可重复测试数据生成器（`test-data/seed.py`）。
 
 ---
@@ -114,7 +114,7 @@ GearFlow/
 | **公网部署、域名与 TLS 证书** | 仓库已备生产 `deploy/Caddyfile`，但未购置主机/域名/证书，未执行公网压测 | `deploy/README.md`、`POC_REPORT.md` §6 |
 | **AI 建议内容覆盖率人工评估** | 未构建人工标注的典型拍摄场景集，**未宣称满足** SRS §7.8.3「必要器材覆盖率 ≥90%」目标 | `POC_REPORT.md` §5 |
 | **AI Token/费用计量与百元熔断** | `ai_call_log` 仅统计每日次数与状态，未解析 `usage` Token/费用，未实现总预算熔断 | `V4__ai.sql`、`POC_REPORT.md` §5 |
-| **提前归还同日保护（`return_day_guard`）** | 因 `ISSUE-08` 最终日期口径待团队裁决，迁移与校验逻辑均暂未启用 | `06-待解决议题与风险.md`、`POC_REPORT.md` §5 |
+| **提前归还同日保护（`return_day_guard`）** | `V3`–`V5` 迁移与后端校验暂未创建 `return_day_guard` 冷却表与当日拦截逻辑，当前按直接缩减结束日释放占用（已于 `POC_REPORT.md` §5 披露） | `07-待解决议题与风险.md`、`POC_REPORT.md` §5 |
 | **24h 临时图片物理清理定时任务** | 已实现未绑定超 24h 鉴权拒绝读取与绑定，但无后台 Cron 物理删除孤儿文件 | `Evidence.java`、`POC_REPORT.md` §5 |
 | **审计表拆列与独立 DDL 数据库账号** | `asset_audit` 采用 6 列精简结构（`operation_id` 存于 `asset_command`）；Flyway 与业务共用 `gearflow` 账号 | `V2__assets.sql`、`POC_REPORT.md` §5 |
-| **低值耗材与未决业务政策** | 低值耗材库存领用（`ISSUE-20`）按范围决议排除；`ISSUE-06` 改结论纠正与 `ISSUE-10` 政策待业务确认 | `06-待解决议题与风险.md`、`07-待解决议题与风险.md` |
+| **范围外与后期扩展边界** | 低值耗材数量库存（`ISSUE-20`）按范围决议排除出本期；线上修改已验收损坏结论工单（`ISSUE-06`）、多级审批（`ISSUE-13`）与主动提醒（`ISSUE-15`）未纳入本期；窗口外取机一律按改期重批执行（`ISSUE-10` 固定规则） | `07-待解决议题与风险.md` |

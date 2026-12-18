@@ -97,7 +97,7 @@
   <rect x="62.0" y="780.0" width="414.0" height="118.0" rx="8.0" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.6" />
   <text x="269.0" y="819.0" fill="#0F766E" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="18" font-weight="700" text-anchor="middle" dominant-baseline="central">私有证据存储（/app/private-evidence）</text>
   <text x="269.0" y="840.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">独立持久卷 · 非静态目录公开 · 仅经 /api/files/{id} 鉴权读</text>
-  <text x="269.0" y="860.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">未绑定满 24h 禁读（物理清理 Job 留待生产二期）</text>
+  <text x="269.0" y="860.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">未绑定满 24h 禁读（尚未配置物理清理 Job）</text>
   <rect x="512.0" y="780.0" width="520.0" height="118.0" rx="8.0" fill="#FFFFFF" stroke="#1E3A5F" stroke-width="1.6" />
   <text x="772.0" y="819.0" fill="#1E3A5F" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="18" font-weight="700" text-anchor="middle" dominant-baseline="central">MySQL 8.4（Flyway V1–V5 · 26 表 + 1 视图）</text>
   <text x="772.0" y="840.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">V1 会话/账号 · V2 台账/预约/受阻 · V3 工作流/换机/审计</text>
@@ -119,5 +119,5 @@
   <text x="132.0" y="930.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="14" font-weight="400" text-anchor="start" dominant-baseline="central">同步调用 / 数据库事务读写</text>
   <polyline points="410.0,930.0 470.0,930.0" fill="none" stroke="#6D28D9" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 5" marker-end="url(#arrow-violet)" />
   <text x="480.0" y="930.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="14" font-weight="400" text-anchor="start" dominant-baseline="central">受限外部 AI 调用（只读规划 · 无业务写权限）</text>
-  <text x="1338.0" y="930.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="14" font-weight="400" text-anchor="end" dominant-baseline="central">数据口径：GearFlow main @ fb9f972</text>
+  <text x="1338.0" y="930.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="14" font-weight="400" text-anchor="end" dominant-baseline="central">代码与 PoC 基线：GearFlow fb9f972</text>
 </svg>

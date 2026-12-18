@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1400" height="920" viewBox="0 0 1400 920" role="img" aria-labelledby="title desc">
   <title id="title">图 2-2 GearFlow 更新后的单机容器部署与网络隔离架构</title>
-  <desc id="desc">展示根目录 compose.yaml 的三容器双网隔离拓扑（ingress_net 与 internal data_net）、持久卷、BYOK 外部 AI 边界及待生产补齐项。</desc>
+  <desc id="desc">展示根目录 compose.yaml 的三容器双网隔离拓扑（ingress_net 与 internal data_net）、持久卷、BYOK 外部 AI 边界及当前部署边界。</desc>
   <defs>
     <marker id="arrow-slate" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M 0 0 L 10 4 L 0 8 Z" fill="#475569" />
@@ -63,7 +63,7 @@
   <text x="715.0" y="725.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">PoC 5 验证：重启前后 5 份证据 SHA-256 一致</text>
   <rect x="518.0" y="768.0" width="394.0" height="58.0" rx="8.0" fill="#FFFBEB" stroke="#B45309" stroke-width="1.6" stroke-dasharray="7 5" />
   <text x="715.0" y="787.5" fill="#B45309" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="15" font-weight="700" text-anchor="middle" dominant-baseline="central">未绑定临时图策略</text>
-  <text x="715.0" y="807.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="12" font-weight="400" text-anchor="middle" dominant-baseline="central">超 24h 鉴权拒绝读取（物理清理 Job 留待二期）</text>
+  <text x="715.0" y="807.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="12" font-weight="400" text-anchor="middle" dominant-baseline="central">超 24h 鉴权拒绝读取（尚未配置物理清理 Job）</text>
   <polyline points="285.0,566.0 285.0,658.0" fill="none" stroke="#0F766E" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)" />
   <text x="300.0" y="589.0" fill="#0F766E" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="700" text-anchor="start" dominant-baseline="central">JDBC :3306</text>
   <polyline points="285.0,752.0 285.0,768.0" fill="none" stroke="#0F766E" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)" />
@@ -80,7 +80,7 @@
   <rect x="976.0" y="480.0" width="62.0" height="22.0" rx="4.0" fill="#FFFFFF" stroke="none" stroke-width="1.6" />
   <text x="1007.0" y="491.0" fill="#6D28D9" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="700" text-anchor="middle" dominant-baseline="central">HTTPS</text>
   <rect x="1050.0" y="636.0" width="310.0" height="208.0" rx="8.0" fill="#FFFBEB" stroke="#B45309" stroke-width="1.6" stroke-dasharray="7 5" />
-  <text x="1205.0" y="690.0" fill="#B45309" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="16" font-weight="700" text-anchor="middle" dominant-baseline="central">面向生产的部署未尽项（留白边界）</text>
+  <text x="1205.0" y="690.0" fill="#B45309" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="16" font-weight="700" text-anchor="middle" dominant-baseline="central">当前部署边界（生产上线需补齐项）</text>
   <text x="1205.0" y="710.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">1. 公网域名、TLS 证书与生产 Override</text>
   <text x="1205.0" y="730.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">2. 异机备份脚本（mysqldump + 图片清单）</text>
   <text x="1205.0" y="750.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">3. 24h 临时图片物理删除定时任务</text>
@@ -89,6 +89,6 @@
   <polyline points="40.0,886.0 96.0,886.0" fill="none" stroke="#1E3A5F" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-navy)" />
   <text x="106.0" y="886.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="14" font-weight="400" text-anchor="start" dominant-baseline="central">容器实装通信链路</text>
   <polyline points="320.0,886.0 376.0,886.0" fill="none" stroke="#B45309" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 5" marker-end="url(#arrow-amber)" />
-  <text x="386.0" y="886.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="14" font-weight="400" text-anchor="start" dominant-baseline="central">待生产二期补齐的运维与安全策略</text>
+  <text x="386.0" y="886.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="14" font-weight="400" text-anchor="start" dominant-baseline="central">未纳入当前运行实例的生产运维项（详见工件 5）</text>
   <text x="1360.0" y="886.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="14" font-weight="400" text-anchor="end" dominant-baseline="central">参考文件：compose.yaml · deploy/Caddyfile*</text>
 </svg>
