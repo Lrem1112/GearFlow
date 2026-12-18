@@ -5,8 +5,10 @@ docs/**/assets/**/*.svg
 docs/**/assets/**/*.pdf
 docs/**/flows/*.svg
 
-# 例外：课程要求原文
+# 例外：课程要求原文与作业 3 架构图可编辑 SVG 源文件
 !docs/构想与需求分析/作业1-要求.pdf
+!docs/实现与评估/**/assets/*.svg
+!docs/实现与评估/**/assets/**/*.svg
 
 # 前端构建产物、依赖与本地演示数据
 frontend/node_modules/

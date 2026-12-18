@@ -4,11 +4,13 @@ GearFlow 是一个面向中小型媒体团队、校园影视社团及独立工�
 
 ## 仓库目录
 
-- [`docs/`](docs/README.md)：第一部分（构想与需求分析）及第二部分（设计工件）文档与图源
-- [`api/`](api/README.md)：OpenAPI 3.0.3 契约与前后端接口规约
+- [`docs/`](docs/README.md)：第一部分（构想与需求分析）、第二部分（设计工件）及第三部分（实现与评估）文档与图源
+- [`poc/`](poc/README.md)：6 项核心设计 PoC + Playwright 首屏测试套件与实测报告（`poc/results/POC_REPORT.md`，31/31 PASS）
+- [`test-data/`](test-data/README.md)：全流程功能测试数据集生成器（`seed.py empty` / `full`）
+- [`api/`](api/README.md)：OpenAPI 3.0.3 契约与前后端接口规约（54 路径 / 59 操作 / 77 Schema）
 - [`deploy/`](deploy/README.md)：Caddy 入口配置与本地/生产部署约定
-- [`frontend/`](frontend/README.md)：Vue 3 + TypeScript 前端原型（P0–P10 十一屏，从作业 2 迁入作为 Part III 实现起点）
-- `scripts/`：架构图与设计模型渲染脚本
+- [`frontend/`](frontend/README.md)：Vue 3 + TypeScript 前端应用（P0–P10 十一屏，含 Vitest 与 Playwright E2E）
+- `scripts/`：Part II 架构图与设计模型渲染脚本
 
 ## 后端
 

@@ -1,0 +1,123 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="960" viewBox="0 0 1400 960" role="img" aria-labelledby="title desc">
+  <title id="title">图 2-1 GearFlow 更新后的系统逻辑架构（Part III 实现态）</title>
+  <desc id="desc">展示 Vue 3 前端、OpenAPI 3.0.3 契约入口、Spring Boot 业务模块与控制器分布、共享一致性边界、MySQL V1-V5、私有证据卷及 BYOK AI 网关。</desc>
+  <defs>
+    <marker id="arrow-slate" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 10 4 L 0 8 Z" fill="#475569" />
+    </marker>
+    <marker id="arrow-navy" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 10 4 L 0 8 Z" fill="#1E3A5F" />
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 10 4 L 0 8 Z" fill="#0F766E" />
+    </marker>
+    <marker id="arrow-violet" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 10 4 L 0 8 Z" fill="#6D28D9" />
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 10 4 L 0 8 Z" fill="#B45309" />
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1400" height="960" fill="#FFFFFF" />
+  <text x="700.0" y="34.0" fill="#1E293B" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="26" font-weight="700" text-anchor="middle" dominant-baseline="central">图 2-1 GearFlow 更新后的系统逻辑架构（Part III 实现态）</text>
+  <text x="700.0" y="64.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="15" font-weight="400" text-anchor="middle" dominant-baseline="central">基于 OpenAPI 3.0.3（54 路径 / 59 操作 / 77 Schema）落地的模块化单体与 BYOK AI 边界</text>
+  <rect x="40.0" y="95.0" width="1320.0" height="118.0" rx="10.0" fill="#F7FAFC" stroke="#1E3A5F" stroke-width="1.8" />
+  <text x="62.0" y="118.0" fill="#1E3A5F" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="17" font-weight="700" text-anchor="start" dominant-baseline="central">客户端层 · Vue 3.5 + TypeScript + Pinia + Vue Router 4.5</text>
+  <rect x="62.0" y="136.0" width="400.0" height="62.0" rx="8.0" fill="#FFFFFF" stroke="#1E3A5F" stroke-width="1.6" />
+  <text x="262.0" y="157.0" fill="#1E3A5F" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="16" font-weight="700" text-anchor="middle" dominant-baseline="central">P0–P10 十一屏同路由界面</text>
+  <text x="262.0" y="177.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">Tailwind 4 + Element Plus 按需 · 原生 &lt;dialog&gt;</text>
+  <rect x="484.0" y="136.0" width="440.0" height="62.0" rx="8.0" fill="#FFFFFF" stroke="#1E3A5F" stroke-width="1.6" />
+  <text x="704.0" y="157.0" fill="#1E3A5F" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="16" font-weight="700" text-anchor="middle" dominant-baseline="central">协议客户端（http.ts / config.ts）</text>
+  <text x="704.0" y="177.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">mock|real|hybrid · CSRF 403 单次重试 · Idempotency-Key</text>
+  <rect x="946.0" y="136.0" width="392.0" height="62.0" rx="8.0" fill="#F5F3FF" stroke="#6D28D9" stroke-width="1.6" />
+  <text x="1142.0" y="157.0" fill="#6D28D9" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="16" font-weight="700" text-anchor="middle" dominant-baseline="central">BYOK 本地配置（aiSettings.ts）</text>
+  <text x="1142.0" y="177.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">Key 仅存浏览器 localStorage · 随请求体发往代理</text>
+  <polyline points="700.0,213.0 700.0,248.0" fill="none" stroke="#1E3A5F" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-navy)" />
+  <text x="716.0" y="230.0" fill="#1E3A5F" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="14" font-weight="400" text-anchor="start" dominant-baseline="central">HTTPS / 同源 /api/* · Cookie(JSESSIONID) + X-XSRF-TOKEN + 预期版本号</text>
+  <rect x="40.0" y="248.0" width="1320.0" height="480.0" rx="10.0" fill="#F7FAFC" stroke="#1E3A5F" stroke-width="2.0" />
+  <text x="62.0" y="272.0" fill="#1E3A5F" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="17" font-weight="700" text-anchor="start" dominant-baseline="central">业务应用层 · Spring Boot 4.1.3 模块化单体（Java 21 · 11 控制器 / 59 HTTP 端点）</text>
+  <rect x="62.0" y="294.0" width="1276.0" height="62.0" rx="8.0" fill="#EFF4FA" stroke="#1E3A5F" stroke-width="1.6" />
+  <text x="700.0" y="315.0" fill="#1E3A5F" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="17" font-weight="700" text-anchor="middle" dominant-baseline="central">API 与统一认证入口（AuthInterceptor + ApiError + Spring Session JDBC）</text>
+  <text x="700.0" y="335.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">解析会话与 @RequestAttribute("actor") · 校验全局角色与项目成员 · 统一映射 400/401/403/404/409/422 错误码</text>
+  <polyline points="700.0,356.0 700.0,378.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="174.0,378.0 1206.0,378.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="174.0,378.0 174.0,404.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-slate)" />
+  <polyline points="412.0,378.0 412.0,404.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-slate)" />
+  <polyline points="650.0,378.0 650.0,404.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-slate)" />
+  <polyline points="888.0,378.0 888.0,404.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-slate)" />
+  <polyline points="1206.0,378.0 1206.0,404.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-slate)" />
+  <rect x="62.0" y="404.0" width="224.0" height="112.0" rx="8.0" fill="#FFFFFF" stroke="#1E3A5F" stroke-width="1.6" />
+  <text x="174.0" y="430.0" fill="#1E3A5F" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="17" font-weight="700" text-anchor="middle" dominant-baseline="central">身份与总览</text>
+  <text x="174.0" y="450.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">Auth (5) · AdminApi (5)</text>
+  <text x="174.0" y="470.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">登录/CSRF/账号停用</text>
+  <text x="174.0" y="490.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">四类待办统计与分页</text>
+  <rect x="300.0" y="404.0" width="224.0" height="112.0" rx="8.0" fill="#FFFFFF" stroke="#1E3A5F" stroke-width="1.6" />
+  <text x="412.0" y="430.0" fill="#1E3A5F" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="17" font-weight="700" text-anchor="middle" dominant-baseline="central">项目与审批</text>
+  <text x="412.0" y="450.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">Projects (14) · Reviews (7)</text>
+  <text x="412.0" y="470.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">立项/追加/重提/BR-10</text>
+  <text x="412.0" y="490.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">整单批准与调配确认</text>
+  <rect x="538.0" y="404.0" width="224.0" height="112.0" rx="8.0" fill="#FFFFFF" stroke="#1E3A5F" stroke-width="1.6" />
+  <text x="650.0" y="430.0" fill="#1E3A5F" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="17" font-weight="700" text-anchor="middle" dominant-baseline="central">交接与验收</text>
+  <text x="650.0" y="450.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">Handovers (5) · Inspections (5)</text>
+  <text x="650.0" y="470.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">出库/两阶段应急换机</text>
+  <text x="650.0" y="490.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">签收/422定损/追加修订</text>
+  <rect x="776.0" y="404.0" width="224.0" height="112.0" rx="8.0" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.6" />
+  <text x="888.0" y="431.5" fill="#0F766E" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="16" font-weight="700" text-anchor="middle" dominant-baseline="central">台账、规格与受阻</text>
+  <text x="888.0" y="451.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="12" font-weight="400" text-anchor="middle" dominant-baseline="central">Assets(10)·Catalog(3)·Disrupt(2)</text>
+  <text x="888.0" y="470.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="12" font-weight="400" text-anchor="middle" dominant-baseline="central">SPU/SKU·JSON规格三态校验</text>
+  <text x="888.0" y="489.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="12" font-weight="400" text-anchor="middle" dominant-baseline="central">维修/淘汰与受阻复核</text>
+  <rect x="1074.0" y="404.0" width="264.0" height="112.0" rx="8.0" fill="#F5F3FF" stroke="#6D28D9" stroke-width="1.6" />
+  <text x="1206.0" y="430.0" fill="#6D28D9" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="17" font-weight="700" text-anchor="middle" dominant-baseline="central">AI 建议网关（只读规划器）</text>
+  <text x="1206.0" y="450.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">AiApi (1) + AiPlanner</text>
+  <text x="1206.0" y="470.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">BYOK + AI_ALLOWED_HOSTS</text>
+  <text x="1206.0" y="490.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">无业务写权限 · 失败降级</text>
+  <polyline points="1074.0,464.0 1000.0,464.0" fill="none" stroke="#6D28D9" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-violet)" />
+  <text x="1037.0" y="444.0" fill="#6D28D9" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="12" font-weight="700" text-anchor="middle" dominant-baseline="central">只读目录</text>
+  <polyline points="174.0,516.0 174.0,540.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="412.0,516.0 412.0,540.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="650.0,516.0 650.0,540.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="888.0,516.0 888.0,540.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="174.0,540.0 888.0,540.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="531.0,540.0 531.0,562.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-slate)" />
+  <rect x="62.0" y="562.0" width="938.0" height="66.0" rx="8.0" fill="#EFF4FA" stroke="#1E3A5F" stroke-width="1.6" />
+  <text x="531.0" y="585.0" fill="#1E3A5F" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="17" font-weight="700" text-anchor="middle" dominant-baseline="central">共享工作流策略与文件接入（Workflow + Evidence (2)）</text>
+  <text x="531.0" y="605.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">双维度权限与 BR-10 回避 · 先鉴权再写幂等(FIX-04/06) · 闭区间冲突过滤(FIX-01) · 4类图片用途校验</text>
+  <rect x="62.0" y="646.0" width="938.0" height="66.0" rx="8.0" fill="#ECFDF5" stroke="#0F766E" stroke-width="1.6" />
+  <text x="531.0" y="669.0" fill="#0F766E" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="17" font-weight="700" text-anchor="middle" dominant-baseline="central">一致性边界与事务协调（Spring JDBC · READ COMMITTED）</text>
+  <text x="531.0" y="689.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">统一锁序：request → line → instance FOR UPDATE(FIX-05) · asset_command 幂等 · asset_audit 追加审计</text>
+  <polyline points="531.0,628.0 531.0,646.0" fill="none" stroke="#0F766E" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)" />
+  <rect x="1074.0" y="562.0" width="264.0" height="150.0" rx="8.0" fill="#F5F3FF" stroke="#6D28D9" stroke-width="1.6" />
+  <text x="1206.0" y="597.0" fill="#6D28D9" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="16" font-weight="700" text-anchor="middle" dominant-baseline="central">配额锁与流式超时控制</text>
+  <text x="1206.0" y="617.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">account FOR UPDATE 原子预占</text>
+  <text x="1206.0" y="637.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">HttpClient 单例 + 虚拟线程超时</text>
+  <text x="1206.0" y="657.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">MAX_TOKENS=4096 (FIX-08/09)</text>
+  <text x="1206.0" y="677.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">仅写 ai_call_log（不存密钥）</text>
+  <polyline points="1206.0,516.0 1206.0,562.0" fill="none" stroke="#6D28D9" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-violet)" />
+  <rect x="62.0" y="780.0" width="414.0" height="118.0" rx="8.0" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.6" />
+  <text x="269.0" y="819.0" fill="#0F766E" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="18" font-weight="700" text-anchor="middle" dominant-baseline="central">私有证据存储（/app/private-evidence）</text>
+  <text x="269.0" y="840.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">独立持久卷 · 非静态目录公开 · 仅经 /api/files/{id} 鉴权读</text>
+  <text x="269.0" y="860.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">未绑定满 24h 禁读（物理清理 Job 留待生产二期）</text>
+  <rect x="512.0" y="780.0" width="520.0" height="118.0" rx="8.0" fill="#FFFFFF" stroke="#1E3A5F" stroke-width="1.6" />
+  <text x="772.0" y="819.0" fill="#1E3A5F" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="18" font-weight="700" text-anchor="middle" dominant-baseline="central">MySQL 8.4（Flyway V1–V5 · 26 表 + 1 视图）</text>
+  <text x="772.0" y="840.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">V1 会话/账号 · V2 台账/预约/受阻 · V3 工作流/换机/审计</text>
+  <text x="772.0" y="860.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">V4 ai_call_log · V5 pending_slot 生成列唯一索引(FIX-03)</text>
+  <rect x="1074.0" y="780.0" width="264.0" height="118.0" rx="8.0" fill="#F5F3FF" stroke="#6D28D9" stroke-width="1.6" stroke-dasharray="7 5" />
+  <text x="1206.0" y="809.0" fill="#6D28D9" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="17" font-weight="700" text-anchor="middle" dominant-baseline="central">外部 OpenAI 兼容模型服务</text>
+  <text x="1206.0" y="829.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">DeepSeek 官方接口（HTTPS 443）</text>
+  <text x="1206.0" y="849.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">仅传拍摄描述与最小 SPU 目录</text>
+  <text x="1206.0" y="869.5" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="middle" dominant-baseline="central">超时/4xx 自动降级本地规划器</text>
+  <polyline points="269.0,712.0 269.0,780.0" fill="none" stroke="#0F766E" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)" />
+  <text x="283.0" y="746.0" fill="#0F766E" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="start" dominant-baseline="central">受控文件 I/O</text>
+  <polyline points="756.0,712.0 756.0,780.0" fill="none" stroke="#1E3A5F" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-navy)" />
+  <text x="770.0" y="746.0" fill="#1E3A5F" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="start" dominant-baseline="central">Spring JDBC 读写</text>
+  <polyline points="1116.0,712.0 1116.0,748.0 976.0,748.0 976.0,780.0" fill="none" stroke="#6D28D9" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-violet)" />
+  <text x="1046.0" y="764.0" fill="#6D28D9" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="12" font-weight="400" text-anchor="middle" dominant-baseline="central">写 ai_call_log</text>
+  <polyline points="1206.0,712.0 1206.0,780.0" fill="none" stroke="#6D28D9" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 5" marker-end="url(#arrow-violet)" />
+  <text x="1220.0" y="746.0" fill="#6D28D9" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="13" font-weight="400" text-anchor="start" dominant-baseline="central">HTTPS 443</text>
+  <polyline points="62.0,930.0 122.0,930.0" fill="none" stroke="#1E3A5F" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-navy)" />
+  <text x="132.0" y="930.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="14" font-weight="400" text-anchor="start" dominant-baseline="central">同步调用 / 数据库事务读写</text>
+  <polyline points="410.0,930.0 470.0,930.0" fill="none" stroke="#6D28D9" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 5" marker-end="url(#arrow-violet)" />
+  <text x="480.0" y="930.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="14" font-weight="400" text-anchor="start" dominant-baseline="central">受限外部 AI 调用（只读规划 · 无业务写权限）</text>
+  <text x="1338.0" y="930.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="14" font-weight="400" text-anchor="end" dominant-baseline="central">数据口径：GearFlow main @ fb9f972</text>
+</svg>

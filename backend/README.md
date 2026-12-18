@@ -60,7 +60,7 @@ docker compose exec db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -ugearflow gearf
 
 ## AI 建议（V4 / DeepSeek）
 
-`POST /api/ai/suggestions` 是「自带密钥（BYOK）」网关：**请求体必须携带 `project_id` 与 `api_key`**（`base_url`、`model` 可覆盖默认值），否则返回 400 `AI_KEY_REQUIRED`；后端不再提供服务器级默认 key。仅**草稿项目的设备负责人**可调用（UC-11 / CR-16），`base_url` 强制 HTTPS 且 host 必须在 `AI_ALLOWED_HOSTS` 白名单内（拒绝回环、私网与链路本地地址，防止 SSRF）。前端在「AI 建议」抽屉的「API 设置」里填写，key 仅保存在浏览器 localStorage，但会随请求体发送到服务端代理转发——服务端不持久化、不记日志。可配置的环境变量：
+`POST /api/ai/suggestions` 是「自带密钥（BYOK）」网关：**请求体必须携带 `api_key`（`project_id` 为可选：新建立项表单可不传，传入时校验设备负责人与可编辑项目状态）**（`base_url`、`model` 可覆盖默认值），否则返回 400 `AI_KEY_REQUIRED`；后端不再提供服务器级默认 key。仅**草稿/活跃/待审可编辑项目的设备负责人**（或新建项目填报阶段的非系统管理员）可调用（UC-11 / CR-16），`base_url` 强制 HTTPS 且 host 必须在 `AI_ALLOWED_HOSTS` 白名单内（拒绝回环、私网与链路本地地址，防止 SSRF）。前端在「AI 建议」抽屉的「API 设置」里填写，key 仅保存在浏览器 localStorage，但会随请求体发送到服务端代理转发——服务端不持久化、不记日志。可配置的环境变量：
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
