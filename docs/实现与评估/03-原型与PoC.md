@@ -64,39 +64,36 @@ GearFlow/
 ### 3.2.1 一键启动整栈（Windows PowerShell / Linux Bash 通用）
 
 1. **前置条件**：已安装并启动 Docker Desktop（或 Docker Engine + Compose v2）；如需运行 `seed.py` 或 PoC 脚本，本机具备 Python 3.10+。
-2. **准备根环境变量**：在仓库根目录复制模板并设置两个不同的随机密码（建议 16–32 位字母数字）：
+2. **方式 A：根目录 `compose.yaml` 整栈启动（含前端 `ingress` + 后端 + MySQL，标准验收方式）**：
+   在仓库根目录复制模板并设置两个不同的随机密码（建议 16–32 位字母数字）：
    ```powershell
    Copy-Item .env.example .env
    # 编辑 .env：设置 DB_PASSWORD 与 BOOTSTRAP_PASSWORD，本机 HTTP 调试保留 COOKIE_SECURE=false
-   ```
-   > 若希望快速体验全部业务数据，**不需手动向空库导 SQL**，可直接运行第 4 步 `test-data/seed.py`。
-3. **构建并启动整栈**：
-   ```powershell
    docker compose up --build -d
    docker compose ps
    # 确认 ingress / backend / db 均健康；访问 http://127.0.0.1:8080/
    ```
-   > 注：整栈无需配置外部 `AI_API_KEY` 即可零报错启动；登录任意普通成员或库管员后，在「申请借用 → AI 建议 → API 设置」中填入自己的 DeepSeek Key 即可体验 BYOK 推荐（密钥仅留存在浏览器 `localStorage`）。
-4. **导入可重复测试数据与试用账号（推荐）**：
-   先在 `backend/.env` 配置相同的 `DB_PASSWORD`、`BOOTSTRAP_PASSWORD` 与 `COOKIE_SECURE=false`（`seed.py` 会在独立容器或 `backend/` 环境下重置库与证据卷）：
+   > 注：整栈无需配置外部 `AI_API_KEY` 即可零报错启动；空库如需导入 11 条示例型号，可在启动后执行 `Get-Content backend/tests/catalog.sql -Raw | docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -ugearflow gearflow'`。登录任意普通成员或库管员后，在「申请借用 → AI 建议 → API 设置」中填入 DeepSeek Key 即可体验 BYOK 推荐（密钥仅留存在浏览器 `localStorage`）。
+3. **方式 B：预置全流程测试数据集联调（`backend/` + `test-data/seed.py` + 前端 `pnpm dev`）**：
+   `test-data/seed.py` 针对 `backend/compose.yaml` 操作并占用 `127.0.0.1:8080`；**运行前请先停止方式 A 的根目录整栈**（`docker compose down`）以免 8080 端口冲突。先在 `backend/.env` 配置 `DB_PASSWORD`、`BOOTSTRAP_PASSWORD` 与 `COOKIE_SECURE=false`，再执行：
    ```powershell
-   # 选项 A：空白基线（3 个账号 + 11 个型号目录，无项目与设备）
+   # 选项 1：空白基线（3 个账号 + 11 个型号目录，无项目与设备）
    python test-data/seed.py empty --yes
 
-   # 选项 B：完整演示基线（3 账号 + 11 型号 + 31 台设备 + 12 个覆盖全流程的项目）
+   # 选项 2：完整演示基线（3 账号 + 11 型号 + 31 台设备 + 12 个覆盖全流程的项目）
    python test-data/seed.py full --yes
    ```
-   - 预置试用账号（密码均为 `.env` 中的 `BOOTSTRAP_PASSWORD`）：
-     - `manager`（设备库管理员 `equipment_manager`）
-     - `sysadmin`（系统管理员 `system_admin`）
-     - `member1`（普通成员 `member`，11 个演示项目的设备负责人；`PRJ-0011` 特意由 `manager` 担任负责人以演示 BR-10 回避）
-   - 若仅按 `backend/` 单独启动后端做接口调试（无前端 `ingress`），可在 `backend/` 执行 `docker compose up --build -d` 并用 `docker compose cp tests/catalog.sql db:/tmp/catalog.sql` 导入 11 条示例型号后配合 `frontend/` `pnpm dev` 联调。
-5. **复现全部 6 项 PoC 实测**：
+   随后在 `frontend/` 执行 `pnpm dev --host 127.0.0.1` 访问本地开发页。预置试用账号（密码均为 `backend/.env` 中的 `BOOTSTRAP_PASSWORD`）：
+   - `manager`（设备库管理员 `equipment_manager`）
+   - `sysadmin`（系统管理员 `system_admin`）
+   - `member1`（普通成员 `member`，11 个演示项目的设备负责人；`PRJ-0011` 特意由 `manager` 担任负责人以演示 BR-10 回避）
+4. **复现自动化 PoC 验证套件**：
+   在当前终端设置 `DB_PASSWORD` 与 `BOOTSTRAP_PASSWORD`（先停止占用 8080 的其他容器）；若需连同运行 PoC 6（AI 网关）与配套分支 `feat/poc-ai-quality` 中的 PoC 7（AI 质量探索性观测），另须设置 `AI_API_KEY`（未设时仅运行 PoC 1–5 与 Playwright 首屏）：
    ```powershell
    # 使用独立项目名 gfpoc 隔离运行，结束后自动清理测试容器与卷
    python poc/run_all.py
    ```
-6. **停止整栈**：`docker compose down`（保留数据库与图片持久卷）或 `docker compose down -v`（清空数据重置）。
+5. **停止整栈**：`docker compose down`（保留数据库与图片持久卷）或 `docker compose down -v`（清空数据重置）。
 
 ---
 

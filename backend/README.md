@@ -49,7 +49,7 @@ docker compose exec db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -ugearflow gearf
 
 ## 工作流模块（V3）
 
-本分支基于 `feat/asset-lifecycle`（内容包含 #39 与 #40），合并顺序为 #39 → #40 → 本分支。`V3__workflow.sql` 新增 project、project_member、borrow_request、borrow_line、lead_confirmation、handover_record、handover_evidence、accessory_snapshot、return_declaration、inspection_record、loss_closure、emergency_swap 与 id_sequence，并把 asset_evidence 扩展为多态证据（target_type）。
+`V3__workflow.sql` 新增 project、project_member、borrow_request、borrow_line、lead_confirmation、handover_record、handover_evidence、accessory_snapshot、return_declaration、return_declaration_line、inspection_record、loss_closure、emergency_swap 与 id_sequence（共 14 表），并把 asset_evidence 扩展为多态证据（target_type）。
 
 - 立项与申请：`POST /api/projects`、`requests/initial`、`requests/supplement`、`PUT /api/requests/{id}`、`resubmit`、`reopen-draft`。BR-30 通过同项目 pending_approval 唯一性保证。
 - 核查与审批：BR-10 在服务端强制校验（操作者不能是本项目设备负责人）；整单批准在实例行锁内校验核查、调配确认、可用性与档期后写入 reservation。
