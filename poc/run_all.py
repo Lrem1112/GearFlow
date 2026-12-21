@@ -54,6 +54,8 @@ POC_SCRIPTS = [
 
 AI_POC_FILE = RESULTS_DIR / "poc_06_ai_gateway.json"
 AI_POC_SCRIPT = POC_DIR / "poc_06_ai_gateway.py"
+AI_QUALITY_POC_FILE = RESULTS_DIR / "poc_07_ai_quality.json"
+AI_QUALITY_POC_SCRIPT = POC_DIR / "poc_07_ai_quality.py"
 
 
 # ------------------------------------------------------------------ process
@@ -158,10 +160,22 @@ def run_frontend() -> None:
         raise RuntimeError(f"Playwright first-screen measurement failed with exit code {code}")
 
 
-def run_ai() -> None:
+def reset_stack_for_poc7() -> None:
+    print(
+        "\n===== reset gfpoc for a clean 31-device PoC 7 AI quality observation =====",
+        flush=True,
+    )
+    if _compose("down", "-v", "--remove-orphans", timeout=300) != 0:
+        raise RuntimeError("docker compose down -v before PoC 7 failed")
+    if _compose("up", "-d", timeout=600) != 0:
+        raise RuntimeError("docker compose up -d before PoC 7 failed")
+    _wait_http()
+
+
+def run_ai(reset_before_poc7: bool) -> None:
     if not os.environ.get("AI_API_KEY"):
         print(
-            "\nAI_API_KEY is not set: skipping PoC 6 AI suggestion gateway suite "
+            "\nAI_API_KEY is not set: skipping PoC 6 & PoC 7 AI suites "
             "(existing reports stay unchanged).",
             flush=True,
         )
@@ -170,6 +184,18 @@ def run_ai() -> None:
     code = _run([sys.executable, str(AI_POC_SCRIPT)])
     if code != 0:
         raise RuntimeError(f"PoC 6 failed with exit code {code}")
+    if reset_before_poc7:
+        reset_stack_for_poc7()
+    else:
+        print(
+            "\nWARNING: --skip-compose skips resetting gfpoc before PoC 7; "
+            "PoC 7 expects a clean 31-device database.",
+            flush=True,
+        )
+    print("\n===== PoC 7: AI suggestion quality observation =====", flush=True)
+    code7 = _run([sys.executable, str(AI_QUALITY_POC_SCRIPT)])
+    if code7 != 0:
+        raise RuntimeError(f"PoC 7 failed with exit code {code7}")
 
 
 # -------------------------------------------------------------------- report
@@ -188,6 +214,8 @@ def load_results() -> dict[str, dict[str, Any]]:
     data = {key: load_json(path) for key, path in POC_FILES.items()}
     if AI_POC_FILE.exists():
         data["poc_06"] = load_json(AI_POC_FILE)
+    if AI_QUALITY_POC_FILE.exists():
+        data["poc_07"] = load_json(AI_QUALITY_POC_FILE)
     if not METADATA_PATH.exists():
         raise SystemExit(f"Missing report metadata: {METADATA_PATH}")
     data["metadata"] = load_json(METADATA_PATH)
@@ -294,20 +322,47 @@ def build_summary(results: dict[str, dict[str, Any]]) -> tuple[str, str]:
     all_passed_total = total_passed + int(f_summary["passed_pages"])
     all_total = total_cases + int(f_summary["total_pages"])
     scope = "5 项 PoC + Playwright 首屏" + (" + AI 网关" if "poc_06" in results else "")
+    gate_pass = all(row[-1] == "PASS" for row in rows)
     rows.append(
         [
-            "合计",
+            "门禁合计",
             scope,
             all_total,
             all_passed_total,
             fmt_rate(all_passed_total, all_total),
-            "PASS" if all(row[-1] == "PASS" for row in rows) else "FAIL",
+            "PASS" if gate_pass else "FAIL",
         ]
     )
-    return table(
-        ["PoC", "标题", "用例数", "通过", "通过率", "结论"],
-        rows,
-    ), f"{all_passed_total}/{all_total}"
+    summary_md = table(["PoC", "标题", "用例数", "通过", "通过率", "结论"], rows)
+    if "poc_07" in results:
+        aiq = results["poc_07"]
+        q_summary = aiq["summary"]
+        c75 = obs(aiq, "C7-5")
+        valid_non_degraded = bool(
+            q_summary.get("all_passed")
+            and c75.get("all_non_degraded_valid")
+            and c75.get("non_degraded_count") == c75.get("total_calls")
+        )
+        obs_status = "已完成观测（非门禁）" if valid_non_degraded else "观测无效（含降级或执行失败）"
+        obs_table = table(
+            ["探索性观测", "标题", "调用数", "非降级数", "执行时间", "状态"],
+            [
+                [
+                    aiq["poc_id"],
+                    aiq["title"],
+                    c75.get("total_calls", "—"),
+                    c75.get("non_degraded_count", "—"),
+                    aiq.get("finished_at", "—"),
+                    obs_status,
+                ]
+            ],
+        )
+        summary_md += (
+            "\n\n> **说明**：PoC 7 为探索性内容质量观测，仅校验 HTTP/结构/零泄露/全部非降级，不计入上方门禁通过率；"
+            "各项业务观测指标按实记录于 §2 PoC 7。\n\n"
+            + obs_table
+        )
+    return summary_md, f"{all_passed_total}/{all_total}"
 
 
 def build_environment(results: dict[str, dict[str, Any]]) -> str:
@@ -1236,6 +1291,128 @@ def build_poc6(results: dict[str, dict[str, Any]]) -> str:
     )
 
 
+def build_poc7(results: dict[str, dict[str, Any]]) -> str:
+    poc = results["poc_07"]
+    c70 = obs(poc, "C7-0")
+    c71 = obs(poc, "C7-1")
+    c72 = obs(poc, "C7-2")
+    c73 = obs(poc, "C7-3")
+    c74 = obs(poc, "C7-4")
+    c75 = obs(poc, "C7-5")
+    cfg = c70.get("effective_config", {})
+    c71_rows = [
+        [
+            item.get("scenario_id"),
+            fmt_ms(item.get("duration_ms")),
+            yes_no(item.get("degraded")),
+            ",".join(item.get("required_categories", [])),
+            ",".join(item.get("missing_categories", [])) or "—",
+            f"{item.get('covered_count')}/{item.get('required_count')} ({item.get('coverage_pct')}%)",
+            len(item.get("over_total_items", [])),
+        ]
+        for item in c71.get("scenarios", [])
+    ]
+    c72_rows = [
+        [
+            item.get("run"),
+            fmt_ms(item.get("duration_ms")),
+            yes_no(item.get("degraded")),
+            ",".join(item.get("type_ids_sorted", [])),
+            json.dumps(item.get("type_qty_map", {}), ensure_ascii=False),
+            f"{item.get('coverage_pct')}%",
+            yes_no(item.get("picked_telephoto_70200")),
+        ]
+        for item in c72.get("runs", [])
+    ]
+    c73_rows = []
+    for item in c73.get("scenarios", []):
+        unmatched_fmt = ", ".join(
+            f"{u.get('category_code')}:{u.get('type_name')}×{u.get('quantity')}"
+            for u in item.get("unmatched_picks", [])
+        ) or "—"
+        c73_rows.append(
+            [
+                item.get("scenario_id"),
+                item.get("expected_type"),
+                yes_no(item.get("picked_expected_type")),
+                ",".join(item.get("cam_picks", [])) or "—",
+                ",".join(item.get("len_picks", [])) or "—",
+                ",".join(item.get("lgt_picks", [])) or "—",
+                unmatched_fmt,
+                json.dumps(item.get("compatibility_statuses", {}), ensure_ascii=False),
+                yes_no(item.get("degraded")),
+            ]
+        )
+    s12 = c74.get("s12_append_explicit", {})
+    s13 = c74.get("s13_append_implicit", {})
+    all_over_rows = [
+        [
+            item.get("scenario_id"),
+            item.get("type_id"),
+            item.get("type_name"),
+            item.get("recommended_qty"),
+            item.get("total_instances_qty"),
+            item.get("window_available_qty"),
+            item.get("excess_over_total"),
+        ]
+        for item in c75.get("over_total_details_all_calls", [])
+    ]
+    append_rows = [
+        [
+            label,
+            item.get("project_id"),
+            ",".join(item.get("project_existing_types", [])),
+            ",".join(item.get("redundant_cam_types", [])) or "—",
+            ",".join(item.get("redundant_len_types", [])) or "—",
+            yes_no(item.get("redundant_cam_or_len")),
+            len(item.get("over_total_items", [])),
+            yes_no(item.get("degraded")),
+        ]
+        for label, item in (("S12 显式追加", s12), ("S13 隐式追加", s13))
+    ]
+    lat = c75.get("latency_stats", {})
+    return "\n".join(
+        [
+            "### PoC 7：AI 建议内容质量探索性观测（非门禁）",
+            "",
+            f"- 执行完成时间：`{poc.get('finished_at', '—')}`；模型：`{cfg.get('ai_model')}`；网关：`{cfg.get('ai_base_url')}`。",
+            f"- 台账口径：库内总台数 **{c70.get('total_instances_count')} 台**（11 SPU，对照 `seed.py full`）；在 `{c70.get('window_start')} ~ {c70.get('window_end')}` 档期内扣除 `{c70.get('append_project_code')}` 已批准占用的 2 台设备后，档期可新增数共 **{c70.get('window_available_count')} 台**。",
+            f"- 全局 16 次调用：HTTP 200 **{c75.get('http_200_count')}/{c75.get('total_calls')}**，非降级 **{c75.get('non_degraded_count')}**（全部非降级有效：**{yes_no(c75.get('all_non_degraded_valid'))}**），降级 **{c75.get('degraded_count')}**，总耗时 **{fmt_ms(c75.get('total_latency_ms'))} ms**（P50 {fmt_ms(lat.get('p50_ms'))} / P95 {fmt_ms(lat.get('p95_ms'))} / Max {fmt_ms(lat.get('max_ms'))} ms）。",
+            f"- 全局越界统计：超出**库内总台数**的调用 **{c75.get('calls_over_total_count')}/{c75.get('total_calls')} ({c75.get('calls_over_total_rate_pct')}%)**、匹配建议行 **{c75.get('matched_rows_over_total_count')}/{c75.get('total_matched_suggestions')} ({c75.get('matched_rows_over_total_rate_pct')}%)**；超出**档期可新增数**的调用 **{c75.get('calls_over_available_count')}/{c75.get('total_calls')} ({c75.get('calls_over_available_rate_pct')}%)**、匹配建议行 **{c75.get('matched_rows_over_available_count')}/{c75.get('total_matched_suggestions')} ({c75.get('matched_rows_over_available_rate_pct')}%)**。",
+            f"- 泄露计数：`{json.dumps(c75.get('response_leak_counts', {}), ensure_ascii=False)}`；`ai_call_log` pending 行：**{c75.get('pending_rows')}**。",
+            "",
+            "#### C7-1 小样本必选品类出现率试跑（7 场景，仅统计品类出现）",
+            "",
+            table(["场景", "耗时 ms", "降级", "必选品类", "缺失品类", "品类出现率", "超库内总台数行数"], c71_rows),
+            "",
+            f"- 7 场景宏平均品类出现率：**{c71.get('macro_avg_coverage_pct')}%**（加权 **{c71.get('weighted_coverage_pct')}%**）；排除 `S14_underspecified` 的 6 场景宏平均：**{c71.get('std6_macro_avg_coverage_pct')}%**（加权 **{c71.get('std6_weighted_coverage_pct')}%**）。",
+            "- **口径说明**：本项为 7 场景单次小样本试跑，仅检查预设品类是否出现，未校验数量充足性与型号适配度，不替代 SRS §7.8.3 要求的 ≥20 场景人工标注正式验收。",
+            "",
+            "#### C7-2 高频常规场景（篮球赛）连续 3 次可重复性与实测耗时",
+            "",
+            table(["轮次", "耗时 ms", "降级", "命中型号集合", "型号与数量", "必选品类出现率", "命中 70-200"], c72_rows),
+            "",
+            f"- 3 轮型号完全一致：**{yes_no(c72.get('all_3_exact_same_types'))}**；数量完全一致：**{yes_no(c72.get('all_3_exact_same_quantities'))}**；平均两两 Jaccard：**{c72.get('avg_pairwise_jaccard')}**；3 次实测累计耗时 **{fmt_ms(c72.get('total_latency_ms'))} ms**（均值 **{fmt_ms(c72.get('avg_latency_ms'))} ms**）。",
+            "",
+            "#### C7-3 结构化规格敏感度观测（高像素卡口 / 4K120 / 双色温）",
+            "",
+            table(["场景", "预期型号", "命中预期", "CAM", "LEN", "LGT", "未匹配目录行 (matched=false)", "compatibility", "降级"], c73_rows),
+            "",
+            "#### C7-4 全部场景超库内总台数明细与追加场景观测（S12 / S13）",
+            "",
+            (
+                table(["场景", "type_id", "型号", "推荐数量", "库内总台数", "档期可新增数", "超出总台数"], all_over_rows)
+                if all_over_rows
+                else "全部 16 次调用均未出现推荐数量超过库内总台数的命中项。"
+            ),
+            "",
+            table(["场景", "project_id", "项目已借型号", "重复推荐 CAM", "重复推荐 LEN", "发生重复", "超库内总台数行数", "降级"], append_rows),
+            "",
+            "- **追加场景观测说明**：`S12` 与 `S13` 在本轮均未重复推荐相机或镜头（`发生重复=否`），因此本轮观测不构成“缺少已有明细导致重复推荐”的直接因果证据；两场景实际暴露的是推荐数量超过库内总台数（详见上表）。`AiApi.java` 未向模型注入项目已有 `borrow_line` 仍属代码级架构缺口，后续可通过同提示词对照实验进一步验证。",
+        ]
+    )
+
+
 def build_defects(metadata: dict[str, Any]) -> str:
     defects = metadata.get("defects", [])
     rows = [
@@ -1282,15 +1459,23 @@ def build_report(results: dict[str, dict[str, Any]]) -> str:
         default="",
     )
     source_rows = []
-    source_paths = list(POC_FILES.values())
+    source_entries: list[tuple[str, Path]] = list(POC_FILES.items())
     if AI_POC_FILE.exists():
-        source_paths.append(AI_POC_FILE)
-    for path in source_paths:
+        source_entries.append(("poc_06", AI_POC_FILE))
+    if AI_QUALITY_POC_FILE.exists():
+        source_entries.append(("poc_07", AI_QUALITY_POC_FILE))
+    for key, path in source_entries:
         if path.exists():
             raw = path.read_bytes()
+            finished_at = (
+                results.get(key, {}).get("finished_at")
+                if isinstance(results.get(key), dict)
+                else None
+            )
             source_rows.append(
                 [
                     path.relative_to(REPO_ROOT).as_posix(),
+                    finished_at or "—",
                     len(raw),
                     hashlib.sha256(raw).hexdigest()[:16] + "…",
                 ]
@@ -1298,7 +1483,7 @@ def build_report(results: dict[str, dict[str, Any]]) -> str:
     sections = [
         "# GearFlow PoC 实测汇总报告",
         "",
-        f"> 本报告由 `poc/run_all.py` 从 `poc/results/*.json` 与 `poc/report_metadata.json` 自动生成；数据截止 `{latest}`。所有数字均来自真实运行的 JSON，不手工填写、不外推。",
+        f"> 本报告由 `poc/run_all.py` 从 `poc/results/*.json` 与 `poc/report_metadata.json` 自动生成；最新记录时间 `{latest}`（各 JSON 独立执行时间见 §3 数据来源）。所有数字均来自真实运行的 JSON，不手工填写、不外推。",
         "",
         "## 1. 测试环境与执行摘要",
         "",
@@ -1323,11 +1508,13 @@ def build_report(results: dict[str, dict[str, Any]]) -> str:
     ]
     if "poc_06" in results:
         sections.extend([build_poc6(results), ""])
+    if "poc_07" in results:
+        sections.extend([build_poc7(results), ""])
     sections.extend(
         [
             "## 3. 数据来源",
             "",
-            table(["JSON 文件", "字节", "SHA-256 前缀"], source_rows),
+            table(["JSON 文件", "完成时间（finished_at）", "字节", "SHA-256 前缀"], source_rows),
             "",
             build_defects(metadata),
             "",
@@ -1410,7 +1597,7 @@ def main() -> int:
             )
         run_pocs(reset_before_poc5=not args.skip_compose)
         run_frontend()
-        run_ai()
+        run_ai(reset_before_poc7=not args.skip_compose)
         generate_report()
         assert_no_secrets()
         print("\nAll PoCs and the JSON-driven report completed.", flush=True)
