@@ -18,7 +18,7 @@ GearFlow/
 ├── frontend/                  # Vue 3.5 + TS 5.9 + Vite 7.1 前端（P0–P10 共 11 屏，26 条单测 + E2E）
 ├── backend/                   # Java 21 + Spring Boot 4.1.3 后端（11 控制器 59 映射，Flyway V1–V5，15 条单测）
 ├── test-data/                 # 可重复测试数据集脚本（seed.py empty / full）
-└── poc/                       # 6 项核心设计 PoC + Playwright 首屏测试套件与 JSON 实测报告
+└── poc/                       # 自动化 PoC 验证套件（PoC 1–6 + 配套分支补充的 PoC 7 AI 质量实测）与 JSON 实测报告
 ```
 
 ### 3.1.1 后端接口与控制器盘点（54 路径 / 59 HTTP 操作）
@@ -53,7 +53,7 @@ GearFlow/
 - **11 屏业务页面（`frontend/src/views/`）**：`Login`（P0）、`Dashboard`（P1）、`Assets`（P2）、`Review`（P3）、`Inspect`（P4）、`AssetHistory`（P5）、`Projects`（P6）、`Apply`（P7）、`ConfirmDrawer`（P8）、`Handover`（P9）、`Users`（P10），全部在单一路由下适配桌面与 390px 移动窄屏。
 - **自动化验证底座**：
   - 前端：`pnpm typecheck`、`pnpm build`、`pnpm test:unit`（5 个测试文件共 26 条单测：`auth-router.spec.ts` 5、`dashboard.spec.ts` 3、`http.spec.ts` 8、`idempotency.spec.ts` 3、`mock-gates.spec.ts` 7）、`pnpm test:e2e`（Playwright Mock 双视口 + 本地 OpenAPI 契约故障注入服务）；
-  - 后端：`.\mvnw.cmd test`（15 条 JUnit 单测：`CatalogTest` 2 + `AiPlannerTest` 13），以及 `backend/tests/` 的 `smoke.py`、`assets.py`、`workflow.py` 集成测试与 `poc/` 6 项 PoC 套件。
+  - 后端：`.\mvnw.cmd test`（15 条 JUnit 单测：`CatalogTest` 2 + `AiPlannerTest` 13），以及 `backend/tests/` 的 `smoke.py`、`assets.py`、`workflow.py` 集成测试与 `poc/` 自动化 PoC 套件（含配套分支 `feat/poc-ai-quality` 新增的 `poc_07_ai_quality.py` 14 场景 AI 内容质量实测）。
 
 ---
 
@@ -109,12 +109,10 @@ GearFlow/
 
 ### 3.3.2 明确未涵盖（留白）的部分
 
-| 未涵盖项目 | 当前真实状态与边界 | 对应说明出处 |
-| :--- | :--- | :--- |
-| **公网部署、域名与 TLS 证书** | 仓库已备生产 `deploy/Caddyfile`，但未购置主机/域名/证书，未执行公网压测 | `deploy/README.md`、`POC_REPORT.md` §6 |
-| **AI 建议内容覆盖率人工评估** | 未构建人工标注的典型拍摄场景集，**未宣称满足** SRS §7.8.3「必要器材覆盖率 ≥90%」目标 | `POC_REPORT.md` §5 |
-| **AI Token/费用计量与百元熔断** | `ai_call_log` 仅统计每日次数与状态，未解析 `usage` Token/费用，未实现总预算熔断 | `V4__ai.sql`、`POC_REPORT.md` §5 |
-| **提前归还同日保护（`return_day_guard`）** | `V3`–`V5` 迁移与后端校验暂未创建 `return_day_guard` 冷却表与当日拦截逻辑，当前按直接缩减结束日释放占用（已于 `POC_REPORT.md` §5 披露） | `07-待解决议题与风险.md`、`POC_REPORT.md` §5 |
-| **24h 临时图片物理清理定时任务** | 已实现未绑定超 24h 鉴权拒绝读取与绑定，但无后台 Cron 物理删除孤儿文件 | `Evidence.java`、`POC_REPORT.md` §5 |
-| **审计表拆列与独立 DDL 数据库账号** | `asset_audit` 采用 6 列精简结构（`operation_id` 存于 `asset_command`）；Flyway 与业务共用 `gearflow` 账号 | `V2__assets.sql`、`POC_REPORT.md` §5 |
-| **范围外与后期扩展边界** | 低值耗材数量库存（`ISSUE-20`）按范围决议排除出本期；线上修改已验收损坏结论的纠错审批工单（`ISSUE-06`）、多级审批（`ISSUE-13`）与主动提醒（`ISSUE-15`）未纳入本期；不支持窗口外提前/逾期特批出库（按 `ISSUE-10` 固定规则须改期重批） | `07-待解决议题与风险.md` |
+| 未涵盖项目 | 当前真实状态与边界 |
+| :--- | :--- |
+| **公网部署与 HTTPS** | 已备 `deploy/Caddyfile`，本阶段仅在本地回环 HTTP 验收，未购置主机/域名与证书 |
+| **高频拍摄套件预设与上下文感知 AI** | 未实现固定拍摄场景的一键套件模板；AI 网关当前仅传 4 字段静态型号表，未注入 `structured_specs`、实时库存上限与项目已选清单，且缺少费用熔断 |
+| **提前归还同日保护（`ISSUE-08`）** | `V3`–`V5` 未创建 `return_day_guard` 冷却表，当前按缩减结束日释放库存 |
+| **运维清理与账号隔离** | 24h 过期未绑定图片已禁读但缺物理清理 Job；`asset_audit` 维持 6 列精简结构；Flyway 与运行时共用数据库账号 |
+| **范围外边界** | 低值耗材数量库存（`ISSUE-20`）、线上覆写已验收损坏结论（`ISSUE-06`）、窗口外特批出库（`ISSUE-10`）、多级审批（`ISSUE-13`）与主动提醒（`ISSUE-15`）均未纳入本期 |
