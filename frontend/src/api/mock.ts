@@ -258,8 +258,11 @@ const OPEN_LINE_STATUSES: ReadonlyArray<BorrowLine['line_status']> = [
   'awaiting_inspection',
 ]
 
-/** 项目是否仍有在办业务：待审批次，或未终结的借用明细。 */
+/** 项目是否仍有在办业务：待审批次、未终结的借用明细，或已完成待归档。 */
 function projectHasOpenBusiness(s: SeedData, projectId: string): boolean {
+  const project = findProject(s, projectId)
+  // 已完成（待归档）对库管仍是在办业务：归档是库管在归还验收页的最后一步。
+  if (project.project_status === 'completed') return true
   const requests = s.borrow_requests.filter((request) => request.project_id === projectId)
   if (requests.some((request) => request.request_status === 'pending_approval')) return true
   const requestIds = new Set(requests.map((request) => request.request_id))
@@ -271,8 +274,10 @@ function projectHasOpenBusiness(s: SeedData, projectId: string): boolean {
 function requireProjectAccess(s: SeedData, projectId: string, user: User): Project {
   const project = findProject(s, projectId)
   if (isProjectMember(s, projectId, user.user_id)) return project
-  // 库管只在项目有在办业务时可读，避免「经办中的项目」放宽成「全部项目可读」。
-  if (user.system_role === 'equipment_manager' && projectHasOpenBusiness(s, projectId)) {
+  // 库管可读「有在办业务」与「已归档」的项目：在办要经办、归档只读回看，其余不放宽为全部可读。
+  const managerCanRead =
+    projectHasOpenBusiness(s, projectId) || project.project_status === 'archived'
+  if (user.system_role === 'equipment_manager' && managerCanRead) {
     return project
   }
   throw new ApiError(
