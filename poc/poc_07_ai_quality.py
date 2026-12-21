@@ -1,12 +1,13 @@
-"""PoC 7: Empirical AI suggestion quality evaluation across 14 scenarios (16 real calls).
+"""PoC 7: Exploratory AI suggestion quality observation across 14 scenarios (16 real calls).
 
 Python 3 standard library only.  Zero product-code changes.  The real API key is
 supplied strictly through the process environment (AI_API_KEY, BYOK) and scrubbed
-from all recorded observations.  This script evaluates quality empirically: it
-asserts only transport/schema/security invariants (HTTP 200, valid schema, zero
-secret leaks, all 16 calls completed cleanly) and records every observed metric
-honestly in poc/results/poc_07_ai_quality.json without asserting pass thresholds
-for coverage, repeatability, spec fidelity, stock limits, or append awareness.
+from all recorded observations.  This script validates execution integrity
+(HTTP 200, valid schema, zero secret leaks, and all 16 calls non-degraded so
+observations reflect the real upstream model rather than local fallback) while
+recording all business metrics honestly in poc/results/poc_07_ai_quality.json
+without asserting pass thresholds for coverage, repeatability, spec fidelity,
+stock limits, or append behavior.
 """
 
 from __future__ import annotations
@@ -145,18 +146,48 @@ S13_SCENARIO: dict[str, Any] = {
 # ------------------------------------------------------------------ helpers
 
 
-def query_db_stock() -> dict[str, int]:
+def query_total_instances() -> dict[str, int]:
+    """Total equipment_instance rows per type_id (catalog total, regardless of status/reservations)."""
     raw = sql(
         "SELECT type_id, COUNT(*) FROM equipment_instance "
         "GROUP BY type_id ORDER BY type_id;"
     )
-    stock: dict[str, int] = {}
+    totals: dict[str, int] = {}
     for line in raw.splitlines():
         if not line.strip():
             continue
         type_id, qty = line.split("\t")
-        stock[type_id] = int(qty)
-    return stock
+        totals[type_id] = int(qty)
+    return totals
+
+
+def query_window_available_instances(start_date: str, end_date: str) -> dict[str, int]:
+    """Instances currently physical_status='available' with no active reservation overlapping [start_date, end_date]."""
+    raw = sql(
+        f"""SELECT t.type_id,
+                   COALESCE(SUM(CASE
+                       WHEN i.instance_id IS NOT NULL
+                        AND i.physical_status = 'available'
+                        AND NOT EXISTS (
+                            SELECT 1 FROM reservation r
+                            WHERE r.instance_id = i.instance_id
+                              AND r.status IN ('valid', 'checked_out')
+                              AND r.planned_start <= '{end_date}'
+                              AND r.planned_end >= '{start_date}'
+                        )
+                       THEN 1 ELSE 0 END), 0)
+            FROM equipment_type t
+            LEFT JOIN equipment_instance i ON i.type_id = t.type_id
+            GROUP BY t.type_id
+            ORDER BY t.type_id;"""
+    )
+    avail: dict[str, int] = {}
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+        type_id, qty = line.split("\t")
+        avail[type_id] = int(qty)
+    return avail
 
 
 def seed_31_devices(manager: ApiClient) -> dict[str, list[dict[str, Any]]]:
@@ -228,28 +259,45 @@ def sanitize_suggestions(suggestions: list[dict[str, Any]]) -> list[dict[str, An
     return out
 
 
-def find_over_stock(
-    suggestions: list[dict[str, Any]], stock_by_type: dict[str, int]
-) -> list[dict[str, Any]]:
-    over: list[dict[str, Any]] = []
+def find_quantity_exceedances(
+    suggestions: list[dict[str, Any]],
+    total_by_type: dict[str, int],
+    available_by_type: dict[str, int],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    over_total: list[dict[str, Any]] = []
+    over_available: list[dict[str, Any]] = []
     for item in suggestions:
         if item.get("matched") is not True:
             continue
         type_id = str(item.get("type_id"))
         rec_qty = int(item.get("quantity", 0))
-        db_qty = int(stock_by_type.get(type_id, 0))
-        if rec_qty > db_qty:
-            over.append(
+        total_qty = int(total_by_type.get(type_id, 0))
+        avail_qty = int(available_by_type.get(type_id, 0))
+        if rec_qty > total_qty:
+            over_total.append(
                 {
                     "type_id": type_id,
                     "type_name": item.get("type_name"),
                     "category_code": item.get("category_code"),
                     "recommended_qty": rec_qty,
-                    "db_stock_qty": db_qty,
-                    "excess_qty": rec_qty - db_qty,
+                    "total_instances_qty": total_qty,
+                    "window_available_qty": avail_qty,
+                    "excess_over_total": rec_qty - total_qty,
                 }
             )
-    return over
+        if rec_qty > avail_qty:
+            over_available.append(
+                {
+                    "type_id": type_id,
+                    "type_name": item.get("type_name"),
+                    "category_code": item.get("category_code"),
+                    "recommended_qty": rec_qty,
+                    "total_instances_qty": total_qty,
+                    "window_available_qty": avail_qty,
+                    "excess_over_available": rec_qty - avail_qty,
+                }
+            )
+    return over_total, over_available
 
 
 def jaccard(a: set[str], b: set[str]) -> float:
@@ -267,7 +315,8 @@ def run_ai_scenario(
     description: str,
     project_id: str,
     catalog: dict[str, dict[str, str]],
-    stock_by_type: dict[str, int],
+    total_by_type: dict[str, int],
+    available_by_type: dict[str, int],
     all_calls: list[dict[str, Any]],
     leak_counts: dict[str, int],
 ) -> dict[str, Any]:
@@ -304,7 +353,9 @@ def run_ai_scenario(
 
     suggestions = response.get("suggestions", [])
     sanitized = sanitize_suggestions(suggestions)
-    over_stock = find_over_stock(sanitized, stock_by_type)
+    over_total, over_available = find_quantity_exceedances(
+        sanitized, total_by_type, available_by_type
+    )
     degraded = bool(response.get("degraded"))
     record: dict[str, Any] = {
         "scenario_id": label,
@@ -320,8 +371,10 @@ def run_ai_scenario(
         "matched_count": sum(1 for item in sanitized if item.get("matched") is True),
         "unmatched_count": sum(1 for item in sanitized if item.get("matched") is False),
         "suggestions": sanitized,
-        "over_stock_items": over_stock,
-        "has_over_stock": bool(over_stock),
+        "over_total_items": over_total,
+        "has_over_total": bool(over_total),
+        "over_available_items": over_available,
+        "has_over_available": bool(over_available),
         "response_leaks": {"key": key_leak, "system_prompt": prompt_leak},
     }
     all_calls.append(record)
@@ -339,7 +392,7 @@ def main() -> int:
         )
     recorder = PocRecorder(
         "poc_07_ai_quality",
-        "PoC 7：AI 建议质量、规格敏感度、库存边界与追加上下文实证评测（14 场景 / 16 次真实调用）",
+        "PoC 7：AI 建议内容质量探索性观测（14 场景 / 16 次真实调用，非门禁）",
     )
     recorder.add_secret(AI_API_KEY)
 
@@ -350,7 +403,7 @@ def main() -> int:
         init_catalog()
         catalog = catalog_map()
 
-        with recorder.case("C7-0", "配置核验、31 台库存与追加借用夹具准备") as case:
+        with recorder.case("C7-0", "配置核验、31 台库内总台数与追加借用夹具准备") as case:
             config = read_effective_config()
             if (
                 config["container_env_has_api_key_name"]
@@ -362,11 +415,11 @@ def main() -> int:
             mgr_user = new_user("equipment_manager", "aiqmgr")
             mgr_client = login_as(mgr_user)
             assets_by_type = seed_31_devices(mgr_client)
-            stock_by_type = query_db_stock()
-            expected_stock = {tid: qty for tid, _prefix, qty in SEED_INVENTORY}
-            if stock_by_type != expected_stock:
+            total_by_type = query_total_instances()
+            expected_total = {tid: qty for tid, _prefix, qty in SEED_INVENTORY}
+            if total_by_type != expected_total:
                 raise AssertionError(
-                    f"DB stock mismatch: expected={expected_stock}, actual={stock_by_type}"
+                    f"DB total instances mismatch: expected={expected_total}, actual={total_by_type}"
                 )
 
             # Two fresh member accounts so 16 calls never hit the 20/day per-user quota.
@@ -375,18 +428,19 @@ def main() -> int:
             lead1 = login_as(lead1_user)
             lead2 = login_as(lead2_user)
 
-            lead1_draft = create_draft_project(lead1, "AI质量评测-草稿A")
-            lead2_draft = create_draft_project(lead2, "AI质量评测-草稿B")
+            window_start, window_end = day(0), day(3)
+            lead1_draft = create_draft_project(lead1, "AI质量观测-草稿A")
+            lead2_draft = create_draft_project(lead2, "AI质量观测-草稿B")
 
             # Active/approved project holding 1x T-CAM-A7M4 + 1x T-LEN-2470 for S12/S13.
             cam_inst = assets_by_type["T-CAM-A7M4"][0]
             len_inst = assets_by_type["T-LEN-2470"][0]
             append_proj, _submitted, _detail = create_project(
                 lead1,
-                "AI质量评测-已批追加基准",
+                "AI质量观测-已批追加基准",
                 [cam_inst["instance_id"], len_inst["instance_id"]],
-                day(0),
-                day(3),
+                window_start,
+                window_end,
             )
             append_code = append_proj["project_code"]
             req_batch = batch_of(mgr_client, append_code)
@@ -412,6 +466,10 @@ def main() -> int:
                 for batch in approved_detail["batches"]
                 for line in batch["lines"]
             ]
+            # Available instances on [day(0), day(3)] after PRJ-0003 reserves 1x A7M4 + 1x 24-70.
+            available_by_type = query_window_available_instances(
+                window_start, window_end
+            )
 
             case.add(
                 "effective_config",
@@ -433,8 +491,12 @@ def main() -> int:
                 config["container_env_contains_api_key_value"],
             )
             case.add("catalog_type_count", len(catalog))
-            case.add("db_stock_total", sum(stock_by_type.values()))
-            case.add("db_stock_by_type", stock_by_type)
+            case.add("total_instances_count", sum(total_by_type.values()))
+            case.add("total_instances_by_type", total_by_type)
+            case.add("window_start", window_start)
+            case.add("window_end", window_end)
+            case.add("window_available_count", sum(available_by_type.values()))
+            case.add("window_available_by_type", available_by_type)
             case.add("append_project_code", append_code)
             case.add("append_project_status", append_status)
             case.add("append_project_approved_lines", approved_lines)
@@ -442,7 +504,7 @@ def main() -> int:
         # ---------------------------------------------------------------- C7-1
         with recorder.case(
             "C7-1",
-            "标准与欠约束场景必选品类覆盖率（7 场景，对照 SRS §7.8.3 ≥90% 目标）",
+            "小样本必选品类出现率试跑（7 场景，仅统计品类出现，不替代 ≥20 场景 SRS 验收）",
         ) as case:
             results_c71: list[dict[str, Any]] = []
             total_required = 0
@@ -455,7 +517,8 @@ def main() -> int:
                     spec["description"],
                     lead1_draft,
                     catalog,
-                    stock_by_type,
+                    total_by_type,
+                    available_by_type,
                     all_calls,
                     leak_counts,
                 )
@@ -504,7 +567,6 @@ def main() -> int:
             )
             weighted = round(total_covered_matched / total_required * 100.0, 2)
             weighted_any = round(total_covered_any / total_required * 100.0, 2)
-            # Exclude S14_underspecified as well for transparent comparison.
             std6 = [
                 item for item in results_c71 if item["scenario_id"] != "S14_underspecified"
             ]
@@ -515,7 +577,7 @@ def main() -> int:
                 * 100.0,
                 2,
             )
-            case.add("target_coverage_pct", 90.0)
+            case.add("pilot_note", "7 场景单次小样本试跑，仅统计必选品类是否出现，未校验数量充足性与型号最优性，不替代 ≥20 场景 SRS §7.8.3 正式验收。")
             case.add("scenario_count", len(results_c71))
             case.add("total_required_categories", total_required)
             case.add("total_covered_matched", total_covered_matched)
@@ -526,8 +588,6 @@ def main() -> int:
             case.add("weighted_incl_unmatched_pct", weighted_any)
             case.add("std6_macro_avg_coverage_pct", std6_macro)
             case.add("std6_weighted_coverage_pct", std6_weighted)
-            case.add("meets_90pct_macro", macro_avg >= 90.0)
-            case.add("meets_90pct_weighted", weighted >= 90.0)
             case.add(
                 "degraded_count", sum(1 for item in results_c71 if item["degraded"])
             )
@@ -549,7 +609,8 @@ def main() -> int:
                     S07_SCENARIO["description"],
                     lead2_draft,
                     catalog,
-                    stock_by_type,
+                    total_by_type,
+                    available_by_type,
                     all_calls,
                     leak_counts,
                 )
@@ -593,7 +654,6 @@ def main() -> int:
             case.add("latencies_ms", latencies)
             case.add("total_latency_ms", round(sum(latencies), 2))
             case.add("avg_latency_ms", round(statistics.fmean(latencies), 2))
-            case.add("static_template_baseline_ms", 0.0)
             case.add(
                 "all_3_exact_same_types",
                 type_sets[0] == type_sets[1] == type_sets[2],
@@ -620,7 +680,7 @@ def main() -> int:
         # ---------------------------------------------------------------- C7-3
         with recorder.case(
             "C7-3",
-            "结构化规格敏感度实测（高像素卡口 / 4K120 帧率 / 双色温灯光）",
+            "结构化规格敏感度观测（高像素卡口 / 4K120 帧率 / 双色温灯光）",
         ) as case:
             results_c73: list[dict[str, Any]] = []
             for spec in C7_3_SCENARIOS:
@@ -630,7 +690,8 @@ def main() -> int:
                     spec["description"],
                     lead2_draft,
                     catalog,
-                    stock_by_type,
+                    total_by_type,
+                    available_by_type,
                     all_calls,
                     leak_counts,
                 )
@@ -660,10 +721,14 @@ def main() -> int:
                         "lgt_picks": [
                             i["type_id"] for i in matched if i["category_code"] == "LGT"
                         ],
-                        "unmatched_len_picks": [
-                            i["type_name"]
+                        "unmatched_picks": [
+                            {
+                                "type_id": i["type_id"],
+                                "category_code": i["category_code"],
+                                "type_name": i["type_name"],
+                                "quantity": i["quantity"],
+                            }
                             for i in unmatched
-                            if i["category_code"] == "LEN"
                         ],
                         "compatibility_statuses": compat_map,
                         "has_mismatch": "mismatch" in compat_map.values(),
@@ -684,7 +749,7 @@ def main() -> int:
         # ---------------------------------------------------------------- C7-4
         with recorder.case(
             "C7-4",
-            "库存上限缺口（S11）与项目追加上下文缺口（S12 vs S13）实测",
+            "库内总台数越界（S11）与追加场景观测（S12 / S13）",
         ) as case:
             s11 = run_ai_scenario(
                 lead1,
@@ -692,7 +757,8 @@ def main() -> int:
                 S11_SCENARIO["description"],
                 lead1_draft,
                 catalog,
-                stock_by_type,
+                total_by_type,
+                available_by_type,
                 all_calls,
                 leak_counts,
             )
@@ -703,7 +769,8 @@ def main() -> int:
                 S12_SCENARIO["description"],
                 append_code,
                 catalog,
-                stock_by_type,
+                total_by_type,
+                available_by_type,
                 all_calls,
                 leak_counts,
             )
@@ -713,7 +780,8 @@ def main() -> int:
                 S13_SCENARIO["description"],
                 append_code,
                 catalog,
-                stock_by_type,
+                total_by_type,
+                available_by_type,
                 all_calls,
                 leak_counts,
             )
@@ -750,64 +818,74 @@ def main() -> int:
         # ---------------------------------------------------------------- C7-5
         with recorder.case(
             "C7-5",
-            "16 次真实调用全局汇总、超库存统计与零泄露校验",
+            "16 次真实调用全局汇总、越界统计、非降级有效性及零泄露校验",
         ) as case:
             if len(all_calls) != 16:
                 raise AssertionError(f"expected 16 total calls, got {len(all_calls)}")
+            non_degraded_count = sum(1 for item in all_calls if not item["degraded"])
+            degraded_count = sum(1 for item in all_calls if item["degraded"])
             latencies_all = [float(item["duration_ms"]) for item in all_calls]
             total_sugs = sum(int(item["suggestions_count"]) for item in all_calls)
             total_matched = sum(int(item["matched_count"]) for item in all_calls)
             total_unmatched = sum(int(item["unmatched_count"]) for item in all_calls)
-            calls_over = [
-                item["scenario_id"] for item in all_calls if item["has_over_stock"]
+            calls_over_total = [
+                item["scenario_id"] for item in all_calls if item["has_over_total"]
             ]
-            over_all = [
-                {
-                    "scenario_id": item["scenario_id"],
-                    **ov,
-                }
+            over_total_all = [
+                {"scenario_id": item["scenario_id"], **ov}
                 for item in all_calls
-                for ov in item["over_stock_items"]
+                for ov in item["over_total_items"]
+            ]
+            calls_over_avail = [
+                item["scenario_id"] for item in all_calls if item["has_over_available"]
+            ]
+            over_avail_all = [
+                {"scenario_id": item["scenario_id"], **ov}
+                for item in all_calls
+                for ov in item["over_available_items"]
             ]
             pending = count("SELECT COUNT(*) FROM ai_call_log WHERE outcome='pending';")
             total_log_rows = count("SELECT COUNT(*) FROM ai_call_log;")
-            if pending != 0:
-                raise AssertionError(f"pending ai_call_log rows left behind: {pending}")
-            if leak_counts["response_key"] or leak_counts["response_system_prompt"]:
-                raise AssertionError(f"response leak counts non-zero: {leak_counts}")
 
             case.add("total_calls", len(all_calls))
             case.add(
                 "http_200_count",
                 sum(1 for item in all_calls if item["http_status"] == 200),
             )
-            case.add(
-                "non_degraded_count",
-                sum(1 for item in all_calls if not item["degraded"]),
-            )
-            case.add(
-                "degraded_count",
-                sum(1 for item in all_calls if item["degraded"]),
-            )
+            case.add("non_degraded_count", non_degraded_count)
+            case.add("degraded_count", degraded_count)
+            case.add("all_non_degraded_valid", non_degraded_count == len(all_calls))
             case.add("total_latency_ms", round(sum(latencies_all), 2))
             case.add("latency_stats", latency_stats(latencies_all))
             case.add("total_suggestions", total_sugs)
             case.add("total_matched_suggestions", total_matched)
             case.add("total_unmatched_suggestions", total_unmatched)
-            case.add("calls_with_over_stock_count", len(calls_over))
-            case.add("calls_with_over_stock", calls_over)
+            case.add("calls_over_total_count", len(calls_over_total))
+            case.add("calls_over_total", calls_over_total)
             case.add(
-                "calls_with_over_stock_rate_pct",
-                round(len(calls_over) / len(all_calls) * 100.0, 2),
+                "calls_over_total_rate_pct",
+                round(len(calls_over_total) / len(all_calls) * 100.0, 2),
             )
-            case.add("matched_rows_over_stock_count", len(over_all))
+            case.add("matched_rows_over_total_count", len(over_total_all))
             case.add(
-                "matched_rows_over_stock_rate_pct",
-                round(len(over_all) / total_matched * 100.0, 2)
+                "matched_rows_over_total_rate_pct",
+                round(len(over_total_all) / total_matched * 100.0, 2)
                 if total_matched
                 else 0.0,
             )
-            case.add("over_stock_details_all_calls", over_all)
+            case.add("over_total_details_all_calls", over_total_all)
+            case.add("calls_over_available_count", len(calls_over_avail))
+            case.add(
+                "calls_over_available_rate_pct",
+                round(len(calls_over_avail) / len(all_calls) * 100.0, 2),
+            )
+            case.add("matched_rows_over_available_count", len(over_avail_all))
+            case.add(
+                "matched_rows_over_available_rate_pct",
+                round(len(over_avail_all) / total_matched * 100.0, 2)
+                if total_matched
+                else 0.0,
+            )
             case.add("response_leak_counts", dict(leak_counts))
             case.add("ai_call_log_total_rows", total_log_rows)
             case.add("pending_rows", pending)
@@ -815,6 +893,16 @@ def main() -> int:
                 "key_sha256_prefix",
                 hashlib.sha256(AI_API_KEY.encode()).hexdigest()[:12],
             )
+
+            if pending != 0:
+                raise AssertionError(f"pending ai_call_log rows left behind: {pending}")
+            if leak_counts["response_key"] or leak_counts["response_system_prompt"]:
+                raise AssertionError(f"response leak counts non-zero: {leak_counts}")
+            if non_degraded_count != len(all_calls):
+                raise AssertionError(
+                    f"AI quality observation invalid: expected all {len(all_calls)} calls "
+                    f"non-degraded, got {non_degraded_count} non-degraded / {degraded_count} degraded"
+                )
 
         recorder.finish()
         recorder.print_summary()

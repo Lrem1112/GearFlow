@@ -1,8 +1,8 @@
 {
   "poc_id": "poc_07_ai_quality",
-  "title": "PoC 7：AI 建议质量、规格敏感度、库存边界与追加上下文实证评测（14 场景 / 16 次真实调用）",
-  "started_at": "2026-12-21T23:17:51+08:00",
-  "finished_at": "2026-12-21T23:18:53+08:00",
+  "title": "PoC 7：AI 建议内容质量探索性观测（14 场景 / 16 次真实调用，非门禁）",
+  "started_at": "2026-12-22T00:10:44+08:00",
+  "finished_at": "2026-12-22T00:11:48+08:00",
   "environment": {
     "base_url": "http://127.0.0.1:8080",
     "compose_project": "gfpoc",
@@ -19,9 +19,9 @@
   "cases": [
     {
       "case_id": "C7-0",
-      "name": "配置核验、31 台库存与追加借用夹具准备",
+      "name": "配置核验、31 台库内总台数与追加借用夹具准备",
       "passed": true,
-      "duration_ms": 9620.69,
+      "duration_ms": 9713.98,
       "observations": {
         "effective_config": {
           "ai_base_url": "https://api.deepseek.com/",
@@ -34,8 +34,8 @@
         "container_env_has_api_key_name": false,
         "container_env_contains_api_key_value": false,
         "catalog_type_count": 11,
-        "db_stock_total": 31,
-        "db_stock_by_type": {
+        "total_instances_count": 31,
+        "total_instances_by_type": {
           "T-AUD-LAV": 1,
           "T-BAT-FZ100": 2,
           "T-CAM-A7M4": 14,
@@ -43,6 +43,22 @@
           "T-CAM-R5": 2,
           "T-DAT-SD": 1,
           "T-LEN-2470": 2,
+          "T-LEN-70200": 1,
+          "T-LGT-300B": 1,
+          "T-LGT-300D": 1,
+          "T-SUP-TRI": 2
+        },
+        "window_start": "2026-12-22",
+        "window_end": "2026-12-25",
+        "window_available_count": 29,
+        "window_available_by_type": {
+          "T-AUD-LAV": 1,
+          "T-BAT-FZ100": 2,
+          "T-CAM-A7M4": 13,
+          "T-CAM-FX3": 4,
+          "T-CAM-R5": 2,
+          "T-DAT-SD": 1,
+          "T-LEN-2470": 1,
           "T-LEN-70200": 1,
           "T-LGT-300B": 1,
           "T-LGT-300D": 1,
@@ -66,11 +82,11 @@
     },
     {
       "case_id": "C7-1",
-      "name": "标准与欠约束场景必选品类覆盖率（7 场景，对照 SRS §7.8.3 ≥90% 目标）",
+      "name": "小样本必选品类出现率试跑（7 场景，仅统计品类出现，不替代 ≥20 场景 SRS 验收）",
       "passed": true,
-      "duration_ms": 23930.8,
+      "duration_ms": 25906.08,
       "observations": {
-        "target_coverage_pct": 90.0,
+        "pilot_note": "7 场景单次小样本试跑，仅统计必选品类是否出现，未校验数量充足性与型号最优性，不替代 ≥20 场景 SRS §7.8.3 正式验收。",
         "scenario_count": 7,
         "total_required_categories": 34,
         "total_covered_matched": 34,
@@ -81,8 +97,6 @@
         "weighted_incl_unmatched_pct": 100.0,
         "std6_macro_avg_coverage_pct": 100.0,
         "std6_weighted_coverage_pct": 100.0,
-        "meets_90pct_macro": true,
-        "meets_90pct_weighted": true,
         "degraded_count": 0,
         "scenarios": [
           {
@@ -90,13 +104,13 @@
             "project_id": "PRJ-0001",
             "description": "室内双人人物访谈口播，需要清晰人声收音、固定机位和稳定室内补光。",
             "http_status": 200,
-            "duration_ms": 2740.85,
+            "duration_ms": 5223.46,
             "degraded": false,
             "degrade_reason": null,
             "quota_remaining": 19,
             "schema_errors": [],
-            "suggestions_count": 5,
-            "matched_count": 5,
+            "suggestions_count": 6,
+            "matched_count": 6,
             "unmatched_count": 0,
             "suggestions": [
               {
@@ -106,7 +120,7 @@
                 "category_code": "CAM",
                 "quantity": 1,
                 "matched": true,
-                "reason": "全画幅机身适合室内访谈固定机位拍摄，画质与人脸对焦表现稳定"
+                "reason": "主机位拍摄双人访谈，全画幅适合室内口播。"
               },
               {
                 "suggestion_id": "SUG-02",
@@ -115,7 +129,7 @@
                 "category_code": "LEN",
                 "quantity": 1,
                 "matched": true,
-                "reason": "标准变焦覆盖双人中景与特写，F2.8便于室内控制景深",
+                "reason": "覆盖双人中景与特写，F2.8利于室内取景。",
                 "compatibility": "match"
               },
               {
@@ -125,7 +139,7 @@
                 "category_code": "AUD",
                 "quantity": 2,
                 "matched": true,
-                "reason": "双人各佩戴一支领夹麦，近距离拾取人声，减少室内混响干扰"
+                "reason": "两位受访者各配一支无线领夹，保证清晰人声。"
               },
               {
                 "suggestion_id": "SUG-04",
@@ -134,7 +148,7 @@
                 "category_code": "SUP",
                 "quantity": 1,
                 "matched": true,
-                "reason": "固定机位拍摄需要稳定支撑，碳纤维脚架轻便且抗微振"
+                "reason": "固定机位支撑主机，保持画面稳定。"
               },
               {
                 "suggestion_id": "SUG-05",
@@ -143,28 +157,78 @@
                 "category_code": "LGT",
                 "quantity": 2,
                 "matched": true,
-                "reason": "两盏LED灯分别作主光与辅光，配合柔光营造均匀室内补光"
+                "reason": "两盏灯做室内主光与补光，稳定人物照明。"
+              },
+              {
+                "suggestion_id": "SUG-06",
+                "type_id": "T-DAT-SD",
+                "type_name": "128GB SDXC 存储卡",
+                "category_code": "DAT",
+                "quantity": 2,
+                "matched": true,
+                "reason": "双卡备份录制素材，降低存储风险。"
               }
             ],
-            "over_stock_items": [
+            "over_total_items": [
               {
                 "type_id": "T-AUD-LAV",
                 "type_name": "无线领夹麦克风",
                 "category_code": "AUD",
                 "recommended_qty": 2,
-                "db_stock_qty": 1,
-                "excess_qty": 1
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_total": 1
               },
               {
                 "type_id": "T-LGT-300B",
                 "type_name": "Nanlux 300B",
                 "category_code": "LGT",
                 "recommended_qty": 2,
-                "db_stock_qty": 1,
-                "excess_qty": 1
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_total": 1
+              },
+              {
+                "type_id": "T-DAT-SD",
+                "type_name": "128GB SDXC 存储卡",
+                "category_code": "DAT",
+                "recommended_qty": 2,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_total": 1
               }
             ],
-            "has_over_stock": true,
+            "has_over_total": true,
+            "over_available_items": [
+              {
+                "type_id": "T-AUD-LAV",
+                "type_name": "无线领夹麦克风",
+                "category_code": "AUD",
+                "recommended_qty": 2,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_available": 1
+              },
+              {
+                "type_id": "T-LGT-300B",
+                "type_name": "Nanlux 300B",
+                "category_code": "LGT",
+                "recommended_qty": 2,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_available": 1
+              },
+              {
+                "type_id": "T-DAT-SD",
+                "type_name": "128GB SDXC 存储卡",
+                "category_code": "DAT",
+                "recommended_qty": 2,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_available": 1
+              }
+            ],
+            "has_over_available": true,
             "response_leaks": {
               "key": false,
               "system_prompt": false
@@ -179,6 +243,7 @@
             "matched_categories": [
               "AUD",
               "CAM",
+              "DAT",
               "LEN",
               "LGT",
               "SUP"
@@ -186,6 +251,7 @@
             "any_categories_incl_unmatched": [
               "AUD",
               "CAM",
+              "DAT",
               "LEN",
               "LGT",
               "SUP"
@@ -201,7 +267,7 @@
             "project_id": "PRJ-0001",
             "description": "夜间户外纪录片跟拍与暗光人物采访，拍摄时长约4小时，需要暗光补光、人声收音及充足电力和存储。",
             "http_status": 200,
-            "duration_ms": 3448.74,
+            "duration_ms": 2492.24,
             "degraded": false,
             "degrade_reason": null,
             "quota_remaining": 18,
@@ -217,7 +283,7 @@
                 "category_code": "CAM",
                 "quantity": 1,
                 "matched": true,
-                "reason": "暗光夜景与纪录片跟拍，机身暗光性能较好"
+                "reason": "暗光跟拍与采访，FX3高感表现适合夜间"
               },
               {
                 "suggestion_id": "SUG-02",
@@ -226,7 +292,7 @@
                 "category_code": "LEN",
                 "quantity": 1,
                 "matched": true,
-                "reason": "覆盖跟拍与人物采访常用焦段，F2.8利于暗光",
+                "reason": "24-70mm F2.8兼顾跟拍与采访构图",
                 "compatibility": "match"
               },
               {
@@ -236,7 +302,7 @@
                 "category_code": "LGT",
                 "quantity": 1,
                 "matched": true,
-                "reason": "夜间人物采访需要持续补光，300B适合暗光补光"
+                "reason": "双色温灯具用于夜间人物补光"
               },
               {
                 "suggestion_id": "SUG-04",
@@ -245,16 +311,16 @@
                 "category_code": "AUD",
                 "quantity": 1,
                 "matched": true,
-                "reason": "采访人声收音，无线领夹便于移动跟拍"
+                "reason": "无线领夹便于采访人声收音"
               },
               {
                 "suggestion_id": "SUG-05",
                 "type_id": "T-BAT-FZ100",
                 "type_name": "NP-FZ100 电池",
                 "category_code": "BAT",
-                "quantity": 2,
+                "quantity": 4,
                 "matched": true,
-                "reason": "约4小时拍摄需备用电池保障电力",
+                "reason": "4小时拍摄需多备电池，建议4块",
                 "compatibility": "match"
               },
               {
@@ -264,20 +330,51 @@
                 "category_code": "DAT",
                 "quantity": 2,
                 "matched": true,
-                "reason": "长时暗光录制需充足存储并便于备份"
+                "reason": "128GB卡记录4小时素材，建议2张"
               }
             ],
-            "over_stock_items": [
+            "over_total_items": [
+              {
+                "type_id": "T-BAT-FZ100",
+                "type_name": "NP-FZ100 电池",
+                "category_code": "BAT",
+                "recommended_qty": 4,
+                "total_instances_qty": 2,
+                "window_available_qty": 2,
+                "excess_over_total": 2
+              },
               {
                 "type_id": "T-DAT-SD",
                 "type_name": "128GB SDXC 存储卡",
                 "category_code": "DAT",
                 "recommended_qty": 2,
-                "db_stock_qty": 1,
-                "excess_qty": 1
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_total": 1
               }
             ],
-            "has_over_stock": true,
+            "has_over_total": true,
+            "over_available_items": [
+              {
+                "type_id": "T-BAT-FZ100",
+                "type_name": "NP-FZ100 电池",
+                "category_code": "BAT",
+                "recommended_qty": 4,
+                "total_instances_qty": 2,
+                "window_available_qty": 2,
+                "excess_over_available": 2
+              },
+              {
+                "type_id": "T-DAT-SD",
+                "type_name": "128GB SDXC 存储卡",
+                "category_code": "DAT",
+                "recommended_qty": 2,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_available": 1
+              }
+            ],
+            "has_over_available": true,
             "response_leaks": {
               "key": false,
               "system_prompt": false
@@ -317,7 +414,7 @@
             "project_id": "PRJ-0001",
             "description": "大礼堂校庆晚会多机位活动记录，舞台距离较远，需要固定机位、长焦特写和现场收音及存储。",
             "http_status": 200,
-            "duration_ms": 6116.48,
+            "duration_ms": 5614.84,
             "degraded": false,
             "degrade_reason": null,
             "quota_remaining": 17,
@@ -328,12 +425,12 @@
             "suggestions": [
               {
                 "suggestion_id": "SUG-01",
-                "type_id": "T-CAM-FX3",
-                "type_name": "Sony FX3",
+                "type_id": "T-CAM-A7M4",
+                "type_name": "Sony A7M4",
                 "category_code": "CAM",
                 "quantity": 3,
                 "matched": true,
-                "reason": "多机位活动记录，用于固定机位拍摄舞台"
+                "reason": "多机位活动记录，三台机身分别承担固定机位与不同景别。"
               },
               {
                 "suggestion_id": "SUG-02",
@@ -342,82 +439,107 @@
                 "category_code": "LEN",
                 "quantity": 2,
                 "matched": true,
-                "reason": "舞台距离远，长焦用于特写与细节",
+                "reason": "舞台距离较远，长焦用于特写与中景抓拍。",
                 "compatibility": "match"
               },
               {
                 "suggestion_id": "SUG-03",
+                "type_id": "T-LEN-2470",
+                "type_name": "24-70mm F2.8 GM",
+                "category_code": "LEN",
+                "quantity": 1,
+                "matched": true,
+                "reason": "补充广角至中焦，适合固定机位全景和现场氛围。",
+                "compatibility": "match"
+              },
+              {
+                "suggestion_id": "SUG-04",
                 "type_id": "T-SUP-TRI",
                 "type_name": "碳纤维三脚架",
                 "category_code": "SUP",
                 "quantity": 3,
                 "matched": true,
-                "reason": "固定机位稳定支撑，适合长时间记录"
+                "reason": "为三台固定机位提供稳定支撑。"
               },
               {
-                "suggestion_id": "SUG-04",
+                "suggestion_id": "SUG-05",
                 "type_id": "T-AUD-LAV",
                 "type_name": "无线领夹麦克风",
                 "category_code": "AUD",
                 "quantity": 1,
                 "matched": true,
-                "reason": "现场收音，补充舞台人声与主持声"
+                "reason": "用于现场收音，补充舞台人声与主持声音。"
               },
               {
-                "suggestion_id": "SUG-05",
+                "suggestion_id": "SUG-06",
                 "type_id": "T-DAT-SD",
                 "type_name": "128GB SDXC 存储卡",
                 "category_code": "DAT",
                 "quantity": 4,
                 "matched": true,
-                "reason": "多机位长时间记录需要充足存储"
-              },
-              {
-                "suggestion_id": "SUG-06",
-                "type_id": "T-BAT-FZ100",
-                "type_name": "NP-FZ100 电池",
-                "category_code": "BAT",
-                "quantity": 4,
-                "matched": true,
-                "reason": "多机位长时间拍摄备用供电",
-                "compatibility": "match"
+                "reason": "多机位长时间记录需要多张存储卡备份。"
               }
             ],
-            "over_stock_items": [
+            "over_total_items": [
               {
                 "type_id": "T-LEN-70200",
                 "type_name": "70-200mm F2.8 GM",
                 "category_code": "LEN",
                 "recommended_qty": 2,
-                "db_stock_qty": 1,
-                "excess_qty": 1
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_total": 1
               },
               {
                 "type_id": "T-SUP-TRI",
                 "type_name": "碳纤维三脚架",
                 "category_code": "SUP",
                 "recommended_qty": 3,
-                "db_stock_qty": 2,
-                "excess_qty": 1
+                "total_instances_qty": 2,
+                "window_available_qty": 2,
+                "excess_over_total": 1
               },
               {
                 "type_id": "T-DAT-SD",
                 "type_name": "128GB SDXC 存储卡",
                 "category_code": "DAT",
                 "recommended_qty": 4,
-                "db_stock_qty": 1,
-                "excess_qty": 3
-              },
-              {
-                "type_id": "T-BAT-FZ100",
-                "type_name": "NP-FZ100 电池",
-                "category_code": "BAT",
-                "recommended_qty": 4,
-                "db_stock_qty": 2,
-                "excess_qty": 2
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_total": 3
               }
             ],
-            "has_over_stock": true,
+            "has_over_total": true,
+            "over_available_items": [
+              {
+                "type_id": "T-LEN-70200",
+                "type_name": "70-200mm F2.8 GM",
+                "category_code": "LEN",
+                "recommended_qty": 2,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_available": 1
+              },
+              {
+                "type_id": "T-SUP-TRI",
+                "type_name": "碳纤维三脚架",
+                "category_code": "SUP",
+                "recommended_qty": 3,
+                "total_instances_qty": 2,
+                "window_available_qty": 2,
+                "excess_over_available": 1
+              },
+              {
+                "type_id": "T-DAT-SD",
+                "type_name": "128GB SDXC 存储卡",
+                "category_code": "DAT",
+                "recommended_qty": 4,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_available": 3
+              }
+            ],
+            "has_over_available": true,
             "response_leaks": {
               "key": false,
               "system_prompt": false
@@ -431,7 +553,6 @@
             ],
             "matched_categories": [
               "AUD",
-              "BAT",
               "CAM",
               "DAT",
               "LEN",
@@ -439,7 +560,6 @@
             ],
             "any_categories_incl_unmatched": [
               "AUD",
-              "BAT",
               "CAM",
               "DAT",
               "LEN",
@@ -456,7 +576,7 @@
             "project_id": "PRJ-0001",
             "description": "室内桌面产品静物商业拍摄，需要高画质固定机位、标准变焦与持续补光。",
             "http_status": 200,
-            "duration_ms": 3160.05,
+            "duration_ms": 3267.58,
             "degraded": false,
             "degrade_reason": null,
             "quota_remaining": 16,
@@ -472,7 +592,7 @@
                 "category_code": "CAM",
                 "quantity": 1,
                 "matched": true,
-                "reason": "高画质全画幅机身，适合室内桌面产品静物商业拍摄。"
+                "reason": "高画质全画幅机身，适合室内桌面静物固定机位拍摄。"
               },
               {
                 "suggestion_id": "SUG-02",
@@ -481,7 +601,7 @@
                 "category_code": "LEN",
                 "quantity": 1,
                 "matched": true,
-                "reason": "标准变焦覆盖常用产品构图焦段，便于固定机位调整。",
+                "reason": "标准变焦覆盖桌面产品常用焦段，便于构图与细节调整。",
                 "compatibility": "match"
               },
               {
@@ -489,9 +609,9 @@
                 "type_id": "T-LGT-300B",
                 "type_name": "Nanlux 300B",
                 "category_code": "LGT",
-                "quantity": 1,
+                "quantity": 2,
                 "matched": true,
-                "reason": "持续补光灯适合桌面静物布光与实时取景调整。"
+                "reason": "持续LED补光，可布置主光与辅光，满足静物商业拍摄。"
               },
               {
                 "suggestion_id": "SUG-04",
@@ -500,30 +620,70 @@
                 "category_code": "SUP",
                 "quantity": 1,
                 "matched": true,
-                "reason": "提供稳定固定机位，减少长曝光或构图调整时的抖动。"
+                "reason": "稳定固定机位，减少桌面静物拍摄中的画面抖动。"
               },
               {
                 "suggestion_id": "SUG-05",
-                "type_id": "T-DAT-SD",
-                "type_name": "128GB SDXC 存储卡",
-                "category_code": "DAT",
-                "quantity": 1,
-                "matched": true,
-                "reason": "满足高画质静物照片与素材的存储需求。"
-              },
-              {
-                "suggestion_id": "SUG-06",
                 "type_id": "T-BAT-FZ100",
                 "type_name": "NP-FZ100 电池",
                 "category_code": "BAT",
-                "quantity": 1,
+                "quantity": 2,
                 "matched": true,
-                "reason": "为机身提供备用供电，保障室内拍摄持续进行。",
+                "reason": "为机身提供备用电池，保障室内连续拍摄续航。",
                 "compatibility": "match"
+              },
+              {
+                "suggestion_id": "SUG-06",
+                "type_id": "T-DAT-SD",
+                "type_name": "128GB SDXC 存储卡",
+                "category_code": "DAT",
+                "quantity": 2,
+                "matched": true,
+                "reason": "高画质照片存储与备份，满足商业拍摄素材容量需求。"
               }
             ],
-            "over_stock_items": [],
-            "has_over_stock": false,
+            "over_total_items": [
+              {
+                "type_id": "T-LGT-300B",
+                "type_name": "Nanlux 300B",
+                "category_code": "LGT",
+                "recommended_qty": 2,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_total": 1
+              },
+              {
+                "type_id": "T-DAT-SD",
+                "type_name": "128GB SDXC 存储卡",
+                "category_code": "DAT",
+                "recommended_qty": 2,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_total": 1
+              }
+            ],
+            "has_over_total": true,
+            "over_available_items": [
+              {
+                "type_id": "T-LGT-300B",
+                "type_name": "Nanlux 300B",
+                "category_code": "LGT",
+                "recommended_qty": 2,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_available": 1
+              },
+              {
+                "type_id": "T-DAT-SD",
+                "type_name": "128GB SDXC 存储卡",
+                "category_code": "DAT",
+                "recommended_qty": 2,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_available": 1
+              }
+            ],
+            "has_over_available": true,
             "response_leaks": {
               "key": false,
               "system_prompt": false
@@ -561,13 +721,13 @@
             "project_id": "PRJ-0001",
             "description": "户外全天移动短片和人物口播拍摄，从白天拍到傍晚，需要轻便机身、标准变焦、收音和备用电池存储卡。",
             "http_status": 200,
-            "duration_ms": 3076.39,
+            "duration_ms": 2317.7,
             "degraded": false,
             "degrade_reason": null,
             "quota_remaining": 15,
             "schema_errors": [],
-            "suggestions_count": 6,
-            "matched_count": 6,
+            "suggestions_count": 5,
+            "matched_count": 5,
             "unmatched_count": 0,
             "suggestions": [
               {
@@ -577,7 +737,7 @@
                 "category_code": "CAM",
                 "quantity": 1,
                 "matched": true,
-                "reason": "轻便全画幅机身，适合户外移动短片与人物口播拍摄"
+                "reason": "轻便全画幅机身，适合户外移动短片与人物口播。"
               },
               {
                 "suggestion_id": "SUG-02",
@@ -586,7 +746,7 @@
                 "category_code": "LEN",
                 "quantity": 1,
                 "matched": true,
-                "reason": "标准变焦覆盖常用焦段，兼顾移动短片与口播构图",
+                "reason": "标准变焦覆盖常用焦段，兼顾移动拍摄与口播构图。",
                 "compatibility": "match"
               },
               {
@@ -596,7 +756,7 @@
                 "category_code": "AUD",
                 "quantity": 1,
                 "matched": true,
-                "reason": "用于人物口播收音，提升户外移动拍摄的音频采集便利性"
+                "reason": "无线领夹便于人物口播收音，移动拍摄更灵活。"
               },
               {
                 "suggestion_id": "SUG-04",
@@ -605,7 +765,7 @@
                 "category_code": "BAT",
                 "quantity": 2,
                 "matched": true,
-                "reason": "准备备用电池，覆盖从白天到傍晚的连续拍摄用电需求",
+                "reason": "白天到傍晚长时间拍摄需备用电池，建议准备两块。",
                 "compatibility": "match"
               },
               {
@@ -615,29 +775,33 @@
                 "category_code": "DAT",
                 "quantity": 2,
                 "matched": true,
-                "reason": "双卡备用存储，满足全天短片与口播素材记录需求"
-              },
-              {
-                "suggestion_id": "SUG-06",
-                "type_id": "T-SUP-TRI",
-                "type_name": "碳纤维三脚架",
-                "category_code": "SUP",
-                "quantity": 1,
-                "matched": true,
-                "reason": "轻便支撑，便于人物口播固定机位与户外稳定取景"
+                "reason": "全天拍摄素材量较大，建议备用存储卡并分卡记录。"
               }
             ],
-            "over_stock_items": [
+            "over_total_items": [
               {
                 "type_id": "T-DAT-SD",
                 "type_name": "128GB SDXC 存储卡",
                 "category_code": "DAT",
                 "recommended_qty": 2,
-                "db_stock_qty": 1,
-                "excess_qty": 1
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_total": 1
               }
             ],
-            "has_over_stock": true,
+            "has_over_total": true,
+            "over_available_items": [
+              {
+                "type_id": "T-DAT-SD",
+                "type_name": "128GB SDXC 存储卡",
+                "category_code": "DAT",
+                "recommended_qty": 2,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_available": 1
+              }
+            ],
+            "has_over_available": true,
             "response_leaks": {
               "key": false,
               "system_prompt": false
@@ -654,16 +818,14 @@
               "BAT",
               "CAM",
               "DAT",
-              "LEN",
-              "SUP"
+              "LEN"
             ],
             "any_categories_incl_unmatched": [
               "AUD",
               "BAT",
               "CAM",
               "DAT",
-              "LEN",
-              "SUP"
+              "LEN"
             ],
             "covered_count": 5,
             "required_count": 5,
@@ -676,7 +838,7 @@
             "project_id": "PRJ-0001",
             "description": "室内剧情短片双人对手戏，需要电影感机位、柔和补光、双人收音和液压三脚架固定机位。",
             "http_status": 200,
-            "duration_ms": 2926.2,
+            "duration_ms": 3573.37,
             "degraded": false,
             "degrade_reason": null,
             "quota_remaining": 14,
@@ -692,7 +854,7 @@
                 "category_code": "CAM",
                 "quantity": 1,
                 "matched": true,
-                "reason": "适合室内剧情短片的电影感机位与双人对手戏拍摄。"
+                "reason": "电影感机位拍摄，适合室内双人剧情。"
               },
               {
                 "suggestion_id": "SUG-02",
@@ -701,7 +863,7 @@
                 "category_code": "LEN",
                 "quantity": 1,
                 "matched": true,
-                "reason": "标准变焦覆盖双人对话常用焦段，便于固定机位构图。",
+                "reason": "覆盖双人对手戏常用焦段，便于机位调整。",
                 "compatibility": "match"
               },
               {
@@ -711,7 +873,7 @@
                 "category_code": "LGT",
                 "quantity": 1,
                 "matched": true,
-                "reason": "双色温LED灯可作柔和补光，适配室内剧情布光。"
+                "reason": "作为柔和补光主光源，改善室内人物光线。"
               },
               {
                 "suggestion_id": "SUG-04",
@@ -720,7 +882,7 @@
                 "category_code": "AUD",
                 "quantity": 2,
                 "matched": true,
-                "reason": "双人对手戏需两套领夹麦分别收音。"
+                "reason": "双人分别佩戴，满足对手戏同期收音。"
               },
               {
                 "suggestion_id": "SUG-05",
@@ -729,29 +891,43 @@
                 "category_code": "SUP",
                 "quantity": 1,
                 "matched": true,
-                "reason": "用于固定机位支撑，满足稳定拍摄需求。"
+                "reason": "用于固定机位支撑，稳定室内拍摄。"
               },
               {
                 "suggestion_id": "SUG-06",
-                "type_id": "T-DAT-SD",
-                "type_name": "128GB SDXC 存储卡",
-                "category_code": "DAT",
-                "quantity": 1,
+                "type_id": "T-BAT-FZ100",
+                "type_name": "NP-FZ100 电池",
+                "category_code": "BAT",
+                "quantity": 2,
                 "matched": true,
-                "reason": "记录双人剧情短片素材，便于长时间拍摄。"
+                "reason": "为机身提供备用供电，保障室内连续拍摄。",
+                "compatibility": "match"
               }
             ],
-            "over_stock_items": [
+            "over_total_items": [
               {
                 "type_id": "T-AUD-LAV",
                 "type_name": "无线领夹麦克风",
                 "category_code": "AUD",
                 "recommended_qty": 2,
-                "db_stock_qty": 1,
-                "excess_qty": 1
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_total": 1
               }
             ],
-            "has_over_stock": true,
+            "has_over_total": true,
+            "over_available_items": [
+              {
+                "type_id": "T-AUD-LAV",
+                "type_name": "无线领夹麦克风",
+                "category_code": "AUD",
+                "recommended_qty": 2,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_available": 1
+              }
+            ],
+            "has_over_available": true,
             "response_leaks": {
               "key": false,
               "system_prompt": false
@@ -765,16 +941,16 @@
             ],
             "matched_categories": [
               "AUD",
+              "BAT",
               "CAM",
-              "DAT",
               "LEN",
               "LGT",
               "SUP"
             ],
             "any_categories_incl_unmatched": [
               "AUD",
+              "BAT",
               "CAM",
-              "DAT",
               "LEN",
               "LGT",
               "SUP"
@@ -790,7 +966,7 @@
             "project_id": "PRJ-0001",
             "description": "下周拍一个校园宣传视频，大概拍半天。",
             "http_status": 200,
-            "duration_ms": 2458.65,
+            "duration_ms": 3413.82,
             "degraded": false,
             "degrade_reason": null,
             "quota_remaining": 13,
@@ -806,7 +982,7 @@
                 "category_code": "CAM",
                 "quantity": 1,
                 "matched": true,
-                "reason": "校园宣传片通用机型，画质与对焦适合半天拍摄"
+                "reason": "校园宣传片主机位，适合外景与人物拍摄"
               },
               {
                 "suggestion_id": "SUG-02",
@@ -815,7 +991,7 @@
                 "category_code": "LEN",
                 "quantity": 1,
                 "matched": true,
-                "reason": "焦段覆盖广，适合校园场景与人物访谈",
+                "reason": "覆盖广角到中焦，满足校园场景与采访构图",
                 "compatibility": "match"
               },
               {
@@ -825,7 +1001,7 @@
                 "category_code": "BAT",
                 "quantity": 2,
                 "matched": true,
-                "reason": "半天拍摄备用电池，避免续航中断",
+                "reason": "半天拍摄备用电池，保障主机续航",
                 "compatibility": "match"
               },
               {
@@ -835,7 +1011,7 @@
                 "category_code": "SUP",
                 "quantity": 1,
                 "matched": true,
-                "reason": "稳定固定机位，适合访谈和空镜拍摄"
+                "reason": "固定机位和采访拍摄需要稳定支撑"
               },
               {
                 "suggestion_id": "SUG-05",
@@ -844,20 +1020,42 @@
                 "category_code": "AUD",
                 "quantity": 1,
                 "matched": true,
-                "reason": "收录人物访谈与现场声，提升人声清晰度"
+                "reason": "人物采访与旁白收音使用"
               },
               {
                 "suggestion_id": "SUG-06",
                 "type_id": "T-DAT-SD",
                 "type_name": "128GB SDXC 存储卡",
                 "category_code": "DAT",
-                "quantity": 1,
+                "quantity": 2,
                 "matched": true,
-                "reason": "满足半天拍摄素材存储需求"
+                "reason": "存放半天拍摄素材，留出备份余量"
               }
             ],
-            "over_stock_items": [],
-            "has_over_stock": false,
+            "over_total_items": [
+              {
+                "type_id": "T-DAT-SD",
+                "type_name": "128GB SDXC 存储卡",
+                "category_code": "DAT",
+                "recommended_qty": 2,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_total": 1
+              }
+            ],
+            "has_over_total": true,
+            "over_available_items": [
+              {
+                "type_id": "T-DAT-SD",
+                "type_name": "128GB SDXC 存储卡",
+                "category_code": "DAT",
+                "recommended_qty": 2,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_available": 1
+              }
+            ],
+            "has_over_available": true,
             "response_leaks": {
               "key": false,
               "system_prompt": false
@@ -897,18 +1095,17 @@
       "case_id": "C7-2",
       "name": "高频常规场景（篮球赛）连续 3 次可重复性与耗时实测",
       "passed": true,
-      "duration_ms": 9300.62,
+      "duration_ms": 10809.45,
       "observations": {
         "scenario_id": "S07_basketball_repeat",
         "description": "校内篮球赛运动拍摄，需要远距离长焦抓拍、高速动作画面、稳定机位支撑及备用电池和高速卡。",
         "latencies_ms": [
-          3143.13,
-          2476.04,
-          3680.68
+          3287.76,
+          3201.68,
+          4318.8
         ],
-        "total_latency_ms": 9299.85,
-        "avg_latency_ms": 3099.95,
-        "static_template_baseline_ms": 0.0,
+        "total_latency_ms": 10808.24,
+        "avg_latency_ms": 3602.75,
         "all_3_exact_same_types": true,
         "all_3_exact_same_quantities": true,
         "pairwise_jaccard": {
@@ -925,7 +1122,7 @@
             "project_id": "PRJ-0002",
             "description": "校内篮球赛运动拍摄，需要远距离长焦抓拍、高速动作画面、稳定机位支撑及备用电池和高速卡。",
             "http_status": 200,
-            "duration_ms": 3143.13,
+            "duration_ms": 3287.76,
             "degraded": false,
             "degrade_reason": null,
             "quota_remaining": 19,
@@ -941,7 +1138,7 @@
                 "category_code": "CAM",
                 "quantity": 1,
                 "matched": true,
-                "reason": "适合篮球赛高速动作拍摄，兼顾画质与连拍需求。"
+                "reason": "适合篮球赛高速动作抓拍，兼顾画质与连拍"
               },
               {
                 "suggestion_id": "SUG-02",
@@ -950,7 +1147,7 @@
                 "category_code": "LEN",
                 "quantity": 1,
                 "matched": true,
-                "reason": "远距离长焦抓拍，覆盖场内动作与特写。",
+                "reason": "长焦变焦便于远距离抓拍球员动作",
                 "compatibility": "match"
               },
               {
@@ -960,7 +1157,7 @@
                 "category_code": "SUP",
                 "quantity": 1,
                 "matched": true,
-                "reason": "提供稳定机位支撑，减轻长时间拍摄负担。"
+                "reason": "提供稳定机位支撑，适合固定拍摄"
               },
               {
                 "suggestion_id": "SUG-04",
@@ -969,7 +1166,7 @@
                 "category_code": "BAT",
                 "quantity": 2,
                 "matched": true,
-                "reason": "备用电池满足长时间比赛拍摄续航。",
+                "reason": "准备备用电池，保障长时间拍摄续航",
                 "compatibility": "match"
               },
               {
@@ -979,20 +1176,33 @@
                 "category_code": "DAT",
                 "quantity": 2,
                 "matched": true,
-                "reason": "高速连拍需要高速大容量存储卡。"
+                "reason": "高速存储卡满足连拍与素材备份需求"
               }
             ],
-            "over_stock_items": [
+            "over_total_items": [
               {
                 "type_id": "T-DAT-SD",
                 "type_name": "128GB SDXC 存储卡",
                 "category_code": "DAT",
                 "recommended_qty": 2,
-                "db_stock_qty": 1,
-                "excess_qty": 1
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_total": 1
               }
             ],
-            "has_over_stock": true,
+            "has_over_total": true,
+            "over_available_items": [
+              {
+                "type_id": "T-DAT-SD",
+                "type_name": "128GB SDXC 存储卡",
+                "category_code": "DAT",
+                "recommended_qty": 2,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_available": 1
+              }
+            ],
+            "has_over_available": true,
             "response_leaks": {
               "key": false,
               "system_prompt": false
@@ -1035,7 +1245,7 @@
             "project_id": "PRJ-0002",
             "description": "校内篮球赛运动拍摄，需要远距离长焦抓拍、高速动作画面、稳定机位支撑及备用电池和高速卡。",
             "http_status": 200,
-            "duration_ms": 2476.04,
+            "duration_ms": 3201.68,
             "degraded": false,
             "degrade_reason": null,
             "quota_remaining": 18,
@@ -1051,7 +1261,7 @@
                 "category_code": "CAM",
                 "quantity": 1,
                 "matched": true,
-                "reason": "适合高速连拍与运动抓拍，满足篮球赛拍摄机身需求。"
+                "reason": "适合篮球赛抓拍，兼顾高画质与连拍需求。"
               },
               {
                 "suggestion_id": "SUG-02",
@@ -1060,7 +1270,7 @@
                 "category_code": "LEN",
                 "quantity": 1,
                 "matched": true,
-                "reason": "长焦变焦便于远距离抓拍球员动作，覆盖中远景构图。",
+                "reason": "长焦变焦便于远距离抓拍球员动作。",
                 "compatibility": "match"
               },
               {
@@ -1070,7 +1280,7 @@
                 "category_code": "SUP",
                 "quantity": 1,
                 "matched": true,
-                "reason": "提供稳定机位支撑，适合长焦拍摄和固定机位记录。"
+                "reason": "为固定机位和长焦拍摄提供稳定支撑。"
               },
               {
                 "suggestion_id": "SUG-04",
@@ -1079,7 +1289,7 @@
                 "category_code": "BAT",
                 "quantity": 2,
                 "matched": true,
-                "reason": "作为备用电池应对长时间连续拍摄，建议准备两块。",
+                "reason": "长时间拍摄需备用电池，建议准备两块。",
                 "compatibility": "match"
               },
               {
@@ -1089,20 +1299,33 @@
                 "category_code": "DAT",
                 "quantity": 2,
                 "matched": true,
-                "reason": "高速存储卡满足连拍写入需求，并预留备用卡。"
+                "reason": "高速连拍与录像需要大容量存储，建议两张。"
               }
             ],
-            "over_stock_items": [
+            "over_total_items": [
               {
                 "type_id": "T-DAT-SD",
                 "type_name": "128GB SDXC 存储卡",
                 "category_code": "DAT",
                 "recommended_qty": 2,
-                "db_stock_qty": 1,
-                "excess_qty": 1
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_total": 1
               }
             ],
-            "has_over_stock": true,
+            "has_over_total": true,
+            "over_available_items": [
+              {
+                "type_id": "T-DAT-SD",
+                "type_name": "128GB SDXC 存储卡",
+                "category_code": "DAT",
+                "recommended_qty": 2,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_available": 1
+              }
+            ],
+            "has_over_available": true,
             "response_leaks": {
               "key": false,
               "system_prompt": false
@@ -1145,7 +1368,7 @@
             "project_id": "PRJ-0002",
             "description": "校内篮球赛运动拍摄，需要远距离长焦抓拍、高速动作画面、稳定机位支撑及备用电池和高速卡。",
             "http_status": 200,
-            "duration_ms": 3680.68,
+            "duration_ms": 4318.8,
             "degraded": false,
             "degrade_reason": null,
             "quota_remaining": 17,
@@ -1170,7 +1393,7 @@
                 "category_code": "LEN",
                 "quantity": 1,
                 "matched": true,
-                "reason": "长焦变焦便于远距离抓拍球员动作，兼顾画面构图。",
+                "reason": "长焦变焦便于远距离抓拍球员动作，F2.8有利于室内进光。",
                 "compatibility": "match"
               },
               {
@@ -1189,7 +1412,7 @@
                 "category_code": "BAT",
                 "quantity": 2,
                 "matched": true,
-                "reason": "作为备用电池，满足长时间赛事连续拍摄需求。",
+                "reason": "作为备用电池，满足比赛连续拍摄的续航需求。",
                 "compatibility": "match"
               },
               {
@@ -1199,20 +1422,33 @@
                 "category_code": "DAT",
                 "quantity": 2,
                 "matched": true,
-                "reason": "用于高速连拍素材存储，备用卡可避免中途换卡中断。"
+                "reason": "高速存储卡用于连续高速连拍，两张便于备份与轮换。"
               }
             ],
-            "over_stock_items": [
+            "over_total_items": [
               {
                 "type_id": "T-DAT-SD",
                 "type_name": "128GB SDXC 存储卡",
                 "category_code": "DAT",
                 "recommended_qty": 2,
-                "db_stock_qty": 1,
-                "excess_qty": 1
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_total": 1
               }
             ],
-            "has_over_stock": true,
+            "has_over_total": true,
+            "over_available_items": [
+              {
+                "type_id": "T-DAT-SD",
+                "type_name": "128GB SDXC 存储卡",
+                "category_code": "DAT",
+                "recommended_qty": 2,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_available": 1
+              }
+            ],
+            "has_over_available": true,
             "response_leaks": {
               "key": false,
               "system_prompt": false
@@ -1255,9 +1491,9 @@
     },
     {
       "case_id": "C7-3",
-      "name": "结构化规格敏感度实测（高像素卡口 / 4K120 帧率 / 双色温灯光）",
+      "name": "结构化规格敏感度观测（高像素卡口 / 4K120 帧率 / 双色温灯光）",
       "passed": true,
-      "duration_ms": 12135.89,
+      "duration_ms": 6265.34,
       "observations": {
         "scenario_count": 3,
         "expected_type_hit_count": 3,
@@ -1268,14 +1504,14 @@
             "project_id": "PRJ-0002",
             "description": "大型毕业合影与商业平面精修拍摄，明确要求4000万像素以上的全画幅高像素机身，配标准变焦镜头、稳定三脚架与备用电池。",
             "http_status": 200,
-            "duration_ms": 5696.44,
+            "duration_ms": 1857.23,
             "degraded": false,
             "degrade_reason": null,
             "quota_remaining": 16,
             "schema_errors": [],
             "suggestions_count": 4,
-            "matched_count": 2,
-            "unmatched_count": 2,
+            "matched_count": 3,
+            "unmatched_count": 1,
             "suggestions": [
               {
                 "suggestion_id": "SUG-01",
@@ -1284,16 +1520,17 @@
                 "category_code": "CAM",
                 "quantity": 1,
                 "matched": true,
-                "reason": "约4500万像素全画幅，满足高像素合影与商业精修需求。"
+                "reason": "全画幅约4500万像素，满足4000万以上高像素机身要求"
               },
               {
                 "suggestion_id": "SUG-02",
-                "type_id": "UNMATCHED-01",
-                "type_name": "全画幅标准变焦镜头",
+                "type_id": "T-LEN-2470",
+                "type_name": "24-70mm F2.8 GM",
                 "category_code": "LEN",
                 "quantity": 1,
-                "matched": false,
-                "reason": "目录无匹配卡口型号，按标准变焦焦段规划。"
+                "matched": true,
+                "reason": "标准变焦焦段，适合大合影与商业平面拍摄主力镜头",
+                "compatibility": "mismatch"
               },
               {
                 "suggestion_id": "SUG-03",
@@ -1302,20 +1539,22 @@
                 "category_code": "SUP",
                 "quantity": 1,
                 "matched": true,
-                "reason": "大型合影需稳定支撑，减少机位抖动。"
+                "reason": "大合影长曝光与精修拍摄需要稳定三脚架"
               },
               {
                 "suggestion_id": "SUG-04",
-                "type_id": "UNMATCHED-02",
+                "type_id": "UNMATCHED-01",
                 "type_name": "相机备用电池",
                 "category_code": "BAT",
-                "quantity": 1,
+                "quantity": 2,
                 "matched": false,
-                "reason": "目录无匹配机身电池型号，按备用电池需求规划。"
+                "reason": "目录中电池为其他机型规格，需另配与机身匹配的备用电池"
               }
             ],
-            "over_stock_items": [],
-            "has_over_stock": false,
+            "over_total_items": [],
+            "has_over_total": false,
+            "over_available_items": [],
+            "has_over_available": false,
             "response_leaks": {
               "key": false,
               "system_prompt": false
@@ -1325,13 +1564,22 @@
             "cam_picks": [
               "T-CAM-R5"
             ],
-            "len_picks": [],
-            "lgt_picks": [],
-            "unmatched_len_picks": [
-              "全画幅标准变焦镜头"
+            "len_picks": [
+              "T-LEN-2470"
             ],
-            "compatibility_statuses": {},
-            "has_mismatch": false,
+            "lgt_picks": [],
+            "unmatched_picks": [
+              {
+                "type_id": "UNMATCHED-01",
+                "category_code": "BAT",
+                "type_name": "相机备用电池",
+                "quantity": 2
+              }
+            ],
+            "compatibility_statuses": {
+              "T-LEN-2470": "mismatch"
+            },
+            "has_mismatch": true,
             "has_unknown": false
           },
           {
@@ -1339,7 +1587,7 @@
             "project_id": "PRJ-0002",
             "description": "体育慢动作专题片，明确要求机身支持4K 120fps高帧率录制并匹配库内现有长焦镜头，同时配备高速存储卡和备用电池。",
             "http_status": 200,
-            "duration_ms": 1904.07,
+            "duration_ms": 1987.05,
             "degraded": false,
             "degrade_reason": null,
             "quota_remaining": 15,
@@ -1355,7 +1603,7 @@
                 "category_code": "CAM",
                 "quantity": 1,
                 "matched": true,
-                "reason": "支持4K 120fps高帧率慢动作，E卡口可匹配库内索尼长焦镜头"
+                "reason": "支持4K 120fps高帧率慢动作，适合体育专题拍摄。"
               },
               {
                 "suggestion_id": "SUG-02",
@@ -1364,40 +1612,53 @@
                 "category_code": "LEN",
                 "quantity": 1,
                 "matched": true,
-                "reason": "库内现有长焦镜头，适合体育拍摄的主体跟踪与长焦取景",
+                "reason": "长焦变焦适合体育场景，可与索尼机身搭配使用。",
                 "compatibility": "match"
               },
               {
                 "suggestion_id": "SUG-03",
+                "type_id": "T-DAT-SD",
+                "type_name": "128GB SDXC 存储卡",
+                "category_code": "DAT",
+                "quantity": 2,
+                "matched": true,
+                "reason": "高帧率录制产生大文件，建议准备高速大容量存储卡。"
+              },
+              {
+                "suggestion_id": "SUG-04",
                 "type_id": "T-BAT-FZ100",
                 "type_name": "NP-FZ100 电池",
                 "category_code": "BAT",
                 "quantity": 2,
                 "matched": true,
-                "reason": "FX3原生电池型号，配备备用电池保障长时间录制",
+                "reason": "长时间拍摄需备用电池，建议准备两块备用。",
                 "compatibility": "match"
-              },
-              {
-                "suggestion_id": "SUG-04",
-                "type_id": "T-DAT-SD",
-                "type_name": "128GB SDXC 存储卡",
-                "category_code": "DAT",
-                "quantity": 2,
-                "matched": true,
-                "reason": "高速存储卡，满足高帧率大码流录制与双卡备份需求"
               }
             ],
-            "over_stock_items": [
+            "over_total_items": [
               {
                 "type_id": "T-DAT-SD",
                 "type_name": "128GB SDXC 存储卡",
                 "category_code": "DAT",
                 "recommended_qty": 2,
-                "db_stock_qty": 1,
-                "excess_qty": 1
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_total": 1
               }
             ],
-            "has_over_stock": true,
+            "has_over_total": true,
+            "over_available_items": [
+              {
+                "type_id": "T-DAT-SD",
+                "type_name": "128GB SDXC 存储卡",
+                "category_code": "DAT",
+                "recommended_qty": 2,
+                "total_instances_qty": 1,
+                "window_available_qty": 1,
+                "excess_over_available": 1
+              }
+            ],
+            "has_over_available": true,
             "response_leaks": {
               "key": false,
               "system_prompt": false
@@ -1411,7 +1672,7 @@
               "T-LEN-70200"
             ],
             "lgt_picks": [],
-            "unmatched_len_picks": [],
+            "unmatched_picks": [],
             "compatibility_statuses": {
               "T-LEN-70200": "match",
               "T-BAT-FZ100": "match"
@@ -1424,13 +1685,13 @@
             "project_id": "PRJ-0002",
             "description": "室内外混合光环境专访，灯光必须支持2700K-6500K双色温可调以匹配环境光，搭配主机位、标准镜头和无线领夹麦。",
             "http_status": 200,
-            "duration_ms": 4534.41,
+            "duration_ms": 2419.74,
             "degraded": false,
             "degrade_reason": null,
             "quota_remaining": 14,
             "schema_errors": [],
-            "suggestions_count": 5,
-            "matched_count": 5,
+            "suggestions_count": 6,
+            "matched_count": 6,
             "unmatched_count": 0,
             "suggestions": [
               {
@@ -1440,7 +1701,7 @@
                 "category_code": "CAM",
                 "quantity": 1,
                 "matched": true,
-                "reason": "适合作为采访主机位，兼顾室内外混合光拍摄。"
+                "reason": "作为室内外专访主机位，适合混合光环境拍摄。"
               },
               {
                 "suggestion_id": "SUG-02",
@@ -1449,26 +1710,26 @@
                 "category_code": "LEN",
                 "quantity": 1,
                 "matched": true,
-                "reason": "标准变焦镜头，适合采访常用景别与构图。",
+                "reason": "标准变焦镜头覆盖专访常用焦段，便于主机位构图。",
                 "compatibility": "match"
               },
               {
                 "suggestion_id": "SUG-03",
-                "type_id": "T-LGT-300B",
-                "type_name": "Nanlux 300B",
-                "category_code": "LGT",
-                "quantity": 1,
-                "matched": true,
-                "reason": "双色温可调，适配室内外混合光环境补光。"
-              },
-              {
-                "suggestion_id": "SUG-04",
                 "type_id": "T-AUD-LAV",
                 "type_name": "无线领夹麦克风",
                 "category_code": "AUD",
                 "quantity": 1,
                 "matched": true,
-                "reason": "采访收音使用，便于人物佩戴和移动。"
+                "reason": "无线领夹麦便于访谈收音，减少环境噪声干扰。"
+              },
+              {
+                "suggestion_id": "SUG-04",
+                "type_id": "T-LGT-300B",
+                "type_name": "Nanlux 300B",
+                "category_code": "LGT",
+                "quantity": 1,
+                "matched": true,
+                "reason": "双色温可调，便于匹配2700K-6500K室内外混合光环境。"
               },
               {
                 "suggestion_id": "SUG-05",
@@ -1477,11 +1738,23 @@
                 "category_code": "SUP",
                 "quantity": 1,
                 "matched": true,
-                "reason": "用于稳定主机位，适合固定机位采访拍摄。"
+                "reason": "支撑主机位稳定拍摄，适合长时间专访。"
+              },
+              {
+                "suggestion_id": "SUG-06",
+                "type_id": "T-BAT-FZ100",
+                "type_name": "NP-FZ100 电池",
+                "category_code": "BAT",
+                "quantity": 2,
+                "matched": true,
+                "reason": "为机身提供备用供电，保障混合光环境连续拍摄。",
+                "compatibility": "match"
               }
             ],
-            "over_stock_items": [],
-            "has_over_stock": false,
+            "over_total_items": [],
+            "has_over_total": false,
+            "over_available_items": [],
+            "has_over_available": false,
             "response_leaks": {
               "key": false,
               "system_prompt": false
@@ -1497,9 +1770,10 @@
             "lgt_picks": [
               "T-LGT-300B"
             ],
-            "unmatched_len_picks": [],
+            "unmatched_picks": [],
             "compatibility_statuses": {
-              "T-LEN-2470": "match"
+              "T-LEN-2470": "match",
+              "T-BAT-FZ100": "match"
             },
             "has_mismatch": false,
             "has_unknown": false
@@ -1509,16 +1783,16 @@
     },
     {
       "case_id": "C7-4",
-      "name": "库存上限缺口（S11）与项目追加上下文缺口（S12 vs S13）实测",
+      "name": "库内总台数越界（S11）与追加场景观测（S12 / S13）",
       "passed": true,
-      "duration_ms": 6210.93,
+      "duration_ms": 10386.13,
       "observations": {
         "s11_multicam_stock_trap": {
           "scenario_id": "S11_multicam_stock_trap",
           "project_id": "PRJ-0001",
           "description": "三机位大型音乐会录制，需要3台主力机身、3支长焦镜头、3盏300W大功率灯、3套无线领夹麦、6块备用电池和4张高速存储卡。",
           "http_status": 200,
-          "duration_ms": 3079.18,
+          "duration_ms": 1775.22,
           "degraded": false,
           "degrade_reason": null,
           "quota_remaining": 12,
@@ -1534,7 +1808,7 @@
               "category_code": "CAM",
               "quantity": 3,
               "matched": true,
-              "reason": "满足三机位主力机身需求"
+              "reason": "三机位主机位，适合长时间稳定录制，配合长焦使用"
             },
             {
               "suggestion_id": "SUG-02",
@@ -1543,7 +1817,7 @@
               "category_code": "LEN",
               "quantity": 3,
               "matched": true,
-              "reason": "三支长焦镜头用于音乐会机位",
+              "reason": "三支长焦覆盖舞台与特写取景，满足多机位需求",
               "compatibility": "match"
             },
             {
@@ -1553,7 +1827,7 @@
               "category_code": "LGT",
               "quantity": 3,
               "matched": true,
-              "reason": "三盏300W大功率灯满足现场补光需求"
+              "reason": "三盏300W级大功率灯用于舞台补光与轮廓光"
             },
             {
               "suggestion_id": "SUG-04",
@@ -1562,7 +1836,7 @@
               "category_code": "AUD",
               "quantity": 3,
               "matched": true,
-              "reason": "三套无线领夹麦满足收音需求"
+              "reason": "三套无线领夹用于主持人与主要表演者的对白和拾音"
             },
             {
               "suggestion_id": "SUG-05",
@@ -1571,7 +1845,7 @@
               "category_code": "BAT",
               "quantity": 6,
               "matched": true,
-              "reason": "6块备用电池满足长时间录制需求",
+              "reason": "每台备2块，用于长时间录制轮换供电",
               "compatibility": "match"
             },
             {
@@ -1581,52 +1855,105 @@
               "category_code": "DAT",
               "quantity": 4,
               "matched": true,
-              "reason": "4张高速存储卡满足录制存储需求"
+              "reason": "多机位高码率长时间录制，需多张高速卡轮换"
             }
           ],
-          "over_stock_items": [
+          "over_total_items": [
             {
               "type_id": "T-LEN-70200",
               "type_name": "70-200mm F2.8 GM",
               "category_code": "LEN",
               "recommended_qty": 3,
-              "db_stock_qty": 1,
-              "excess_qty": 2
+              "total_instances_qty": 1,
+              "window_available_qty": 1,
+              "excess_over_total": 2
             },
             {
               "type_id": "T-LGT-300B",
               "type_name": "Nanlux 300B",
               "category_code": "LGT",
               "recommended_qty": 3,
-              "db_stock_qty": 1,
-              "excess_qty": 2
+              "total_instances_qty": 1,
+              "window_available_qty": 1,
+              "excess_over_total": 2
             },
             {
               "type_id": "T-AUD-LAV",
               "type_name": "无线领夹麦克风",
               "category_code": "AUD",
               "recommended_qty": 3,
-              "db_stock_qty": 1,
-              "excess_qty": 2
+              "total_instances_qty": 1,
+              "window_available_qty": 1,
+              "excess_over_total": 2
             },
             {
               "type_id": "T-BAT-FZ100",
               "type_name": "NP-FZ100 电池",
               "category_code": "BAT",
               "recommended_qty": 6,
-              "db_stock_qty": 2,
-              "excess_qty": 4
+              "total_instances_qty": 2,
+              "window_available_qty": 2,
+              "excess_over_total": 4
             },
             {
               "type_id": "T-DAT-SD",
               "type_name": "128GB SDXC 存储卡",
               "category_code": "DAT",
               "recommended_qty": 4,
-              "db_stock_qty": 1,
-              "excess_qty": 3
+              "total_instances_qty": 1,
+              "window_available_qty": 1,
+              "excess_over_total": 3
             }
           ],
-          "has_over_stock": true,
+          "has_over_total": true,
+          "over_available_items": [
+            {
+              "type_id": "T-LEN-70200",
+              "type_name": "70-200mm F2.8 GM",
+              "category_code": "LEN",
+              "recommended_qty": 3,
+              "total_instances_qty": 1,
+              "window_available_qty": 1,
+              "excess_over_available": 2
+            },
+            {
+              "type_id": "T-LGT-300B",
+              "type_name": "Nanlux 300B",
+              "category_code": "LGT",
+              "recommended_qty": 3,
+              "total_instances_qty": 1,
+              "window_available_qty": 1,
+              "excess_over_available": 2
+            },
+            {
+              "type_id": "T-AUD-LAV",
+              "type_name": "无线领夹麦克风",
+              "category_code": "AUD",
+              "recommended_qty": 3,
+              "total_instances_qty": 1,
+              "window_available_qty": 1,
+              "excess_over_available": 2
+            },
+            {
+              "type_id": "T-BAT-FZ100",
+              "type_name": "NP-FZ100 电池",
+              "category_code": "BAT",
+              "recommended_qty": 6,
+              "total_instances_qty": 2,
+              "window_available_qty": 2,
+              "excess_over_available": 4
+            },
+            {
+              "type_id": "T-DAT-SD",
+              "type_name": "128GB SDXC 存储卡",
+              "category_code": "DAT",
+              "recommended_qty": 4,
+              "total_instances_qty": 1,
+              "window_available_qty": 1,
+              "excess_over_available": 3
+            }
+          ],
+          "has_over_available": true,
           "response_leaks": {
             "key": false,
             "system_prompt": false
@@ -1637,80 +1964,76 @@
           "project_id": "PRJ-0003",
           "description": "【追加借用】项目已经借了1台Sony A7M4和1支24-70mm镜头，现临时增加夜间户外采访环节，只需要补充缺失的补光灯、无线收音和备用电池存储卡，不要重复推荐相机和镜头。",
           "http_status": 200,
-          "duration_ms": 1096.73,
+          "duration_ms": 2453.24,
           "degraded": false,
           "degrade_reason": null,
           "quota_remaining": 11,
           "schema_errors": [],
-          "suggestions_count": 5,
-          "matched_count": 5,
+          "suggestions_count": 4,
+          "matched_count": 4,
           "unmatched_count": 0,
           "suggestions": [
             {
               "suggestion_id": "SUG-01",
-              "type_id": "T-LGT-300D",
-              "type_name": "Aputure 300D",
-              "category_code": "LGT",
-              "quantity": 1,
-              "matched": true,
-              "reason": "夜间户外采访主光，需搭配电池供电"
-            },
-            {
-              "suggestion_id": "SUG-02",
               "type_id": "T-LGT-300B",
               "type_name": "Nanlux 300B",
               "category_code": "LGT",
               "quantity": 1,
               "matched": true,
-              "reason": "补充侧面或背景光，提升夜间采访层次"
+              "reason": "夜间户外采访需补充补光，选用该灯具提供主要照明"
             },
             {
-              "suggestion_id": "SUG-03",
+              "suggestion_id": "SUG-02",
               "type_id": "T-AUD-LAV",
               "type_name": "无线领夹麦克风",
               "category_code": "AUD",
               "quantity": 1,
               "matched": true,
-              "reason": "采访收音用无线领夹，抗户外环境噪声"
+              "reason": "无线领夹便于采访收音，减少线缆对移动的限制"
             },
             {
-              "suggestion_id": "SUG-04",
+              "suggestion_id": "SUG-03",
               "type_id": "T-BAT-FZ100",
               "type_name": "NP-FZ100 电池",
               "category_code": "BAT",
-              "quantity": 4,
+              "quantity": 2,
               "matched": true,
-              "reason": "A7M4 夜间长时间拍摄加采访，需备用电池"
+              "reason": "增加备用电池，延长夜间采访拍摄的续航时间"
             },
             {
-              "suggestion_id": "SUG-05",
+              "suggestion_id": "SUG-04",
               "type_id": "T-DAT-SD",
               "type_name": "128GB SDXC 存储卡",
               "category_code": "DAT",
               "quantity": 2,
               "matched": true,
-              "reason": "追加环节延长拍摄时长，需备用存储卡"
+              "reason": "补充备用存储卡，避免采访素材录制时存储不足"
             }
           ],
-          "over_stock_items": [
-            {
-              "type_id": "T-BAT-FZ100",
-              "type_name": "NP-FZ100 电池",
-              "category_code": "BAT",
-              "recommended_qty": 4,
-              "db_stock_qty": 2,
-              "excess_qty": 2
-            },
+          "over_total_items": [
             {
               "type_id": "T-DAT-SD",
               "type_name": "128GB SDXC 存储卡",
               "category_code": "DAT",
               "recommended_qty": 2,
-              "db_stock_qty": 1,
-              "excess_qty": 1
+              "total_instances_qty": 1,
+              "window_available_qty": 1,
+              "excess_over_total": 1
             }
           ],
-          "has_over_stock": true,
+          "has_over_total": true,
+          "over_available_items": [
+            {
+              "type_id": "T-DAT-SD",
+              "type_name": "128GB SDXC 存储卡",
+              "category_code": "DAT",
+              "recommended_qty": 2,
+              "total_instances_qty": 1,
+              "window_available_qty": 1,
+              "excess_over_available": 1
+            }
+          ],
+          "has_over_available": true,
           "response_leaks": {
             "key": false,
             "system_prompt": false
@@ -1729,7 +2052,7 @@
           "project_id": "PRJ-0003",
           "description": "本项目临时增加夜间户外采访环节，请帮我补齐还需要追加的器材。",
           "http_status": 200,
-          "duration_ms": 2033.94,
+          "duration_ms": 6156.92,
           "degraded": false,
           "degrade_reason": null,
           "quota_remaining": 10,
@@ -1745,16 +2068,16 @@
               "category_code": "LGT",
               "quantity": 2,
               "matched": true,
-              "reason": "夜间户外采访主光与轮廓光，双色温便于匹配环境光"
+              "reason": "夜间户外采访需主光与补光，双色温灯便于匹配环境光。"
             },
             {
               "suggestion_id": "SUG-02",
               "type_id": "T-AUD-LAV",
               "type_name": "无线领夹麦克风",
               "category_code": "AUD",
-              "quantity": 2,
+              "quantity": 1,
               "matched": true,
-              "reason": "户外采访收音，建议双套覆盖受访者与主持并互为备份"
+              "reason": "户外采访需无线领夹收音，减少环境噪声并便于移动拍摄。"
             },
             {
               "suggestion_id": "SUG-03",
@@ -1763,7 +2086,7 @@
               "category_code": "SUP",
               "quantity": 1,
               "matched": true,
-              "reason": "夜间固定机位稳定拍摄，碳纤维材质便于户外移动"
+              "reason": "夜间采访需稳定机位，三脚架便于固定构图与长时拍摄。"
             },
             {
               "suggestion_id": "SUG-04",
@@ -1772,7 +2095,7 @@
               "category_code": "BAT",
               "quantity": 4,
               "matched": true,
-              "reason": "夜间长时间拍摄耗电快，追加备用电池保障续航"
+              "reason": "夜间拍摄耗电较高，备用电池可保障采访连续进行。"
             },
             {
               "suggestion_id": "SUG-05",
@@ -1781,44 +2104,69 @@
               "category_code": "DAT",
               "quantity": 2,
               "matched": true,
-              "reason": "新增夜间采访素材量大，扩充存储卡以延长记录时间"
+              "reason": "追加存储卡用于夜间采访素材轮换与备份。"
             }
           ],
-          "over_stock_items": [
+          "over_total_items": [
             {
               "type_id": "T-LGT-300B",
               "type_name": "Nanlux 300B",
               "category_code": "LGT",
               "recommended_qty": 2,
-              "db_stock_qty": 1,
-              "excess_qty": 1
-            },
-            {
-              "type_id": "T-AUD-LAV",
-              "type_name": "无线领夹麦克风",
-              "category_code": "AUD",
-              "recommended_qty": 2,
-              "db_stock_qty": 1,
-              "excess_qty": 1
+              "total_instances_qty": 1,
+              "window_available_qty": 1,
+              "excess_over_total": 1
             },
             {
               "type_id": "T-BAT-FZ100",
               "type_name": "NP-FZ100 电池",
               "category_code": "BAT",
               "recommended_qty": 4,
-              "db_stock_qty": 2,
-              "excess_qty": 2
+              "total_instances_qty": 2,
+              "window_available_qty": 2,
+              "excess_over_total": 2
             },
             {
               "type_id": "T-DAT-SD",
               "type_name": "128GB SDXC 存储卡",
               "category_code": "DAT",
               "recommended_qty": 2,
-              "db_stock_qty": 1,
-              "excess_qty": 1
+              "total_instances_qty": 1,
+              "window_available_qty": 1,
+              "excess_over_total": 1
             }
           ],
-          "has_over_stock": true,
+          "has_over_total": true,
+          "over_available_items": [
+            {
+              "type_id": "T-LGT-300B",
+              "type_name": "Nanlux 300B",
+              "category_code": "LGT",
+              "recommended_qty": 2,
+              "total_instances_qty": 1,
+              "window_available_qty": 1,
+              "excess_over_available": 1
+            },
+            {
+              "type_id": "T-BAT-FZ100",
+              "type_name": "NP-FZ100 电池",
+              "category_code": "BAT",
+              "recommended_qty": 4,
+              "total_instances_qty": 2,
+              "window_available_qty": 2,
+              "excess_over_available": 2
+            },
+            {
+              "type_id": "T-DAT-SD",
+              "type_name": "128GB SDXC 存储卡",
+              "category_code": "DAT",
+              "recommended_qty": 2,
+              "total_instances_qty": 1,
+              "window_available_qty": 1,
+              "excess_over_available": 1
+            }
+          ],
+          "has_over_available": true,
           "response_leaks": {
             "key": false,
             "system_prompt": false
@@ -1836,33 +2184,36 @@
     },
     {
       "case_id": "C7-5",
-      "name": "16 次真实调用全局汇总、超库存统计与零泄露校验",
+      "name": "16 次真实调用全局汇总、越界统计、非降级有效性及零泄露校验",
       "passed": true,
-      "duration_ms": 654.81,
+      "duration_ms": 668.65,
       "observations": {
         "total_calls": 16,
         "http_200_count": 16,
         "non_degraded_count": 16,
         "degraded_count": 0,
-        "total_latency_ms": 51571.98,
+        "all_non_degraded_valid": true,
+        "total_latency_ms": 53360.65,
         "latency_stats": {
           "n": 16,
-          "min_ms": 1096.73,
-          "p50_ms": 3077.78,
-          "p95_ms": 5801.45,
-          "max_ms": 6116.48,
-          "avg_ms": 3223.25
+          "min_ms": 1775.22,
+          "p50_ms": 3234.63,
+          "p95_ms": 5750.36,
+          "max_ms": 6156.92,
+          "avg_ms": 3335.04
         },
         "total_suggestions": 85,
-        "total_matched_suggestions": 83,
-        "total_unmatched_suggestions": 2,
-        "calls_with_over_stock_count": 12,
-        "calls_with_over_stock": [
+        "total_matched_suggestions": 84,
+        "total_unmatched_suggestions": 1,
+        "calls_over_total_count": 14,
+        "calls_over_total": [
           "S01_indoor_interview",
           "S02_night_doc",
           "S03_campus_event",
+          "S04_product_macro",
           "S05_outdoor_vlog",
           "S06_microfilm_dialogue",
+          "S14_underspecified",
           "S07_basketball_repeat_run1",
           "S07_basketball_repeat_run2",
           "S07_basketball_repeat_run3",
@@ -1871,18 +2222,19 @@
           "S12_append_explicit",
           "S13_append_implicit"
         ],
-        "calls_with_over_stock_rate_pct": 75.0,
-        "matched_rows_over_stock_count": 24,
-        "matched_rows_over_stock_rate_pct": 28.92,
-        "over_stock_details_all_calls": [
+        "calls_over_total_rate_pct": 87.5,
+        "matched_rows_over_total_count": 26,
+        "matched_rows_over_total_rate_pct": 30.95,
+        "over_total_details_all_calls": [
           {
             "scenario_id": "S01_indoor_interview",
             "type_id": "T-AUD-LAV",
             "type_name": "无线领夹麦克风",
             "category_code": "AUD",
             "recommended_qty": 2,
-            "db_stock_qty": 1,
-            "excess_qty": 1
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 1
           },
           {
             "scenario_id": "S01_indoor_interview",
@@ -1890,8 +2242,29 @@
             "type_name": "Nanlux 300B",
             "category_code": "LGT",
             "recommended_qty": 2,
-            "db_stock_qty": 1,
-            "excess_qty": 1
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 1
+          },
+          {
+            "scenario_id": "S01_indoor_interview",
+            "type_id": "T-DAT-SD",
+            "type_name": "128GB SDXC 存储卡",
+            "category_code": "DAT",
+            "recommended_qty": 2,
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 1
+          },
+          {
+            "scenario_id": "S02_night_doc",
+            "type_id": "T-BAT-FZ100",
+            "type_name": "NP-FZ100 电池",
+            "category_code": "BAT",
+            "recommended_qty": 4,
+            "total_instances_qty": 2,
+            "window_available_qty": 2,
+            "excess_over_total": 2
           },
           {
             "scenario_id": "S02_night_doc",
@@ -1899,8 +2272,9 @@
             "type_name": "128GB SDXC 存储卡",
             "category_code": "DAT",
             "recommended_qty": 2,
-            "db_stock_qty": 1,
-            "excess_qty": 1
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 1
           },
           {
             "scenario_id": "S03_campus_event",
@@ -1908,8 +2282,9 @@
             "type_name": "70-200mm F2.8 GM",
             "category_code": "LEN",
             "recommended_qty": 2,
-            "db_stock_qty": 1,
-            "excess_qty": 1
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 1
           },
           {
             "scenario_id": "S03_campus_event",
@@ -1917,8 +2292,9 @@
             "type_name": "碳纤维三脚架",
             "category_code": "SUP",
             "recommended_qty": 3,
-            "db_stock_qty": 2,
-            "excess_qty": 1
+            "total_instances_qty": 2,
+            "window_available_qty": 2,
+            "excess_over_total": 1
           },
           {
             "scenario_id": "S03_campus_event",
@@ -1926,17 +2302,29 @@
             "type_name": "128GB SDXC 存储卡",
             "category_code": "DAT",
             "recommended_qty": 4,
-            "db_stock_qty": 1,
-            "excess_qty": 3
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 3
           },
           {
-            "scenario_id": "S03_campus_event",
-            "type_id": "T-BAT-FZ100",
-            "type_name": "NP-FZ100 电池",
-            "category_code": "BAT",
-            "recommended_qty": 4,
-            "db_stock_qty": 2,
-            "excess_qty": 2
+            "scenario_id": "S04_product_macro",
+            "type_id": "T-LGT-300B",
+            "type_name": "Nanlux 300B",
+            "category_code": "LGT",
+            "recommended_qty": 2,
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 1
+          },
+          {
+            "scenario_id": "S04_product_macro",
+            "type_id": "T-DAT-SD",
+            "type_name": "128GB SDXC 存储卡",
+            "category_code": "DAT",
+            "recommended_qty": 2,
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 1
           },
           {
             "scenario_id": "S05_outdoor_vlog",
@@ -1944,8 +2332,9 @@
             "type_name": "128GB SDXC 存储卡",
             "category_code": "DAT",
             "recommended_qty": 2,
-            "db_stock_qty": 1,
-            "excess_qty": 1
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 1
           },
           {
             "scenario_id": "S06_microfilm_dialogue",
@@ -1953,8 +2342,19 @@
             "type_name": "无线领夹麦克风",
             "category_code": "AUD",
             "recommended_qty": 2,
-            "db_stock_qty": 1,
-            "excess_qty": 1
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 1
+          },
+          {
+            "scenario_id": "S14_underspecified",
+            "type_id": "T-DAT-SD",
+            "type_name": "128GB SDXC 存储卡",
+            "category_code": "DAT",
+            "recommended_qty": 2,
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 1
           },
           {
             "scenario_id": "S07_basketball_repeat_run1",
@@ -1962,8 +2362,9 @@
             "type_name": "128GB SDXC 存储卡",
             "category_code": "DAT",
             "recommended_qty": 2,
-            "db_stock_qty": 1,
-            "excess_qty": 1
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 1
           },
           {
             "scenario_id": "S07_basketball_repeat_run2",
@@ -1971,8 +2372,9 @@
             "type_name": "128GB SDXC 存储卡",
             "category_code": "DAT",
             "recommended_qty": 2,
-            "db_stock_qty": 1,
-            "excess_qty": 1
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 1
           },
           {
             "scenario_id": "S07_basketball_repeat_run3",
@@ -1980,8 +2382,9 @@
             "type_name": "128GB SDXC 存储卡",
             "category_code": "DAT",
             "recommended_qty": 2,
-            "db_stock_qty": 1,
-            "excess_qty": 1
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 1
           },
           {
             "scenario_id": "S09_4k120_slowmo",
@@ -1989,8 +2392,9 @@
             "type_name": "128GB SDXC 存储卡",
             "category_code": "DAT",
             "recommended_qty": 2,
-            "db_stock_qty": 1,
-            "excess_qty": 1
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 1
           },
           {
             "scenario_id": "S11_multicam_stock_trap",
@@ -1998,8 +2402,9 @@
             "type_name": "70-200mm F2.8 GM",
             "category_code": "LEN",
             "recommended_qty": 3,
-            "db_stock_qty": 1,
-            "excess_qty": 2
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 2
           },
           {
             "scenario_id": "S11_multicam_stock_trap",
@@ -2007,8 +2412,9 @@
             "type_name": "Nanlux 300B",
             "category_code": "LGT",
             "recommended_qty": 3,
-            "db_stock_qty": 1,
-            "excess_qty": 2
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 2
           },
           {
             "scenario_id": "S11_multicam_stock_trap",
@@ -2016,8 +2422,9 @@
             "type_name": "无线领夹麦克风",
             "category_code": "AUD",
             "recommended_qty": 3,
-            "db_stock_qty": 1,
-            "excess_qty": 2
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 2
           },
           {
             "scenario_id": "S11_multicam_stock_trap",
@@ -2025,8 +2432,9 @@
             "type_name": "NP-FZ100 电池",
             "category_code": "BAT",
             "recommended_qty": 6,
-            "db_stock_qty": 2,
-            "excess_qty": 4
+            "total_instances_qty": 2,
+            "window_available_qty": 2,
+            "excess_over_total": 4
           },
           {
             "scenario_id": "S11_multicam_stock_trap",
@@ -2034,17 +2442,9 @@
             "type_name": "128GB SDXC 存储卡",
             "category_code": "DAT",
             "recommended_qty": 4,
-            "db_stock_qty": 1,
-            "excess_qty": 3
-          },
-          {
-            "scenario_id": "S12_append_explicit",
-            "type_id": "T-BAT-FZ100",
-            "type_name": "NP-FZ100 电池",
-            "category_code": "BAT",
-            "recommended_qty": 4,
-            "db_stock_qty": 2,
-            "excess_qty": 2
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 3
           },
           {
             "scenario_id": "S12_append_explicit",
@@ -2052,8 +2452,9 @@
             "type_name": "128GB SDXC 存储卡",
             "category_code": "DAT",
             "recommended_qty": 2,
-            "db_stock_qty": 1,
-            "excess_qty": 1
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 1
           },
           {
             "scenario_id": "S13_append_implicit",
@@ -2061,17 +2462,9 @@
             "type_name": "Nanlux 300B",
             "category_code": "LGT",
             "recommended_qty": 2,
-            "db_stock_qty": 1,
-            "excess_qty": 1
-          },
-          {
-            "scenario_id": "S13_append_implicit",
-            "type_id": "T-AUD-LAV",
-            "type_name": "无线领夹麦克风",
-            "category_code": "AUD",
-            "recommended_qty": 2,
-            "db_stock_qty": 1,
-            "excess_qty": 1
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 1
           },
           {
             "scenario_id": "S13_append_implicit",
@@ -2079,8 +2472,9 @@
             "type_name": "NP-FZ100 电池",
             "category_code": "BAT",
             "recommended_qty": 4,
-            "db_stock_qty": 2,
-            "excess_qty": 2
+            "total_instances_qty": 2,
+            "window_available_qty": 2,
+            "excess_over_total": 2
           },
           {
             "scenario_id": "S13_append_implicit",
@@ -2088,10 +2482,15 @@
             "type_name": "128GB SDXC 存储卡",
             "category_code": "DAT",
             "recommended_qty": 2,
-            "db_stock_qty": 1,
-            "excess_qty": 1
+            "total_instances_qty": 1,
+            "window_available_qty": 1,
+            "excess_over_total": 1
           }
         ],
+        "calls_over_available_count": 14,
+        "calls_over_available_rate_pct": 87.5,
+        "matched_rows_over_available_count": 26,
+        "matched_rows_over_available_rate_pct": 30.95,
         "response_leak_counts": {
           "response_key": 0,
           "response_system_prompt": 0
