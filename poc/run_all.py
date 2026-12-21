@@ -54,6 +54,8 @@ POC_SCRIPTS = [
 
 AI_POC_FILE = RESULTS_DIR / "poc_06_ai_gateway.json"
 AI_POC_SCRIPT = POC_DIR / "poc_06_ai_gateway.py"
+AI_QUALITY_POC_FILE = RESULTS_DIR / "poc_07_ai_quality.json"
+AI_QUALITY_POC_SCRIPT = POC_DIR / "poc_07_ai_quality.py"
 
 
 # ------------------------------------------------------------------ process
@@ -188,6 +190,8 @@ def load_results() -> dict[str, dict[str, Any]]:
     data = {key: load_json(path) for key, path in POC_FILES.items()}
     if AI_POC_FILE.exists():
         data["poc_06"] = load_json(AI_POC_FILE)
+    if AI_QUALITY_POC_FILE.exists():
+        data["poc_07"] = load_json(AI_QUALITY_POC_FILE)
     if not METADATA_PATH.exists():
         raise SystemExit(f"Missing report metadata: {METADATA_PATH}")
     data["metadata"] = load_json(METADATA_PATH)
@@ -291,9 +295,28 @@ def build_summary(results: dict[str, dict[str, Any]]) -> tuple[str, str]:
                 "PASS" if a_summary["all_passed"] else "FAIL",
             ]
         )
+    if "poc_07" in results:
+        aiq = results["poc_07"]
+        q_summary = aiq["summary"]
+        total_cases += int(q_summary["total"])
+        total_passed += int(q_summary["passed"])
+        rows.append(
+            [
+                aiq["poc_id"],
+                aiq["title"],
+                q_summary["total"],
+                q_summary["passed"],
+                fmt_rate(int(q_summary["passed"]), int(q_summary["total"])),
+                "PASS" if q_summary["all_passed"] else "FAIL",
+            ]
+        )
     all_passed_total = total_passed + int(f_summary["passed_pages"])
     all_total = total_cases + int(f_summary["total_pages"])
-    scope = "5 项 PoC + Playwright 首屏" + (" + AI 网关" if "poc_06" in results else "")
+    scope = (
+        "5 项 PoC + Playwright 首屏"
+        + (" + AI 网关" if "poc_06" in results else "")
+        + (" + AI 质量评测" if "poc_07" in results else "")
+    )
     rows.append(
         [
             "合计",
@@ -1236,6 +1259,116 @@ def build_poc6(results: dict[str, dict[str, Any]]) -> str:
     )
 
 
+def build_poc7(results: dict[str, dict[str, Any]]) -> str:
+    poc = results["poc_07"]
+    c70 = obs(poc, "C7-0")
+    c71 = obs(poc, "C7-1")
+    c72 = obs(poc, "C7-2")
+    c73 = obs(poc, "C7-3")
+    c74 = obs(poc, "C7-4")
+    c75 = obs(poc, "C7-5")
+    cfg = c70.get("effective_config", {})
+    c71_rows = [
+        [
+            item.get("scenario_id"),
+            fmt_ms(item.get("duration_ms")),
+            yes_no(item.get("degraded")),
+            ",".join(item.get("required_categories", [])),
+            ",".join(item.get("missing_categories", [])) or "—",
+            f"{item.get('covered_count')}/{item.get('required_count')} ({item.get('coverage_pct')}%)",
+            len(item.get("over_stock_items", [])),
+        ]
+        for item in c71.get("scenarios", [])
+    ]
+    c72_rows = [
+        [
+            item.get("run"),
+            fmt_ms(item.get("duration_ms")),
+            yes_no(item.get("degraded")),
+            ",".join(item.get("type_ids_sorted", [])),
+            json.dumps(item.get("type_qty_map", {}), ensure_ascii=False),
+            f"{item.get('coverage_pct')}%",
+            yes_no(item.get("picked_telephoto_70200")),
+        ]
+        for item in c72.get("runs", [])
+    ]
+    c73_rows = [
+        [
+            item.get("scenario_id"),
+            item.get("expected_type"),
+            yes_no(item.get("picked_expected_type")),
+            ",".join(item.get("cam_picks", [])) or "—",
+            ",".join(item.get("len_picks", [])) or "—",
+            ",".join(item.get("lgt_picks", [])) or "—",
+            json.dumps(item.get("compatibility_statuses", {}), ensure_ascii=False),
+            yes_no(item.get("degraded")),
+        ]
+        for item in c73.get("scenarios", [])
+    ]
+    s11 = c74.get("s11_multicam_stock_trap", {})
+    s12 = c74.get("s12_append_explicit", {})
+    s13 = c74.get("s13_append_implicit", {})
+    s11_over_rows = [
+        [
+            item.get("type_id"),
+            item.get("type_name"),
+            item.get("recommended_qty"),
+            item.get("db_stock_qty"),
+            item.get("excess_qty"),
+        ]
+        for item in s11.get("over_stock_items", [])
+    ]
+    append_rows = [
+        [
+            label,
+            item.get("project_id"),
+            ",".join(item.get("project_existing_types", [])),
+            ",".join(item.get("redundant_cam_types", [])) or "—",
+            ",".join(item.get("redundant_len_types", [])) or "—",
+            yes_no(item.get("redundant_cam_or_len")),
+            yes_no(item.get("degraded")),
+        ]
+        for label, item in (("S12 显式追加", s12), ("S13 隐式追加", s13))
+    ]
+    lat = c75.get("latency_stats", {})
+    return "\n".join(
+        [
+            "### PoC 7：AI 建议质量、规格敏感度、库存边界与追加上下文实证评测",
+            "",
+            f"- 模型：`{cfg.get('ai_model')}`；网关：`{cfg.get('ai_base_url')}`；真实库存总数：**{c70.get('db_stock_total')} 台**（11 SPU，对照 `seed.py full`）。",
+            f"- 全局 16 次调用：HTTP 200 **{c75.get('http_200_count')}/{c75.get('total_calls')}**，非降级 **{c75.get('non_degraded_count')}**，降级 **{c75.get('degraded_count')}**，总耗时 **{fmt_ms(c75.get('total_latency_ms'))} ms**（P50 {fmt_ms(lat.get('p50_ms'))} / P95 {fmt_ms(lat.get('p95_ms'))} / Max {fmt_ms(lat.get('max_ms'))} ms）。",
+            f"- 全局超库存：含超库存调用 **{c75.get('calls_with_over_stock_count')}/{c75.get('total_calls')} ({c75.get('calls_with_over_stock_rate_pct')}%)**，超库存建议行 **{c75.get('matched_rows_over_stock_count')}/{c75.get('total_matched_suggestions')} ({c75.get('matched_rows_over_stock_rate_pct')}%)**。",
+            f"- 泄露计数：`{json.dumps(c75.get('response_leak_counts', {}), ensure_ascii=False)}`；`ai_call_log` pending 行：**{c75.get('pending_rows')}**。",
+            "",
+            "#### C7-1 必选品类覆盖率（7 场景，目标 ≥ 90%）",
+            "",
+            table(["场景", "耗时 ms", "降级", "必选品类", "缺失品类", "覆盖率", "超库存行数"], c71_rows),
+            "",
+            f"- 7 场景宏平均覆盖率：**{c71.get('macro_avg_coverage_pct')}%**（加权 **{c71.get('weighted_coverage_pct')}%**）；仅 6 个标准场景宏平均：**{c71.get('std6_macro_avg_coverage_pct')}%**（加权 **{c71.get('std6_weighted_coverage_pct')}%**）。",
+            "",
+            "#### C7-2 高频常规场景（篮球赛）连续 3 次可重复性与耗时",
+            "",
+            table(["轮次", "耗时 ms", "降级", "命中型号集合", "型号与数量", "必选覆盖率", "命中 70-200"], c72_rows),
+            "",
+            f"- 3 轮型号完全一致：**{yes_no(c72.get('all_3_exact_same_types'))}**；数量完全一致：**{yes_no(c72.get('all_3_exact_same_quantities'))}**；平均两两 Jaccard：**{c72.get('avg_pairwise_jaccard')}**；总耗时 **{fmt_ms(c72.get('total_latency_ms'))} ms**（静态模板基线 0.00 ms）。",
+            "",
+            "#### C7-3 结构化规格敏感度（高像素卡口 / 4K120 / 双色温）",
+            "",
+            table(["场景", "预期型号", "命中预期", "CAM", "LEN", "LGT", "compatibility", "降级"], c73_rows),
+            "",
+            "#### C7-4 库存上限缺口（S11）与追加上下文缺口（S12 vs S13）",
+            "",
+            (
+                table(["type_id", "型号", "推荐数量", "DB 实际库存", "超出数量"], s11_over_rows)
+                if s11_over_rows
+                else "S11 未出现推荐数量超过 DB 实际库存的命中项。"
+            ),
+            "",
+            table(["场景", "project_id", "项目已借型号", "重复推荐 CAM", "重复推荐 LEN", "发生重复", "降级"], append_rows),
+        ]
+    )
+
+
 def build_defects(metadata: dict[str, Any]) -> str:
     defects = metadata.get("defects", [])
     rows = [
@@ -1285,6 +1418,8 @@ def build_report(results: dict[str, dict[str, Any]]) -> str:
     source_paths = list(POC_FILES.values())
     if AI_POC_FILE.exists():
         source_paths.append(AI_POC_FILE)
+    if AI_QUALITY_POC_FILE.exists():
+        source_paths.append(AI_QUALITY_POC_FILE)
     for path in source_paths:
         if path.exists():
             raw = path.read_bytes()
@@ -1323,6 +1458,8 @@ def build_report(results: dict[str, dict[str, Any]]) -> str:
     ]
     if "poc_06" in results:
         sections.extend([build_poc6(results), ""])
+    if "poc_07" in results:
+        sections.extend([build_poc7(results), ""])
     sections.extend(
         [
             "## 3. 数据来源",

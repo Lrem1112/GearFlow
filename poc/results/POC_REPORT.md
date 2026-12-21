@@ -1,6 +1,6 @@
 # GearFlow PoC 实测汇总报告
 
-> 本报告由 `poc/run_all.py` 从 `poc/results/*.json` 与 `poc/report_metadata.json` 自动生成；数据截止 `2026-12-17T00:31:16+08:00`。所有数字均来自真实运行的 JSON，不手工填写、不外推。
+> 本报告由 `poc/run_all.py` 从 `poc/results/*.json` 与 `poc/report_metadata.json` 自动生成；数据截止 `2026-12-21T23:18:53+08:00`。所有数字均来自真实运行的 JSON，不手工填写、不外推。
 
 ## 1. 测试环境与执行摘要
 
@@ -13,7 +13,8 @@
 | poc_05_deploy_recovery_perf | PoC 5：部署隔离、持久化恢复与性能基线 | 3 | 3 | 3/3 (100.0%) | PASS |
 | poc_05_frontend_perf | PoC 5：Playwright 首屏加载基线（P1/P2/P6） | 3 | 3 | 3/3 (100.0%) | PASS |
 | poc_06_ai_gateway | PoC 6：AI 建议网关（DeepSeek BYOK）延迟、超时、配额并发与边界 | 7 | 7 | 7/7 (100.0%) | PASS |
-| 合计 | 5 项 PoC + Playwright 首屏 + AI 网关 | 31 | 31 | 31/31 (100.0%) | PASS |
+| poc_07_ai_quality | PoC 7：AI 建议质量、规格敏感度、库存边界与追加上下文实证评测（14 场景 / 16 次真实调用） | 6 | 6 | 6/6 (100.0%) | PASS |
+| 合计 | 5 项 PoC + Playwright 首屏 + AI 网关 + AI 质量评测 | 37 | 37 | 37/37 (100.0%) | PASS |
 
 ### 1.1 测试环境
 
@@ -555,6 +556,60 @@ Playwright 首屏加载（规模 B，N=10，目标 P95 ≤ 2000 ms）：
 - 后端容器环境含 `AI_API_KEY` 变量名：**否**；含密钥值：**否**；AI_* 变量：`AI_ALLOWED_HOSTS, AI_BASE_URL, AI_CONNECT_TIMEOUT_SECONDS, AI_DAILY_QUOTA, AI_MODEL, AI_TIMEOUT_SECONDS`。
 - 被测密钥摘要：`92f6ac4b859e…`；注入 canary 摘要：`8559f9f22cd3…`（结果文件不写入明文）。
 
+### PoC 7：AI 建议质量、规格敏感度、库存边界与追加上下文实证评测
+
+- 模型：`deepseek-flash`；网关：`https://api.deepseek.com/`；真实库存总数：**31 台**（11 SPU，对照 `seed.py full`）。
+- 全局 16 次调用：HTTP 200 **16/16**，非降级 **16**，降级 **0**，总耗时 **51571.98 ms**（P50 3077.78 / P95 5801.45 / Max 6116.48 ms）。
+- 全局超库存：含超库存调用 **12/16 (75.0%)**，超库存建议行 **24/83 (28.92%)**。
+- 泄露计数：`{"response_key": 0, "response_system_prompt": 0}`；`ai_call_log` pending 行：**0**。
+
+#### C7-1 必选品类覆盖率（7 场景，目标 ≥ 90%）
+
+| 场景 | 耗时 ms | 降级 | 必选品类 | 缺失品类 | 覆盖率 | 超库存行数 |
+| --- | --- | --- | --- | --- | --- | --- |
+| S01_indoor_interview | 2740.85 | 否 | CAM,LEN,LGT,AUD,SUP | — | 5/5 (100.0%) | 2 |
+| S02_night_doc | 3448.74 | 否 | CAM,LEN,LGT,AUD,BAT,DAT | — | 6/6 (100.0%) | 1 |
+| S03_campus_event | 6116.48 | 否 | CAM,LEN,SUP,AUD,DAT | — | 5/5 (100.0%) | 4 |
+| S04_product_macro | 3160.05 | 否 | CAM,LEN,LGT,SUP | — | 4/4 (100.0%) | 0 |
+| S05_outdoor_vlog | 3076.39 | 否 | CAM,LEN,AUD,BAT,DAT | — | 5/5 (100.0%) | 1 |
+| S06_microfilm_dialogue | 2926.20 | 否 | CAM,LEN,LGT,AUD,SUP | — | 5/5 (100.0%) | 1 |
+| S14_underspecified | 2458.65 | 否 | CAM,LEN,BAT,DAT | — | 4/4 (100.0%) | 0 |
+
+- 7 场景宏平均覆盖率：**100.0%**（加权 **100.0%**）；仅 6 个标准场景宏平均：**100.0%**（加权 **100.0%**）。
+
+#### C7-2 高频常规场景（篮球赛）连续 3 次可重复性与耗时
+
+| 轮次 | 耗时 ms | 降级 | 命中型号集合 | 型号与数量 | 必选覆盖率 | 命中 70-200 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 3143.13 | 否 | T-BAT-FZ100,T-CAM-A7M4,T-DAT-SD,T-LEN-70200,T-SUP-TRI | {"T-BAT-FZ100": 2, "T-CAM-A7M4": 1, "T-DAT-SD": 2, "T-LEN-70200": 1, "T-SUP-TRI": 1} | 100.0% | 是 |
+| 2 | 2476.04 | 否 | T-BAT-FZ100,T-CAM-A7M4,T-DAT-SD,T-LEN-70200,T-SUP-TRI | {"T-BAT-FZ100": 2, "T-CAM-A7M4": 1, "T-DAT-SD": 2, "T-LEN-70200": 1, "T-SUP-TRI": 1} | 100.0% | 是 |
+| 3 | 3680.68 | 否 | T-BAT-FZ100,T-CAM-A7M4,T-DAT-SD,T-LEN-70200,T-SUP-TRI | {"T-BAT-FZ100": 2, "T-CAM-A7M4": 1, "T-DAT-SD": 2, "T-LEN-70200": 1, "T-SUP-TRI": 1} | 100.0% | 是 |
+
+- 3 轮型号完全一致：**是**；数量完全一致：**是**；平均两两 Jaccard：**1.0**；总耗时 **9299.85 ms**（静态模板基线 0.00 ms）。
+
+#### C7-3 结构化规格敏感度（高像素卡口 / 4K120 / 双色温）
+
+| 场景 | 预期型号 | 命中预期 | CAM | LEN | LGT | compatibility | 降级 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| S08_high_res_photo | T-CAM-R5 | 是 | T-CAM-R5 | — | — | {} | 否 |
+| S09_4k120_slowmo | T-CAM-FX3 | 是 | T-CAM-FX3 | T-LEN-70200 | — | {"T-LEN-70200": "match", "T-BAT-FZ100": "match"} | 否 |
+| S10_bicolor_lighting | T-LGT-300B | 是 | T-CAM-A7M4 | T-LEN-2470 | T-LGT-300B | {"T-LEN-2470": "match"} | 否 |
+
+#### C7-4 库存上限缺口（S11）与追加上下文缺口（S12 vs S13）
+
+| type_id | 型号 | 推荐数量 | DB 实际库存 | 超出数量 |
+| --- | --- | --- | --- | --- |
+| T-LEN-70200 | 70-200mm F2.8 GM | 3 | 1 | 2 |
+| T-LGT-300B | Nanlux 300B | 3 | 1 | 2 |
+| T-AUD-LAV | 无线领夹麦克风 | 3 | 1 | 2 |
+| T-BAT-FZ100 | NP-FZ100 电池 | 6 | 2 | 4 |
+| T-DAT-SD | 128GB SDXC 存储卡 | 4 | 1 | 3 |
+
+| 场景 | project_id | 项目已借型号 | 重复推荐 CAM | 重复推荐 LEN | 发生重复 | 降级 |
+| --- | --- | --- | --- | --- | --- | --- |
+| S12 显式追加 | PRJ-0003 | T-CAM-A7M4,T-LEN-2470 | — | — | 否 | 否 |
+| S13 隐式追加 | PRJ-0003 | T-CAM-A7M4,T-LEN-2470 | — | — | 否 | 否 |
+
 ## 3. 数据来源
 
 | JSON 文件 | 字节 | SHA-256 前缀 |
@@ -564,8 +619,9 @@ Playwright 首屏加载（规模 B，N=10，目标 P95 ≤ 2000 ms）：
 | poc/results/poc_03_handover_evidence.json | 11835 | ba52a45fc2cd262e… |
 | poc/results/poc_04_authz_audit.json | 9740 | 03ace0e33b81be7e… |
 | poc/results/poc_05_deploy_recovery_perf.json | 56470 | bb13556a1824ff24… |
-| poc/results/poc_05_frontend_perf.json | 13108 | 63a848fb0b88e6a3… |
+| poc/results/poc_05_frontend_perf.json | 13616 | 142f16d946361bd7… |
 | poc/results/poc_06_ai_gateway.json | 28507 | 6d0e4469654e19ce… |
+| poc/results/poc_07_ai_quality.json | 74672 | 153a4ad307d7e7a2… |
 
 ## 4. PoC 过程中发现并修复的真实缺陷
 
