@@ -1,6 +1,6 @@
 # 工件 3：原型与概念验证（Prototype and PoC）
 
-> **仓库地址**：`https://github.com/Lrem1112/GearFlow`（代码实现基线：`fb9f972`）  
+> **代码仓库**：`https://github.com/Lrem1112/GearFlow`  
 > **线上部署状态**：无公网在线实例；提供一键可复现的本地 Docker Compose 整栈与可重复测试数据生成器（`test-data/seed.py`）。
 
 ---
@@ -18,7 +18,7 @@ GearFlow/
 ├── frontend/                  # Vue 3.5 + TS 5.9 + Vite 7.1 前端（P0–P10 共 11 屏，26 条单测 + E2E）
 ├── backend/                   # Java 21 + Spring Boot 4.1.3 后端（11 控制器 59 映射，Flyway V1–V5，15 条单测）
 ├── test-data/                 # 可重复测试数据集脚本（seed.py empty / full）
-└── poc/                       # 自动化 PoC 验证套件（PoC 1–6 + 配套分支补充的 PoC 7 AI 质量实测）与 JSON 实测报告
+└── poc/                       # 自动化 PoC 验证套件（PoC 1–7）与 JSON 实测报告
 ```
 
 ### 3.1.1 后端接口与控制器盘点（54 路径 / 59 HTTP 操作）
@@ -53,7 +53,7 @@ GearFlow/
 - **11 屏业务页面（`frontend/src/views/`）**：`Login`（P0）、`Dashboard`（P1）、`Assets`（P2）、`Review`（P3）、`Inspect`（P4）、`AssetHistory`（P5）、`Projects`（P6）、`Apply`（P7）、`ConfirmDrawer`（P8）、`Handover`（P9）、`Users`（P10），全部在单一路由下适配桌面与 390px 移动窄屏。
 - **自动化验证底座**：
   - 前端：`pnpm typecheck`、`pnpm build`、`pnpm test:unit`（5 个测试文件共 26 条单测：`auth-router.spec.ts` 5、`dashboard.spec.ts` 3、`http.spec.ts` 8、`idempotency.spec.ts` 3、`mock-gates.spec.ts` 7）、`pnpm test:e2e`（Playwright Mock 双视口 + 本地 OpenAPI 契约故障注入服务）；
-  - 后端：`.\mvnw.cmd test`（15 条 JUnit 单测：`CatalogTest` 2 + `AiPlannerTest` 13），以及 `backend/tests/` 的 `smoke.py`、`assets.py`、`workflow.py` 集成测试与 `poc/` 自动化 PoC 套件（含配套分支 `feat/poc-ai-quality` 新增的 `poc_07_ai_quality.py` 14 场景 AI 内容质量实测）。
+  - 后端：`.\mvnw.cmd test`（15 条 JUnit 单测：`CatalogTest` 2 + `AiPlannerTest` 13），以及 `backend/tests/` 的 `smoke.py`、`assets.py`、`workflow.py` 集成测试与 `poc/` 自动化 PoC 套件（含 PoC 1–6 门禁及 `poc_07_ai_quality.py` 14 场景 AI 内容质量观测）。
 
 ---
 
@@ -88,7 +88,7 @@ GearFlow/
    - `sysadmin`（系统管理员 `system_admin`）
    - `member1`（普通成员 `member`，11 个演示项目的设备负责人；`PRJ-0011` 特意由 `manager` 担任负责人以演示 BR-10 回避）
 4. **复现自动化 PoC 验证套件**：
-   在当前终端设置 `DB_PASSWORD` 与 `BOOTSTRAP_PASSWORD`（先停止占用 8080 的其他容器）；若需连同运行 PoC 6（AI 网关）与配套分支 `feat/poc-ai-quality` 中的 PoC 7（AI 质量探索性观测），另须设置 `AI_API_KEY`（未设时仅运行 PoC 1–5 与 Playwright 首屏）：
+   在当前终端设置 `DB_PASSWORD` 与 `BOOTSTRAP_PASSWORD`（先停止占用 8080 的其他容器）；若需连同运行 PoC 6（AI 网关）与 PoC 7（AI 质量探索性观测），另须设置 `AI_API_KEY`（未设时仅运行 PoC 1–5 与 Playwright 首屏）：
    ```powershell
    # 使用独立项目名 gfpoc 隔离运行，结束后自动清理测试容器与卷
    python poc/run_all.py

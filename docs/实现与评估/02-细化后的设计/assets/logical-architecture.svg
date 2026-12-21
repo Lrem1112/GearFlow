@@ -119,5 +119,5 @@
   <text x="132.0" y="930.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="14" font-weight="400" text-anchor="start" dominant-baseline="central">同步调用 / 数据库事务读写</text>
   <polyline points="410.0,930.0 470.0,930.0" fill="none" stroke="#6D28D9" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 5" marker-end="url(#arrow-violet)" />
   <text x="480.0" y="930.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="14" font-weight="400" text-anchor="start" dominant-baseline="central">受限外部 AI 调用（只读规划 · 无业务写权限）</text>
-  <text x="1338.0" y="930.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="14" font-weight="400" text-anchor="end" dominant-baseline="central">代码与 PoC 基线：GearFlow fb9f972</text>
+  <text x="1338.0" y="930.0" fill="#475569" font-family="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="14" font-weight="400" text-anchor="end" dominant-baseline="central">参考基线：GearFlow Part III 实现态</text>
 </svg>
