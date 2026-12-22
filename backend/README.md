@@ -49,7 +49,7 @@ docker compose exec db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -ugearflow gearf
 
 ## 工作流模块（V3）
 
-本分支基于 `feat/asset-lifecycle`（内容包含 #39 与 #40），合并顺序为 #39 → #40 → 本分支。`V3__workflow.sql` 新增 project、project_member、borrow_request、borrow_line、lead_confirmation、handover_record、handover_evidence、accessory_snapshot、return_declaration、inspection_record、loss_closure、emergency_swap 与 id_sequence，并把 asset_evidence 扩展为多态证据（target_type）。
+`V3__workflow.sql` 新增 project、project_member、borrow_request、borrow_line、lead_confirmation、handover_record、handover_evidence、accessory_snapshot、return_declaration、return_declaration_line、inspection_record、loss_closure、emergency_swap 与 id_sequence（共 14 表），并把 asset_evidence 扩展为多态证据（target_type）。
 
 - 立项与申请：`POST /api/projects`、`requests/initial`、`requests/supplement`、`PUT /api/requests/{id}`、`resubmit`、`reopen-draft`。BR-30 通过同项目 pending_approval 唯一性保证。
 - 核查与审批：BR-10 在服务端强制校验（操作者不能是本项目设备负责人）；整单批准在实例行锁内校验核查、调配确认、可用性与档期后写入 reservation。
@@ -60,7 +60,7 @@ docker compose exec db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -ugearflow gearf
 
 ## AI 建议（V4 / DeepSeek）
 
-`POST /api/ai/suggestions` 是「自带密钥（BYOK）」网关：**请求体必须携带 `project_id` 与 `api_key`**（`base_url`、`model` 可覆盖默认值），否则返回 400 `AI_KEY_REQUIRED`；后端不再提供服务器级默认 key。仅**草稿项目的设备负责人**可调用（UC-11 / CR-16），`base_url` 强制 HTTPS 且 host 必须在 `AI_ALLOWED_HOSTS` 白名单内（拒绝回环、私网与链路本地地址，防止 SSRF）。前端在「AI 建议」抽屉的「API 设置」里填写，key 仅保存在浏览器 localStorage，但会随请求体发送到服务端代理转发——服务端不持久化、不记日志。可配置的环境变量：
+`POST /api/ai/suggestions` 是「自带密钥（BYOK）」网关：**请求体必须携带 `api_key`（`project_id` 为可选：新建立项表单可不传，传入时校验设备负责人与可编辑项目状态）**（`base_url`、`model` 可覆盖默认值），否则返回 400 `AI_KEY_REQUIRED`；后端不再提供服务器级默认 key。仅**草稿/活跃/待审可编辑项目的设备负责人**（或新建项目填报阶段的非系统管理员）可调用（UC-11 / CR-16），`base_url` 强制 HTTPS 且 host 必须在 `AI_ALLOWED_HOSTS` 白名单内（拒绝回环、私网与链路本地地址，防止 SSRF）。前端在「AI 建议」抽屉的「API 设置」里填写，key 仅保存在浏览器 localStorage，但会随请求体发送到服务端代理转发——服务端不持久化、不记日志。可配置的环境变量：
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|

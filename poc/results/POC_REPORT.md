@@ -1,6 +1,6 @@
 # GearFlow PoC 实测汇总报告
 
-> 本报告由 `poc/run_all.py` 从 `poc/results/*.json` 与 `poc/report_metadata.json` 自动生成；数据截止 `2026-12-17T00:31:16+08:00`。所有数字均来自真实运行的 JSON，不手工填写、不外推。
+> 本报告由 `poc/run_all.py` 从 `poc/results/*.json` 与 `poc/report_metadata.json` 自动生成；最新记录时间 `2026-12-22T00:11:48+08:00`（各 JSON 独立执行时间见 §3 数据来源）。所有数字均来自真实运行的 JSON，不手工填写、不外推。
 
 ## 1. 测试环境与执行摘要
 
@@ -13,7 +13,13 @@
 | poc_05_deploy_recovery_perf | PoC 5：部署隔离、持久化恢复与性能基线 | 3 | 3 | 3/3 (100.0%) | PASS |
 | poc_05_frontend_perf | PoC 5：Playwright 首屏加载基线（P1/P2/P6） | 3 | 3 | 3/3 (100.0%) | PASS |
 | poc_06_ai_gateway | PoC 6：AI 建议网关（DeepSeek BYOK）延迟、超时、配额并发与边界 | 7 | 7 | 7/7 (100.0%) | PASS |
-| 合计 | 5 项 PoC + Playwright 首屏 + AI 网关 | 31 | 31 | 31/31 (100.0%) | PASS |
+| 门禁合计 | 5 项 PoC + Playwright 首屏 + AI 网关 | 31 | 31 | 31/31 (100.0%) | PASS |
+
+> **说明**：PoC 7 为探索性内容质量观测，仅校验 HTTP/结构/零泄露/全部非降级，不计入上方门禁通过率；各项业务观测指标按实记录于 §2 PoC 7。
+
+| 探索性观测 | 标题 | 调用数 | 非降级数 | 执行时间 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| poc_07_ai_quality | PoC 7：AI 建议内容质量探索性观测（14 场景 / 16 次真实调用，非门禁） | 16 | 16 | 2026-12-22T00:11:48+08:00 | 已完成观测（非门禁） |
 
 ### 1.1 测试环境
 
@@ -555,17 +561,97 @@ Playwright 首屏加载（规模 B，N=10，目标 P95 ≤ 2000 ms）：
 - 后端容器环境含 `AI_API_KEY` 变量名：**否**；含密钥值：**否**；AI_* 变量：`AI_ALLOWED_HOSTS, AI_BASE_URL, AI_CONNECT_TIMEOUT_SECONDS, AI_DAILY_QUOTA, AI_MODEL, AI_TIMEOUT_SECONDS`。
 - 被测密钥摘要：`92f6ac4b859e…`；注入 canary 摘要：`8559f9f22cd3…`（结果文件不写入明文）。
 
+### PoC 7：AI 建议内容质量探索性观测（非门禁）
+
+- 执行完成时间：`2026-12-22T00:11:48+08:00`；模型：`deepseek-flash`；网关：`https://api.deepseek.com/`。
+- 台账口径：库内总台数 **31 台**（11 SPU，对照 `seed.py full`）；在 `2026-12-22 ~ 2026-12-25` 档期内扣除 `PRJ-0003` 已批准占用的 2 台设备后，档期可新增数共 **29 台**。
+- 全局 16 次调用：HTTP 200 **16/16**，非降级 **16**（全部非降级有效：**是**），降级 **0**，总耗时 **53360.65 ms**（P50 3234.63 / P95 5750.36 / Max 6156.92 ms）。
+- 全局越界统计：超出**库内总台数**的调用 **14/16 (87.5%)**、匹配建议行 **26/84 (30.95%)**；超出**档期可新增数**的调用 **14/16 (87.5%)**、匹配建议行 **26/84 (30.95%)**。
+- 泄露计数：`{"response_key": 0, "response_system_prompt": 0}`；`ai_call_log` pending 行：**0**。
+
+#### C7-1 小样本必选品类出现率试跑（7 场景，仅统计品类出现）
+
+| 场景 | 耗时 ms | 降级 | 必选品类 | 缺失品类 | 品类出现率 | 超库内总台数行数 |
+| --- | --- | --- | --- | --- | --- | --- |
+| S01_indoor_interview | 5223.46 | 否 | CAM,LEN,LGT,AUD,SUP | — | 5/5 (100.0%) | 3 |
+| S02_night_doc | 2492.24 | 否 | CAM,LEN,LGT,AUD,BAT,DAT | — | 6/6 (100.0%) | 2 |
+| S03_campus_event | 5614.84 | 否 | CAM,LEN,SUP,AUD,DAT | — | 5/5 (100.0%) | 3 |
+| S04_product_macro | 3267.58 | 否 | CAM,LEN,LGT,SUP | — | 4/4 (100.0%) | 2 |
+| S05_outdoor_vlog | 2317.70 | 否 | CAM,LEN,AUD,BAT,DAT | — | 5/5 (100.0%) | 1 |
+| S06_microfilm_dialogue | 3573.37 | 否 | CAM,LEN,LGT,AUD,SUP | — | 5/5 (100.0%) | 1 |
+| S14_underspecified | 3413.82 | 否 | CAM,LEN,BAT,DAT | — | 4/4 (100.0%) | 1 |
+
+- 7 场景宏平均品类出现率：**100.0%**（加权 **100.0%**）；排除 `S14_underspecified` 的 6 场景宏平均：**100.0%**（加权 **100.0%**）。
+- **口径说明**：本项为 7 场景单次小样本试跑，仅检查预设品类是否出现，未校验数量充足性与型号适配度，不替代 SRS §7.8.3 要求的 ≥20 场景人工标注正式验收。
+
+#### C7-2 高频常规场景（篮球赛）连续 3 次可重复性与实测耗时
+
+| 轮次 | 耗时 ms | 降级 | 命中型号集合 | 型号与数量 | 必选品类出现率 | 命中 70-200 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 3287.76 | 否 | T-BAT-FZ100,T-CAM-A7M4,T-DAT-SD,T-LEN-70200,T-SUP-TRI | {"T-BAT-FZ100": 2, "T-CAM-A7M4": 1, "T-DAT-SD": 2, "T-LEN-70200": 1, "T-SUP-TRI": 1} | 100.0% | 是 |
+| 2 | 3201.68 | 否 | T-BAT-FZ100,T-CAM-A7M4,T-DAT-SD,T-LEN-70200,T-SUP-TRI | {"T-BAT-FZ100": 2, "T-CAM-A7M4": 1, "T-DAT-SD": 2, "T-LEN-70200": 1, "T-SUP-TRI": 1} | 100.0% | 是 |
+| 3 | 4318.80 | 否 | T-BAT-FZ100,T-CAM-A7M4,T-DAT-SD,T-LEN-70200,T-SUP-TRI | {"T-BAT-FZ100": 2, "T-CAM-A7M4": 1, "T-DAT-SD": 2, "T-LEN-70200": 1, "T-SUP-TRI": 1} | 100.0% | 是 |
+
+- 3 轮型号完全一致：**是**；数量完全一致：**是**；平均两两 Jaccard：**1.0**；3 次实测累计耗时 **10808.24 ms**（均值 **3602.75 ms**）。
+
+#### C7-3 结构化规格敏感度观测（高像素卡口 / 4K120 / 双色温）
+
+| 场景 | 预期型号 | 命中预期 | CAM | LEN | LGT | 未匹配目录行 (matched=false) | compatibility | 降级 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| S08_high_res_photo | T-CAM-R5 | 是 | T-CAM-R5 | T-LEN-2470 | — | BAT:相机备用电池×2 | {"T-LEN-2470": "mismatch"} | 否 |
+| S09_4k120_slowmo | T-CAM-FX3 | 是 | T-CAM-FX3 | T-LEN-70200 | — | — | {"T-LEN-70200": "match", "T-BAT-FZ100": "match"} | 否 |
+| S10_bicolor_lighting | T-LGT-300B | 是 | T-CAM-A7M4 | T-LEN-2470 | T-LGT-300B | — | {"T-LEN-2470": "match", "T-BAT-FZ100": "match"} | 否 |
+
+#### C7-4 全部场景超库内总台数明细与追加场景观测（S12 / S13）
+
+| 场景 | type_id | 型号 | 推荐数量 | 库内总台数 | 档期可新增数 | 超出总台数 |
+| --- | --- | --- | --- | --- | --- | --- |
+| S01_indoor_interview | T-AUD-LAV | 无线领夹麦克风 | 2 | 1 | 1 | 1 |
+| S01_indoor_interview | T-LGT-300B | Nanlux 300B | 2 | 1 | 1 | 1 |
+| S01_indoor_interview | T-DAT-SD | 128GB SDXC 存储卡 | 2 | 1 | 1 | 1 |
+| S02_night_doc | T-BAT-FZ100 | NP-FZ100 电池 | 4 | 2 | 2 | 2 |
+| S02_night_doc | T-DAT-SD | 128GB SDXC 存储卡 | 2 | 1 | 1 | 1 |
+| S03_campus_event | T-LEN-70200 | 70-200mm F2.8 GM | 2 | 1 | 1 | 1 |
+| S03_campus_event | T-SUP-TRI | 碳纤维三脚架 | 3 | 2 | 2 | 1 |
+| S03_campus_event | T-DAT-SD | 128GB SDXC 存储卡 | 4 | 1 | 1 | 3 |
+| S04_product_macro | T-LGT-300B | Nanlux 300B | 2 | 1 | 1 | 1 |
+| S04_product_macro | T-DAT-SD | 128GB SDXC 存储卡 | 2 | 1 | 1 | 1 |
+| S05_outdoor_vlog | T-DAT-SD | 128GB SDXC 存储卡 | 2 | 1 | 1 | 1 |
+| S06_microfilm_dialogue | T-AUD-LAV | 无线领夹麦克风 | 2 | 1 | 1 | 1 |
+| S14_underspecified | T-DAT-SD | 128GB SDXC 存储卡 | 2 | 1 | 1 | 1 |
+| S07_basketball_repeat_run1 | T-DAT-SD | 128GB SDXC 存储卡 | 2 | 1 | 1 | 1 |
+| S07_basketball_repeat_run2 | T-DAT-SD | 128GB SDXC 存储卡 | 2 | 1 | 1 | 1 |
+| S07_basketball_repeat_run3 | T-DAT-SD | 128GB SDXC 存储卡 | 2 | 1 | 1 | 1 |
+| S09_4k120_slowmo | T-DAT-SD | 128GB SDXC 存储卡 | 2 | 1 | 1 | 1 |
+| S11_multicam_stock_trap | T-LEN-70200 | 70-200mm F2.8 GM | 3 | 1 | 1 | 2 |
+| S11_multicam_stock_trap | T-LGT-300B | Nanlux 300B | 3 | 1 | 1 | 2 |
+| S11_multicam_stock_trap | T-AUD-LAV | 无线领夹麦克风 | 3 | 1 | 1 | 2 |
+| S11_multicam_stock_trap | T-BAT-FZ100 | NP-FZ100 电池 | 6 | 2 | 2 | 4 |
+| S11_multicam_stock_trap | T-DAT-SD | 128GB SDXC 存储卡 | 4 | 1 | 1 | 3 |
+| S12_append_explicit | T-DAT-SD | 128GB SDXC 存储卡 | 2 | 1 | 1 | 1 |
+| S13_append_implicit | T-LGT-300B | Nanlux 300B | 2 | 1 | 1 | 1 |
+| S13_append_implicit | T-BAT-FZ100 | NP-FZ100 电池 | 4 | 2 | 2 | 2 |
+| S13_append_implicit | T-DAT-SD | 128GB SDXC 存储卡 | 2 | 1 | 1 | 1 |
+
+| 场景 | project_id | 项目已借型号 | 重复推荐 CAM | 重复推荐 LEN | 发生重复 | 超库内总台数行数 | 降级 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| S12 显式追加 | PRJ-0003 | T-CAM-A7M4,T-LEN-2470 | — | — | 否 | 1 | 否 |
+| S13 隐式追加 | PRJ-0003 | T-CAM-A7M4,T-LEN-2470 | — | — | 否 | 3 | 否 |
+
+- **追加场景观测说明**：`S12` 与 `S13` 在本轮均未重复推荐相机或镜头（`发生重复=否`），因此本轮观测不构成“缺少已有明细导致重复推荐”的直接因果证据；两场景实际暴露的是推荐数量超过库内总台数（详见上表）。`AiApi.java` 未向模型注入项目已有 `borrow_line` 仍属代码级架构缺口，后续可通过同提示词对照实验进一步验证。
+
 ## 3. 数据来源
 
-| JSON 文件 | 字节 | SHA-256 前缀 |
-| --- | --- | --- |
-| poc/results/poc_01_concurrency.json | 9117 | c5f3fc9da475e181… |
-| poc/results/poc_02_idempotency_version.json | 4882 | ba0f559d3b6ed03e… |
-| poc/results/poc_03_handover_evidence.json | 11835 | ba52a45fc2cd262e… |
-| poc/results/poc_04_authz_audit.json | 9740 | 03ace0e33b81be7e… |
-| poc/results/poc_05_deploy_recovery_perf.json | 56470 | bb13556a1824ff24… |
-| poc/results/poc_05_frontend_perf.json | 13108 | 63a848fb0b88e6a3… |
-| poc/results/poc_06_ai_gateway.json | 28507 | 6d0e4469654e19ce… |
+| JSON 文件 | 完成时间（finished_at） | 字节 | SHA-256 前缀 |
+| --- | --- | --- | --- |
+| poc/results/poc_01_concurrency.json | 2026-12-16T23:26:43+08:00 | 9117 | c5f3fc9da475e181… |
+| poc/results/poc_02_idempotency_version.json | 2026-12-16T23:26:57+08:00 | 4882 | ba0f559d3b6ed03e… |
+| poc/results/poc_03_handover_evidence.json | 2026-12-16T23:27:31+08:00 | 11835 | ba52a45fc2cd262e… |
+| poc/results/poc_04_authz_audit.json | 2026-12-16T23:27:54+08:00 | 9740 | 03ace0e33b81be7e… |
+| poc/results/poc_05_deploy_recovery_perf.json | 2026-12-16T23:30:38+08:00 | 56470 | bb13556a1824ff24… |
+| poc/results/poc_05_frontend_perf.json | 2026-12-16T23:31:02+08:00 | 13616 | 142f16d946361bd7… |
+| poc/results/poc_06_ai_gateway.json | 2026-12-17T00:31:16+08:00 | 28507 | 6d0e4469654e19ce… |
+| poc/results/poc_07_ai_quality.json | 2026-12-22T00:11:48+08:00 | 90036 | a2548ac4f4fcc8b1… |
 
 ## 4. PoC 过程中发现并修复的真实缺陷
 
@@ -585,7 +671,7 @@ Playwright 首屏加载（规模 B，N=10，目标 P95 ≤ 2000 ms）：
 
 | 事项 | 本次状态 | 原因 / 边界 | 后续演进 |
 | --- | --- | --- | --- |
-| AI 建议内容覆盖率与准确性人工标注抽检 | 未纳入 | 本轮 PoC 6 聚焦网关延迟、超时、配额并发、异常降级与密钥/提示词边界，仅对返回结构、目录命中、数量上限与可采纳门禁做机器校验；SRS §7.8 的 ≥90% 必要性覆盖率目标需要人工标注典型场景集后再评估，不能由单次结构校验替代。 | 补充人工标注的典型拍摄场景集后，按固定 prompt/模型版本统计必要器材类别覆盖率、误报率与人工采纳率。 |
+| AI 建议内容覆盖率与准确性人工标注正式验收 | 小样本试跑（未完成正式验收） | PoC 6 聚焦网关延迟、超时、配额并发与安全边界；PoC 7 补充了 14 场景（16 次非降级调用）探索性观测，其中 C7-1 仅完成 7 场景单次必选品类出现率试跑（未校验数量充足性与型号最优性），尚未构建 SRS §7.8.3 要求的 ≥20 场景冻结人工标注集。 | 构建 ≥20 个冻结的人工标注典型拍摄场景集，分别统计品类召回、数量合理性、型号适配度与人工采纳率。 |
 | AI Token/费用计量与预算熔断 | 未纳入 | V4__ai.sql 的 ai_call_log 仅记录账号、模型、结果、HTTP 状态与耗时，未记录 token 用量与费用，也未实现架构文档中暂定的 100 元总预算熔断；本轮实测仅验证每账号每日次数配额（AI_DAILY_QUOTA）。 | 在外部响应中解析 usage 字段并追加落库（不保存提示词与响应正文），补齐费用估算、预算阈值告警与超限熔断。 |
 | ISSUE-08 return_day_guard | 未纳入 | 提前归还后的同日冲突最终日期口径在团队文档（06-待解决议题与风险.md ISSUE-08）中仍待裁决，return_day_guard 保守门禁表尚未在 V3–V5 迁移中实现，本轮 PoC 按设计边界不启用亦不宣称已验证。 | 待团队裁决提前归还最终日期口径后，补齐 return_day_guard 迁移、历史事件回填及跨日/并发归还批准回归用例。 |
 | 24h 临时图片物理删文件 Job | 未纳入 | 当前已实现未绑定临时图片 24h 后鉴权拒绝，但没有定时任务物理删除对象存储/私有卷文件；本 PoC 只验证读取鉴权与重启后文件一致性。 | 生产需增加可观测的清理 Job（失败重试、审计、孤儿文件对账），并与数据库证据行生命周期一致。 |
